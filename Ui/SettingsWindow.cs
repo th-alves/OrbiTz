@@ -701,7 +701,8 @@ public sealed class SettingsWindow : Window
     static void Check(StackPanel p, string label, Func<bool> get, Action<bool> set)
     {
         var g = K.Cols("*", "auto");
-        g.Margin = new Thickness(0, K.GapRow, 0, 0); g.MinHeight = 32;
+        // Respiro próprio da linha com chave: acima GapToggle, abaixo GapLabel (o vão até a próxima linha soma os dois).
+        g.Margin = new Thickness(0, K.GapToggle, 0, K.GapLabel); g.MinHeight = 32;
         var l = K.T(label, K.LabelSize, K.Fg); l.TextWrapping = TextWrapping.Wrap; l.TextTrimming = TextTrimming.None; l.Margin = new Thickness(0, 0, 16, 0);
         g.Children.Add(l.Vc());
         var sw = new SwitchToggle().Named(label); sw.SnapTo(get());
@@ -865,7 +866,8 @@ public sealed class SettingsWindow : Window
     static void Combo<T>(StackPanel p, string label, (string, T)[] items, Func<T> get, Action<T> set) where T : notnull
     {
         var g = K.Cols("*", "auto");
-        g.Margin = new Thickness(0, K.GapRow, 0, 0); g.MinHeight = 32;
+        // Linha de segmentos: mesmo respiro da linha com chave (ver K.GapToggle).
+        g.Margin = new Thickness(0, K.GapToggle, 0, K.GapLabel); g.MinHeight = 32;
         var l = K.T(label, K.LabelSize, K.Fg); l.VerticalAlignment = VerticalAlignment.Center;
         l.TextTrimming = TextTrimming.None; l.Margin = new Thickness(0, 0, 16, 0);
         g.Children.Add(l);
@@ -1098,7 +1100,7 @@ public sealed class SettingsWindow : Window
         sizeNote = Note(pct, SizeSummary());
 
         var modeRow = K.Cols("*", "auto");
-        modeRow.Margin = new Thickness(0, K.GapRow, 0, 0); modeRow.MinHeight = 32;
+        modeRow.Margin = new Thickness(0, K.GapToggle, 0, K.GapLabel); modeRow.MinHeight = 32;
         var modeLabel = K.T("Ajustar largura e altura separadamente", K.LabelSize, K.Fg);
         modeLabel.TextWrapping = TextWrapping.Wrap; modeLabel.TextTrimming = TextTrimming.None; modeLabel.Margin = new Thickness(0, 0, 16, 0);
         modeRow.Children.Add(modeLabel.Vc());

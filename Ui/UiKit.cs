@@ -70,6 +70,9 @@ public static class K
     public const double GapLabel = 9.6;   // rótulo → controle, controle → texto de ajuda (12 px)
     public const double GapRow = 9.6;     // entre linhas do mesmo grupo
     public const double GapGroup = 16;    // entre grupos do cartão (2× o passo)
+    // Linha que carrega uma chave ou um controle segmentado: o controle tem 30 DIP de altura e o rótulo é centrado
+    // nele, então o respiro das outras linhas (9,6) deixava o texto encostado no controle e na linha de baixo.
+    public const double GapToggle = 16;   // acima de uma linha com chave/segmentos (20 px a 125%)
 
     public static readonly Brush Surface = Elevation(), Stroke = Mk("#12FFFFFF"), StrokeHi = Mk("#1FFFFFFF"),
         // Bordas dos painéis: branco a 15% (medido na referência: a borda do cartão sai #363636 sobre #171717).
