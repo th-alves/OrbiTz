@@ -420,7 +420,13 @@ public sealed class IslandWindow : Window
         _island.HorizontalAlignment = HorizontalAlignment.Center;
         _island.VerticalAlignment = VerticalAlignment.Top;
         _island.AllowDrop = true;
-        _island.Child = _layers;
+        // Camada de adorners PRÓPRIA dentro da ilha. Sem ela, todo adorner do app (o degradê de fim de rolagem das
+        // páginas, o anel de foco) era desenhado na camada do AdornerDecorator da janela — que não é recortada pela
+        // silhueta nem acompanha o morph. Era isso a faixa preta que sobrava embaixo da ilha ao recolher e ao
+        // expandir: o degradê pintado no pé da página aberta continuava lá, no tamanho da página aberta, por cima do
+        // papel de parede enquanto a ilha já tinha encolhido. Aqui o adorner é filho da ilha: o recorte e a escala do
+        // morph valem para ele como valem para qualquer conteúdo.
+        _island.Child = new AdornerDecorator { Child = _layers };
         _island.Background = null;
 
         // O vidro já chega desfocado da captura (ApplyGlassBlur): sem BlurEffect pendurado no Image.

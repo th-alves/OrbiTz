@@ -623,8 +623,14 @@ public static class Shot
     /// mostra — o PrintWindow desenha a janela inteira, inclusive a parte que a região recortou.
     /// </summary>
     public static string CaptureWindowArea(Window win, string dir, string name, int pad = 15)
+        => CaptureArea(new WindowInteropHelper(win).Handle, dir, name, pad);
+
+    /// <summary>
+    /// Mesma captura, por HWND: pode rodar fora da thread da interface. O <c>--cycle</c> precisa disto para
+    /// fotografar o meio do morph — capturar na thread da interface travava o app e os quadros saíam todos iguais.
+    /// </summary>
+    public static string CaptureArea(IntPtr hwnd, string dir, string name, int pad = 15)
     {
-        var hwnd = new WindowInteropHelper(win).Handle;
         GetWindowRect(hwnd, out var r);
         // Pixels físicos: as coordenadas de tela já vêm assim do GetWindowRect.
         int w = Math.Max(1, r.R - r.L + pad * 2), h = Math.Max(1, r.B - r.T + pad * 2);

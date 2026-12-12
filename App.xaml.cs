@@ -349,7 +349,8 @@ public partial class App : Application
         // --cycle pasta: abre e recolhe a ilha de verdade N vezes, captura a TELA em cada estado e mede o resto
         // preto que sobra fora da silhueta (a região do HWND não repinta sozinha).
         int cyc = Array.IndexOf(args, "--cycle");
-        if (cyc >= 0 && cyc + 1 < args.Length) { RunCycle(args[cyc + 1]); return; }
+        // --burst: também captura o meio do morph, quadro a quadro (a faixa preta era só transitória).
+        if (cyc >= 0 && cyc + 1 < args.Length) { RunCycle(args[cyc + 1], args.Contains("--burst")); return; }
 
         // --settings: fotografa a janela de Configurações (útil para conferir abas novas).
         if (args.Contains("--settings"))
@@ -523,7 +524,7 @@ public partial class App : Application
     /// do preto que sobrou fora da silhueta. A captura de base é feita com a janela escondida: é o que devia estar
     /// atrás da ilha, e é com ela que a comparação não depende do papel de parede.
     /// </summary>
-    async void RunCycle(string dir)
+    async void RunCycle(string dir, bool burst)
     {
         Directory.CreateDirectory(dir);
         const int rounds = 10, pad = 15;
@@ -541,6 +542,20 @@ public partial class App : Application
             foreach (var state in new[] { "aberta", "recolhida" })
             {
                 win.CycleToggle();
+                // QUADRO A QUADRO: a faixa preta vive no meio do morph e some quando a forma assenta. A captura
+                // de repouso (700 ms) nunca a via. pad = 0 para não inventar faixa preta acima da tela (CopyFromScreen
+                // com origem negativa devolve preto).
+                if (burst && i <= 2)
+                    for (int k = 0; k < 24; k++)
+                    {
+                        // Fora da thread da interface: CopyFromScreen bloqueia, e bloqueada a interface não anima
+                        // (os 24 quadros saíam todos iguais, antes de o morph começar). pad = 0: com a janela colada
+                        // no topo, a folga de 15 px acima da tela devolve uma faixa preta que não existe.
+                        int frame = k;
+                        IntPtr bh = new WindowInteropHelper(win).Handle;   // lido aqui: o HWND é da thread da interface
+                        await Task.Run(() => Shot.CaptureArea(bh, dir, $"burst-{i:00}-{state}-{frame:00}", 0));
+                        await Task.Delay(20);
+                    }
                 await Task.Delay(700);                       // o morph mais longo assenta bem antes disso
                 win.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 string png = Shot.CaptureWindowArea(win, dir, $"cycle-{i:00}-{state}", pad);
