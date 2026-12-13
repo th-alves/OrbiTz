@@ -680,8 +680,11 @@ public sealed class PillSlider : FrameworkElement
     {
         double w = ActualWidth, h = Math.Clamp(TrackHeight, 1, 20), y = (ActualHeight - h) / 2, r = Math.Max(1, ThumbRadius);
         dc.DrawRoundedRectangle(K.Track, null, new Rect(0, y, w, h), h / 2, h / 2);
-        double fw = Math.Max(h, _v * w);
-        dc.DrawRoundedRectangle(Fill, null, new Rect(0, y, fw, h), h / 2, h / 2);
+        // A barra de leitura (o progresso) não tem ponto: em 0:00 ele parecia um botão para arrastar, e não dá para
+        // mover. Nas barras que o usuário move o mínimo continua: o disco é o único indicador de posição delas
+        // (Volume e Brilho não têm thumb) e, sem ele, em 0% sobrava um trilho vazio, sem onde pegar.
+        double fw = _ro ? _v * w : Math.Max(h, _v * w);
+        if (fw > 0) dc.DrawRoundedRectangle(Fill, null, new Rect(0, y, fw, h), h / 2, h / 2);
         if (_showThumb)
         {
             double lo = Math.Min(r + 1, w / 2), hi = Math.Max(lo, w - r - 1);   // controle estreito: sem máximo negativo

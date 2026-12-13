@@ -36,10 +36,12 @@ public sealed class HomePage : PageBase, ICardPage
     readonly Grid _artHost = new();
     readonly Border _artIcon = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
     readonly TextBlock _title = K.T("Nada tocando", 16, K.Fg, true), _artist = K.T("", 12, K.Faint), _cur = K.T("0:00", 10.5, K.Dim), _durT = K.T("", 10.5, K.Muted);
-    // Espectro do cartão: barras lime ao vivo, ao lado do artista (pedido da referência).
-    readonly EqBars _npEq = new(40) { BarWidth = 2.2, Gap = 2.7, Height = 16, Fill = K.Accent };
+    // Espectro do cartão: as mesmas barras da pílula recolhida (lime, grossas e sem esmaecer), no comprimento que a
+    // linha do cartão pede.
+    readonly EqBars _npEq = new(40) { BarWidth = 2.6, Gap = 2.4, Height = 16, Fill = K.Accent };
     // Altura final (14) é ajustada no construtor, junto do resto da barra de progresso.
-    readonly PillSlider _prog = new PillSlider { ReadOnly = true, Fill = K.AccentGradient, ShowThumb = true }.Named("Progresso da música");
+    // Sem o ponto branco: a barra é só de leitura, e o ponto sugeria que dá para arrastar até o tempo (não dá).
+    readonly PillSlider _prog = new PillSlider { ReadOnly = true, Fill = K.AccentGradient }.Named("Progresso da música");
     readonly Button _play;
     // Bateria
     readonly TextBlock _batNum = K.Num("", 42), _batSub = K.T("", 11, K.Faint);
@@ -95,11 +97,31 @@ public sealed class HomePage : PageBase, ICardPage
     }
 
     /// <summary>
+    /// Medidas de tinta já feitas, por texto + grau. A medida abaixo é cara (render 4× + varredura de pixels) e a
+    /// mesma tinta se repete: o FitClock roda a cada mudança de largura do palco, e o morph de abrir a ilha passa por
+    /// dezenas de larguras. Com a memória, só a primeira medida de cada texto é paga. O teto evita crescer sem fim
+    /// com os minutos que passam.
+    /// </summary>
+    static readonly Dictionary<string, Rect> InkCache = new();
+
+    /// <summary>
     /// Caixa da TINTA de um TextBlock: a do desenho dos glifos, não a do TextBlock. O DesiredSize inclui a folga
     /// lateral do Inter, e era ela que deslocava o grupo. Mede com o mesmo motor de texto do app (um TextBlock
     /// gêmeo renderizado em 4× e varrido por alfa), então algarismos tabulares e tracking entram na conta.
     /// </summary>
     static Rect InkOf(TextBlock tb)
+    {
+        // Texto e grau bastam: família, peso e alinhamento dos algarismos vêm do construtor e não mudam aqui (o
+        // único campo que a página altera em tempo de execução é o tamanho da data, ver FitClock).
+        string key = tb.Text + "\u0001" + tb.FontSize.ToString("0.###", CultureInfo.InvariantCulture);
+        if (InkCache.TryGetValue(key, out var hit)) return hit;
+        var ink = MeasureInk(tb);
+        if (InkCache.Count > 128) InkCache.Clear();
+        InkCache[key] = ink;
+        return ink;
+    }
+
+    static Rect MeasureInk(TextBlock tb)
     {
         var probe = new TextBlock
         {
@@ -220,7 +242,9 @@ public sealed class HomePage : PageBase, ICardPage
 
     // Cartões do Início, na ordem escolhida pelo usuário (Configurações > Módulos > Cartões da página Início).
     readonly Border _clockCard, _npCard;
+    readonly CardHolder _npHolder;   // onde o aviso de boas-vindas aparece enquanto o player está vazio
     Border? _welcome;   // cartão de primeira execução
+    readonly StackPanel _body = new();
 
     public HomePage()
     {
@@ -326,13 +350,6 @@ public sealed class HomePage : PageBase, ICardPage
         _artist.Foreground = K.Dim;
         head.Children.Add(_title);
         head.Children.Add(_artist.M(0, 4, 0, 0));
-        // Espectro ao vivo com a cauda esmaecendo à direita (a referência mostra a barra sumindo, não um bloco cheio).
-        var eqMask = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
-        eqMask.GradientStops.Add(new GradientStop(Colors.White, 0));
-        eqMask.GradientStops.Add(new GradientStop(Colors.White, 0.62));
-        eqMask.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 1));
-        eqMask.Freeze();
-        _npEq.OpacityMask = eqMask;
         head.Children.Add(_npEq.M(0, 8, 0, 0));
         info.Children.Add(head);
 
@@ -442,19 +459,21 @@ public sealed class HomePage : PageBase, ICardPage
         // Os ids seguem os de HomeWidgets ("home." + id). A ordem e a visibilidade vêm de CardCatalog.For("home").
         _ = new MovableCard("home.system", "Sistema", sysCard);
         _ = new MovableCard("home.clock", "Relógio e clima", _clockCard);
-        _ = new MovableCard("home.nowplaying", "Tocando agora", _npCard);
+        _npHolder = new MovableCard("home.nowplaying", "Tocando agora", _npCard).Holder;
         _ = new MovableCard("home.battery", "Bateria", batCard);
         _ = new MovableCard("home.sound", "Controles", sndCard);
         _ = new MovableCard("home.agenda", "Agenda", agCard);
 
-        // Boas-vindas acima da grade: rolam junto e o cartão some para sempre no "Entendi".
-        var body = new StackPanel();
-        if (!Settings.Current.WelcomeDone) body.Children.Add(WelcomeCard());
-        body.Children.Add(Board.Host);
-        var scroll = K.Scroll(body);
+        // Boas-vindas: enquanto não houver sessão de mídia, o aviso ocupa o cartão do player (que está vazio) em vez
+        // de entrar acima da grade. Acima da grade ele somava ~100 DIP e empurrava "Tocando agora" para fora da
+        // altura da ilha. Ver SyncWelcome.
+        _body.Children.Add(Board.Host);
+        if (!Settings.Current.WelcomeDone) _npHolder.Children.Add(WelcomeCard());
+        var scroll = K.Scroll(_body);
         Scroller = scroll;
         Root.Children.Add(scroll.At(row: 1));
         _t.Tick += (_, _) => Tick();
+        _stripT.Tick += (_, _) => { _stripT.Stop(); _ = LoadDeviceStripAsync(); };
         Settings.Changed += OnSettingsChanged;
     }
 
@@ -488,9 +507,10 @@ public sealed class HomePage : PageBase, ICardPage
         Tip("A engrenagem na ilha (ou o ícone perto do relógio) abre as Configurações.");
         g.Children.Add(tips.At(row: 1));
 
-        _welcome = FK.Card(g, 18);
+        // Mesmo raio e mesmo respiro do cartão que ele cobre: é um estado do cartão, não outro cartão.
+        _welcome = FK.Card(g);
         _welcome.Padding = new Thickness(16, 12, 16, 12);
-        _welcome.Margin = new Thickness(0, 0, 0, 8);
+        _welcome.Margin = new Thickness(0);
         return _welcome;
     }
 
@@ -561,6 +581,13 @@ public sealed class HomePage : PageBase, ICardPage
         if (Shot.ForcedHover) hl.Background = K.RowHover;   // --shot --hover: estado de mouse no PNG
         return cell;
     }
+
+    /// <summary>
+    /// Faixa de aparelhos: leitura cara (rádio Bluetooth, sessões de áudio, saídas, ícone de cada app) e síncrona no
+    /// thread da interface quando o Mixer.Refresh roda. Feita dentro do Shown, ela ocupava os primeiros quadros do
+    /// morph de abrir. Os valores não precisam do primeiro quadro: entram um pouco depois de a forma assentar.
+    /// </summary>
+    readonly DispatcherTimer _stripT = new() { Interval = TimeSpan.FromMilliseconds(650) };
 
     /// <summary>Lê Bluetooth e saída de áudio uma vez ao abrir a página (nada é varrido a cada segundo).</summary>
     async Task LoadDeviceStripAsync()
@@ -739,24 +766,44 @@ public sealed class HomePage : PageBase, ICardPage
 
     void OnSettingsChanged()
     {
-        Root.Dispatcher.InvokeAsync(() => Relayout(), DispatcherPriority.Loaded);
+        Root.Dispatcher.InvokeAsync(() => { Relayout(); SyncWelcome(Svc.Media.HasSession); }, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>
+    /// O aviso de boas-vindas mora no cartão do player enquanto ele está vazio. Com mídia tocando ele sai da frente
+    /// (o cartão passa a mostrar capa, título e espectro) e volta quando a sessão acaba — até o "Entendi" gravar
+    /// Settings.WelcomeDone. Se o cartão do player não estiver na grade (módulo desligado), ele volta para o fluxo.
+    /// </summary>
+    void SyncWelcome(bool playing)
+    {
+        if (_welcome == null) return;
+        bool inBoard = Board.Contains(_npHolder);
+        var target = inBoard ? (Panel)_npHolder : _body;
+        if (!ReferenceEquals(_welcome.Parent, target)) target.Children.Add(_welcome);
+        bool show = !Settings.Current.WelcomeDone && !(inBoard && playing);
+        _welcome.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        // O cartão do player sai enquanto o aviso ocupa o lugar: dois cartões translúcidos empilhados deixavam o
+        // conteúdo de baixo aparecendo por cima do texto das dicas.
+        _npCard.Visibility = show && inBoard ? Visibility.Collapsed : Visibility.Visible;
     }
 
     public override void Shown()
     {
         Relayout();
+        SyncWelcome(Svc.Media.HasSession);
         Svc.Media.Changed += OnMedia; Svc.Weather.Changed += OnWeather; Svc.Battery.Changed += OnBattery; Svc.Calendar.Changed += OnNext; Svc.Audio.VolumeChanged += SyncVol;
         OnMedia(); OnWeather(); OnBattery(); OnNext(); SyncVol(); _tick = 0; Tick();
         _t.Start();
         _ = LoadBrightnessAsync();
-        _ = LoadDeviceStripAsync();
+        // Fora do caminho da abertura: ver _stripT.
+        _stripT.Stop(); _stripT.Start();
     }
 
     public override void Hidden()
     {
         Svc.Media.Changed -= OnMedia; Svc.Weather.Changed -= OnWeather; Svc.Battery.Changed -= OnBattery; Svc.Calendar.Changed -= OnNext; Svc.Audio.VolumeChanged -= SyncVol;
         _npEq.Running = false;
-        _t.Stop();
+        _t.Stop(); _stripT.Stop();
     }
 
     async Task LoadBrightnessAsync()
@@ -811,6 +858,7 @@ public sealed class HomePage : PageBase, ICardPage
         _npEq.Playing = m.Playing;
         _npEq.Running = m.HasSession;
         _npEq.Visibility = m.HasSession ? Visibility.Visible : Visibility.Collapsed;
+        SyncWelcome(m.HasSession);
     }
 
     void OnWeather()
@@ -875,7 +923,7 @@ public sealed class MediaPage : PageBase
     readonly GradientStop _g0 = new(Color.FromRgb(0xA5, 0xF5, 0x2B), 0), _g1 = new(Color.FromRgb(0x8C, 0xCF, 0x25), 1);
     readonly GradientStop _glowStop = new(Color.FromArgb(30, 0xA5, 0xF5, 0x2B), 0), _glowEdge = new(Color.FromArgb(0, 0xA5, 0xF5, 0x2B), 1);
     Color _accTarget = ((SolidColorBrush)K.Accent).Color;
-    readonly PillSlider _prog = new PillSlider { ReadOnly = true, Fill = K.AccentGradient, ShowThumb = true, Height = 16 }.Named("Progresso da música");
+    readonly PillSlider _prog = new PillSlider { ReadOnly = true, Fill = K.AccentGradient, Height = 16 }.Named("Progresso da música");
     readonly EqBars _eq = new(4) { BarWidth = 2.5, Gap = 2, Height = 12 };
     // Letra sincronizada
     readonly LyricsPane _pane = new();
@@ -898,7 +946,6 @@ public sealed class MediaPage : PageBase
         var inner = new Grid();
         K.RoundClip(inner, K.Radius - 1);
         _prog.Fill = new LinearGradientBrush(new GradientStopCollection { _g0, _g1 }, 0);
-        _prog.ThumbBrush = _acc;
         _eq.Fill = _acc;
         inner.Children.Add(new Border { Child = _bg, IsHitTestVisible = false });
         inner.Children.Add(new Border { Background = K.Hex("#E6000000"), IsHitTestVisible = false });

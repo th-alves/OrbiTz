@@ -286,20 +286,79 @@ public sealed class MediaService
         _ = RefreshAsync();
     }
 
-    /// <summary>Posição e duração em segundos (duração 0 = desconhecida).</summary>
+    /// <summary>
+    /// Posição e duração em segundos (duração 0 = o player não informou o tamanho; a posição ainda vale).
+    /// A duração pode faltar no começo do vídeo: o player só publica a linha do tempo quando algum evento de
+    /// reprodução acontece. Sem esta recuperação o cartão ficava em "00:00 / --:--" até o usuário pausar e dar play.
+    /// </summary>
     public (double pos, double dur) Timeline()
     {
+        var (pos, dur, session) = ReadTimeline(_s, Playing);
+        if (dur > 0 || session == null) { _tlFirstAt = default; _tlNudged = null; return (pos, dur); }
+        // 1) outra sessão pode ter a linha do tempo (navegador deixa a sessão antiga para trás ao abrir outro vídeo)
+        foreach (var x in _attached)
+        {
+            if (ReferenceEquals(x, _s)) continue;
+            var (p2, d2, _) = ReadTimeline(x, IsPlaying(x));
+            if (d2 <= 0) continue;
+            Adopt(x);
+            _tlFirstAt = default;
+            return (p2, d2);
+        }
+        // 2) a sessão escolhida pode estar morta: reanexa ao gerenciador (no máximo a cada 10 s) antes de desistir
+        if (DateTime.Now >= _tlRetryAt)
+        {
+            _tlRetryAt = DateTime.Now.AddSeconds(10);
+            Attach();
+        }
+        // 3) sem duração há 5 s: pede ao player que publique de novo, com um seek para a própria posição (uma vez
+        // por sessão). É o mesmo efeito do pausar/play, sem mexer no som.
+        if (_tlFirstAt == default) _tlFirstAt = DateTime.Now;
+        else if ((DateTime.Now - _tlFirstAt).TotalSeconds >= 5 && session != null && !ReferenceEquals(_tlNudged, _s))
+            Nudge(_s, pos);
+        return (pos, 0);
+    }
+
+    DateTime _tlFirstAt, _tlRetryAt;
+    GlobalSystemMediaTransportControlsSession? _tlNudged;
+
+    void Nudge(GlobalSystemMediaTransportControlsSession? s, double pos)
+    {
+        if (s == null) return;
+        _tlNudged = s;
         try
         {
-            if (_s == null) return (0, 0);
-            var t = _s.GetTimelineProperties();
-            double dur = (t.EndTime - t.StartTime).TotalSeconds;
-            if (dur <= 0) return (0, 0);
-            var pos = t.Position;
-            if (Playing) pos += DateTimeOffset.Now - t.LastUpdatedTime;
-            return (Math.Clamp((pos - t.StartTime).TotalSeconds, 0, dur), dur);
+            bool canSeek = s.GetPlaybackInfo().Controls.IsPlaybackPositionEnabled;
+            Log.Write($"mídia: {Friendly(s.SourceAppUserModelId)} sem duração há 5 s — reanexo feito, seek para {pos:0.0} s: {canSeek}");
+            if (canSeek) _ = s.TryChangePlaybackPositionAsync((long)(pos * TimeSpan.TicksPerSecond));
         }
-        catch { return (0, 0); }
+        catch (Exception e) { Log.Write(e); }
+    }
+
+    /// <summary>Troca a sessão escolhida sem esperar um evento do Windows (usada só quando a atual não responde).</summary>
+    void Adopt(GlobalSystemMediaTransportControlsSession s)
+    {
+        _s = s;
+        _sig = null;
+        _ = RefreshAsync();
+    }
+
+    /// <summary>Lê a linha do tempo de uma sessão. session=false quando a sessão não respondeu.</summary>
+    static (double pos, double dur, bool session) ReadTimeline(GlobalSystemMediaTransportControlsSession? s, bool playing)
+    {
+        if (s == null) return (0, 0, false);
+        try
+        {
+            var t = s.GetTimelineProperties();
+            double dur = (t.EndTime - t.StartTime).TotalSeconds;
+            var at = t.Position;
+            // O player publica a posição de vez em quando: com o som tocando, o tempo anda entre um aviso e outro.
+            if (playing) at += DateTimeOffset.Now - t.LastUpdatedTime;
+            double pos = Math.Max(0, (at - t.StartTime).TotalSeconds);
+            if (dur <= 0) return (pos, 0, true);
+            return (Math.Clamp(pos, 0, dur), dur, true);
+        }
+        catch { return (0, 0, false); }
     }
 
     public async void PlayPause() { if (_s != null) await _s.TryTogglePlayPauseAsync(); }

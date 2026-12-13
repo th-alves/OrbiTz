@@ -909,6 +909,14 @@ public sealed class SettingsWindow : Window
         return b;
     }
 
+    /// <summary>Troca o rótulo de um botão já criado — confirmação visual de uma ação que terminou ("Retomar atualizações").</summary>
+    static void Retext(Button b, string text)
+    {
+        var lbl = K.Lbl(text, 13.6, K.Fg, true);
+        lbl.Margin = new Thickness(0, 3.2, 0, 0);
+        b.Content = lbl;
+    }
+
     static Button BtnLook(string text, Action click, bool danger)
     {
         // Altura 32 DIP: 40 px a 125% (30 DIP dava 37,5 px e o rótulo caía em meio pixel).
@@ -1372,14 +1380,39 @@ public sealed class SettingsWindow : Window
         Section(p, "Atualizações");
         Check(p, "Verificar atualizações automaticamente (Velopack + GitHub Releases)", () => S.UpdateCheckEnabled, v => { S.UpdateCheckEnabled = v; Svc.Updates.ApplyInterval(); });
         Slide(p, "Verificar a cada (horas)", 1, 24, () => S.UpdateHours, v => { S.UpdateHours = (int)v; Svc.Updates.ApplyInterval(); });
-        var upNote = Note(p, "Versão instalada: " + UpdateService.CurrentText + (Svc.Updates.Status.Length > 0 ? " — " + Svc.Updates.Status : ""));
-        Btn(p, "Verificar agora", async () => { await Svc.Updates.CheckAsync(true); upNote.Text = "Versão instalada: " + UpdateService.CurrentText + " — " + Svc.Updates.Status; });
+        var upNote = Note(p, "");
+        void RefreshUp() => upNote.Text = "Versão instalada: " + UpdateService.CurrentText + (Svc.Updates.Status.Length > 0 ? " — " + Svc.Updates.Status : "");
+        RefreshUp();
+        Btn(p, "Verificar agora", async () => { await Svc.Updates.CheckAsync(true); RefreshUp(); });
         Btn(p, "Atualizar agora (baixa e reinicia)", () => _ = Svc.Updates.InstallAsync());
-        if (Svc.Updates.RollbackVersion is { } prev)
-            Btn(p, $"Voltar para a versão {prev} (baixa e reinicia)", () => _ = Svc.Updates.RollbackAsync());
         if (S.UpdateHoldVersion.Length > 0)
-            Btn(p, $"Retomar atualizações (pausadas na {S.UpdateHoldVersion})", () => Svc.Updates.ResumeUpdates());
+        {
+            // O clique precisa deixar marca: antes a linha de estado e o rótulo do botão continuavam iguais e
+            // parecia que nada tinha acontecido (a verificação seguinte é assíncrona).
+            Button? resume = null;
+            resume = Btn(p, $"Retomar atualizações (pausadas na {S.UpdateHoldVersion})", () =>
+            {
+                Svc.Updates.ResumeUpdates();
+                RefreshUp();
+                Retext(resume!, "Atualizações retomadas");
+                resume!.IsEnabled = false;   // a pausa já caiu: o botão vira a confirmação
+            });
+        }
         if (!Svc.Updates.IsInstalled) Note(p, "Esta cópia não foi instalada pelo Velopack (build de desenvolvimento): verificação e atualização ficam desativadas.");
+
+        // Voltar de versão fica FORA da pilha de ações normais, com aviso e confirmação própria: era um botão igual
+        // aos outros, logo abaixo de "Atualizar agora", e os usuários apertavam sem querer (baixa ~70 MB e reinicia).
+        if (Svc.Updates.RollbackVersion is { } prev)
+        {
+            Section(p, "Voltar de versão");
+            Note(p, $"Volta para a {prev}: baixa o pacote do Release dela, reinicia o app e pausa as atualizações até aparecer uma versão mais nova. Use só se a versão atual estiver com problema — depois, \"Retomar atualizações\" libera a pausa.");
+            Btn(p, $"Voltar para a versão {prev}", () =>
+            {
+                if (MessageBox.Show($"Voltar para a versão {prev}?\n\nO app baixa o pacote daquela versão, reinicia sozinho e pausa as atualizações até aparecer uma versão mais nova.",
+                        "TzIsland", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                _ = Svc.Updates.RollbackAsync();
+            }, danger: true);
+        }
 
         Section(p, "Recolher");
         Combo(p, "Animação ao recolher", new[] { ("Instantânea", CollapseMode.Instant), ("Rápida", CollapseMode.Fast), ("Suave", CollapseMode.Smooth) }, () => S.CollapseSpeed, v => S.CollapseSpeed = v);

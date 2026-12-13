@@ -431,3 +431,18 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Custo:** o tique da pílula sobe para 1 s só enquanto `WantsCoverRetry` (primeiras tentativas, ~30 s); depois volta ao tique do minuto e continua tentando uma vez por minuto.
 - ✅ **Verificado:** build 0 erros; espaçamento 2/4/8/16/30 s medido no log com a falha de capa simulada (linha temporária, já removida); capa de live 400×223 (1,794:1) desenhada na pílula em captura de tela real.
 - ⚠️ **Não verificado:** capa chegando atrasada de um navegador de verdade (o caminho foi testado com a falha simulada).
+
+## Etapa 51 — Boas-vindas no lugar do player vazio e espectro com ganho automático
+
+- ✅ **O aviso de boas-vindas não empurra mais "Tocando agora":** ele deixou de ser um cartão acima da grade (~100 DIP, mais do que a folga da ilha) e passou a ocupar o cartão do player enquanto ele está vazio (`SyncWelcome`, `Ui/Pages/HomeMediaInbox.cs`). Com sessão de mídia, o aviso sai e o cartão mostra capa, título e espectro; sem sessão ele volta. "Entendi" continua gravando `Settings.WelcomeDone`. Se o módulo do player estiver desligado, o aviso volta para o fluxo da página. O cartão do player é escondido enquanto o aviso ocupa o lugar: dois cartões translúcidos empilhados deixavam o conteúdo de baixo aparecer por cima do texto.
+- ✅ **Espectro com ganho automático** (`Ui/EqBars.cs`): a captura devolve pico ~0,35 com som calmo e ~0,9 com música, então o mesmo desenho ficava apagado num caso e cheio no outro. A altura passou a ser calculada contra o pico dos últimos segundos (queda de 0,35/s, ganho máximo 2,5×), com o primeiro bloco definindo a escala para o início da música já sair cheio.
+- ✅ **Medido com áudio real:** `Sounds/rain.mp3` a 80% de volume, `live=True`, cartão da Início já rolado e capturado quadro a quadro. Antes: barra mais alta 8 px de 16. Depois: 14 px já no primeiro quadro (média das 10 mais altas 14,0). O ataque e a queda não mudaram (23% e 8,5% por quadro).
+- ✅ **Harness:** `--shot --welcome` fotografa a primeira execução sem tocar no `WelcomeDone` do usuário (como o `--look` faz com o tema).
+- ⚠️ **Não verificado ao vivo:** o retorno do aviso quando a sessão de mídia termina foi conferido em render separado (`--welcome`, sem sessão), não em vídeo contínuo tocando e parando.
+
+## Etapa 52 — Minutagem do vídeo que só aparecia depois de pausar e dar play
+
+- ✅ **Linha do tempo com recuperação** (`MediaService.Timeline`): quando o player não informa a duração, o app agora (1) procura outra sessão do SMTC que tenha a linha do tempo e a adota, (2) reanexa ao gerenciador no máximo a cada 10 s (sessão morta devolve leitura vazia) e (3) depois de 5 s sem duração pede ao player que publique de novo, com um seek para a própria posição — o mesmo efeito do pausar/play, uma vez por sessão.
+- ✅ **Tempo decorrido mesmo sem duração:** antes, duração desconhecida zerava também a posição, e o cartão ficava em "00:00 / --:--". Agora a posição vale: o minuto conta e só o total mostra "--:--".
+- ✅ **Medido com vídeo real:** Chrome + YouTube, app aberto no começo do vídeo. Primeiros quadros: `dur=0,0` com posição avançando (2,0 → 3,0 s); 2 s depois o Chrome publicou `dur=3693,9` e a posição seguiu de 1 em 1 s. O aviso de seek não disparou nesse caso (a duração chegou antes dos 5 s).
+- ⚠️ **Não reproduzido:** o caso em que a duração não aparece por minutos (o relato do usuário). As três recuperações cobrem as causas possíveis no lado do app; se voltar, o log traz a linha "sem duração há 5 s" com o app e a decisão do seek.

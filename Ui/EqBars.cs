@@ -9,6 +9,8 @@ public sealed class EqBars : FrameworkElement, IFrameSink
     readonly int _n;
     readonly double[] _v;
     bool _running;
+    double _gain = 1;   // pico recente do nível cru: a altura é desenhada em relação a ele
+    bool _primed;       // o primeiro bloco de som define a escala: sem isto o começo da música desenha baixo
     public Brush Fill { get; set; } = Brushes.White;
     public double BarWidth { get; set; } = 3;
     public double Gap { get; set; } = 2.5;
@@ -47,18 +49,47 @@ public sealed class EqBars : FrameworkElement, IFrameSink
         _acc = 0;
         long now = Stopwatch.GetTimestamp();
         var sp = Svc.Spectrum;
+        var levels = sp.Levels;
         bool recent = sp.Live && (now - sp.LastPacket) / (double)Stopwatch.Frequency < 0.12;
+        // Ganho automático: o nível cru da captura depende muito do conteúdo — chuva calma dá pico ~0,35 e música
+        // dá ~0,9. Sem isto o mesmo desenho fica cheio com música e vira tracinho com som calmo. A escala segue o
+        // pico dos últimos segundos (cai 0,35 por segundo) e nunca amplifica mais que 2,5×.
+        if (sp.Live && recent)
+        {
+            double top = 0;
+            for (int b = 0; b < SpectrumService.Bands; b++) top = Math.Max(top, levels[b]);
+            if (!_primed) { _gain = top; _primed = true; }
+            else _gain = Math.Max(top, _gain - dt * 0.35);
+        }
+        double gain = Math.Clamp(_gain, 0.4, 1);
         for (int i = 0; i < _n; i++)
         {
             double t;
-            if (sp.Live) t = recent ? sp.Levels[Math.Min(SpectrumService.Bands - 1, (int)Math.Round(i * (SpectrumService.Bands - 1) / (double)Math.Max(1, _n - 1)))] : 0;
+            if (sp.Live) t = recent ? Math.Min(1, Band(levels, i) / gain) : 0;
             // Fase no relógio global: trocar de superfície (pílula ↔ página) não reinicia o espectro.
             else t = Playing ? 0.3 + 0.35 * (0.5 + 0.5 * Math.Sin(MotionHost.Now * (3.1 + i * 0.9) + i * 1.7)) : 0;
-            double k = t > _v[i] ? 1 - Math.Pow(0.0005, dt) : 1 - Math.Pow(0.06, dt);     // ataque rápido, queda suave
+            // Ataque ~23%/quadro (chega na metade em 3 quadros) e queda ~8,5%/quadro (10% em ~0,9 s). Queda mais
+            // lenta que isso lia como atraso; mais rápida lia como tremor.
+            double k = t > _v[i] ? 1 - Math.Pow(0.0004, dt) : 1 - Math.Pow(0.07, dt);
             _v[i] += (t - _v[i]) * k;
         }
         InvalidateVisual();
         return _running;
+    }
+
+    /// <summary>
+    /// Nível da barra i entre as duas bandas vizinhas. Antes cada barra pegava a banda mais próxima: como as 40
+    /// barras da página caem em ~20 bandas, duas barras vizinhas viviam no mesmo degrau e o desenho saltava. A
+    /// interpolação faz a altura variar sem degrau de uma barra para a outra.
+    /// </summary>
+    double Band(float[] levels, int i)
+    {
+        int last = SpectrumService.Bands - 1;
+        if (_n < 2) return levels[0];
+        double p = i * last / (double)(_n - 1);
+        int i0 = Math.Clamp((int)Math.Floor(p), 0, last), i1 = Math.Min(i0 + 1, last);
+        double a = levels[i0];
+        return a + (levels[i1] - a) * (p - i0);
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -66,7 +97,11 @@ public sealed class EqBars : FrameworkElement, IFrameSink
         double h = ActualHeight, w = BarWidth;
         for (int i = 0; i < _n; i++)
         {
-            double bh = Math.Max(w, h * Math.Clamp(0.12 + _v[i] * 0.88, 0, 1));
+            // Gamma na altura: o nível cru da captura fica baixo em conteúdo calmo (chuva a 80% de volume dá ~0,25)
+            // e as barras viravam tracinhos — o "apagado" que se via na pílula. O gamma levanta o meio da escala
+            // sem mexer no topo (1 continua 1).
+            double v = Math.Pow(Math.Clamp(_v[i], 0, 1), 0.6);
+            double bh = Math.Max(w, h * Math.Clamp(0.10 + 0.90 * v, 0, 1));
             dc.DrawRoundedRectangle(Fill, null, new Rect(i * (w + Gap), (h - bh) / 2, w, bh), w / 2, w / 2);
         }
     }

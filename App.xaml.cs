@@ -334,6 +334,8 @@ public partial class App : Application
             Settings.Current.Style = args[si + 1].Equals("floating", StringComparison.OrdinalIgnoreCase) ? IslandStyle.Floating : IslandStyle.Classic;
         // --look: dá para fotografar cada tema sem depender do que está salvo (nada é gravado no settings.json).
         if (LookOf(args) is { } look) Settings.Current.Look = look;
+        // --welcome: fotografa a primeira execução (o aviso de boas-vindas) sem mexer no WelcomeDone do usuário.
+        if (args.Contains("--welcome")) Settings.Current.WelcomeDone = false;
 
         // --size 940x444: fotografa a ilha num tamanho escolhido (não grava nada no settings.json).
         int zi = Array.IndexOf(args, "--size");
@@ -781,6 +783,9 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         if (_primary) BootGuard.Healthy(Settings.DataDir);   // fechou normalmente: a próxima abertura começa limpa
+        // A escrita dos ajustes é adiada (400 ms) e este processo pode terminar antes disso (atualização aplicada
+        // por outro processo): gravar agora é o que faz a posição e as preferências sobreviverem ao reinício.
+        if (_primary) Settings.Flush();
         try { _tray?.Dispose(); _mutex?.ReleaseMutex(); } catch { }   // mutex é do thread da UI: soltar aqui, nunca dentro do Task.Run
         // A atualização é aplicada AQUI, de forma síncrona, antes de qualquer espera. Com OnExit
         // async void o processo podia encerrar no primeiro await e o Velopack nunca recebia o apply

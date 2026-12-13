@@ -76,6 +76,7 @@ TzIsland.exe --shot shots --state collapsed
 TzIsland.exe --shot shots --state expanded --page media --scale 1.5
 TzIsland.exe --shot shots --state expanded --page home --style classic
 TzIsland.exe --shot shots --state expanded --page home --look liquid   # tema sem mexer nas preferências
+TzIsland.exe --shot shots --state expanded --page home --welcome      # primeira execução, sem mexer no WelcomeDone
 TzIsland.exe --shot shots --settings --tab 8 --scale 1.5     # janela de Configurações, aba 8 (Diagnóstico)
 TzIsland.exe --shot shots --settings --tab 3 --scroll 620    # mesma aba, já rolada até a seção de baixo
 ```

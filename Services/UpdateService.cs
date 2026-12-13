@@ -265,6 +265,9 @@ public sealed class UpdateService
         if (Settings.Current.UpdateHoldVersion.Length == 0) return;
         Settings.Current.UpdateHoldVersion = "";
         Settings.Save();
+        // A verificação é assíncrona: sem esta frase a tela continuava dizendo "Atualizações pausadas…" e o clique
+        // parecia não ter feito nada.
+        SetStatus("Atualizações retomadas — verificando…");
         _ = CheckAsync(true);
     }
 

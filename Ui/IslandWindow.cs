@@ -317,6 +317,14 @@ public sealed class IslandWindow : Window
             if (!RenderOnly) Place();
             SetState(St.Collapsed, true);
             RefreshMini();
+            // A primeira página era construída DENTRO do morph de abrir (GetPage no SetState): a árvore inteira dos
+            // cartões da Início nascia no primeiro clique. Aqui ela nasce ociosa, com a ilha parada, e a abertura
+            // encontra a página pronta. Só a primeira: as outras entram na troca de aba, onde o custo não aparece.
+            if (!RenderOnly)
+                Dispatcher.InvokeAsync(() =>
+                {
+                    if (_pageId == null && _navBtns.Keys.FirstOrDefault() is { } first) GetPage(first);
+                }, DispatcherPriority.ApplicationIdle);
             // A pílula recolhida também é vidro: sem uma captura própria ela nascia sem fundo (só tint).
             if (!RenderOnly) _ = Dispatcher.InvokeAsync(CaptureBackdrop, DispatcherPriority.Background);
         };
@@ -907,6 +915,9 @@ public sealed class IslandWindow : Window
         var (dx, dy) = FitIsland((int)Math.Round(S.CustomX - Width * d / 2), (int)Math.Round(S.CustomY), d, dest.Bounds);
         S.CustomX += dx; S.CustomY += dy;
         Settings.Apply();
+        // Grava na hora: o Apply agenda a escrita, e fechar o app nos 400 ms seguintes (uma atualização reinicia na
+        // hora) deixava a posição antiga no arquivo — a ilha voltava ao lugar de antes.
+        Settings.Flush();
         // A notificação de DPI do Windows pode chegar depois do fim do arrasto: com o DPI antigo o encaixe acima
         // mede a ilha menor do que ela é e sobram alguns pixels embaixo. Um posicionamento no turno seguinte já
         // usa o DPI do monitor de destino (e não faz nada quando o DPI não mudou).

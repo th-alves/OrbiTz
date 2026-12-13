@@ -213,6 +213,9 @@ public static class Settings
 
     static string FilePath => Path.Combine(DataDir, "settings.json");
     static System.Threading.Timer? _timer;
+    // A gravação adiada e o Flush podem se cruzar (thread do timer × thread da interface): dois WriteAllText no
+    // mesmo arquivo ao mesmo tempo deixariam um JSON pela metade.
+    static readonly object WriteGate = new();
 
     /// <param name="safe">
     /// Modo seguro: ignora o arquivo e começa dos padrões, guardando o original como `settings.bad.json`.
@@ -272,15 +275,12 @@ public static class Settings
             Current.ExpandedWidth = Math.Max(Current.ExpandedWidth, 760 * 0.86);
             Current.ExpandedHeight = Math.Max(Current.ExpandedHeight, 356 * 0.86);
         }
-        // Posição livre que não existe mais (monitor desconectado, coordenada fora da tela): a janela ficaria
-        // viva e invisível, e a bandeja pode estar oculta. Volta para o topo antes de qualquer layout.
-        try
-        {
-            var screens = System.Windows.Forms.Screen.AllScreens
-                .Select(s => new System.Windows.Int32Rect(s.Bounds.X, s.Bounds.Y, s.Bounds.Width, s.Bounds.Height)).ToList();
-            if (!Placement.OnAnyScreen(screens, Current.CustomX, Current.CustomY)) Current.Anchor = IslandAnchor.TopCenter;
-            Current.Monitor = Math.Clamp(Current.Monitor, 0, Math.Max(0, screens.Count - 1));
-        }
+        // Posição livre fora de todas as telas (monitor desconectado, coordenada antiga): a âncora NÃO é desfeita.
+        // O Place já encaixa a ilha na área do monitor (FitIsland), então ela aparece na borda da tela mais próxima e
+        // a coordenada original fica guardada. Desfazer a âncora aqui e gravar no próximo Save era o que apagava a
+        // escolha do usuário — e é o que acontece quando a lista de monitores chega incompleta, o que é comum logo
+        // depois de uma atualização (o app reinicia em segundos).
+        try { Current.Monitor = Math.Clamp(Current.Monitor, 0, Math.Max(0, System.Windows.Forms.Screen.AllScreens.Length - 1)); }
         catch (Exception e) { Log.Write(e); }
         // Itens que ainda não existem na ordem salva entram no fim, na ordem padrão (módulos novos aparecem para todo mundo).
         var known = Current.NavOrder.Where(id => Modules.All.Any(m => m.Id == id)).Distinct().ToList();
@@ -315,9 +315,21 @@ public static class Settings
         _timer?.Dispose();
         _timer = new System.Threading.Timer(_ =>
         {
-            try { File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, JsonOpt)); }
+            try { lock (WriteGate) File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, JsonOpt)); }
             catch (Exception e) { Log.Write(e); }
         }, null, 400, System.Threading.Timeout.Infinite);
+    }
+
+    /// <summary>
+    /// Grava agora, sem esperar o adiamento de <see cref="Save"/>. A posição da ilha e a saída do app não podem
+    /// depender de o processo continuar vivo mais 400 ms: mover a ilha e fechar em seguida (uma atualização
+    /// reinicia o app na hora) deixava o arquivo com a posição antiga e a ilha voltava para o lugar anterior.
+    /// </summary>
+    public static void Flush()
+    {
+        _timer?.Dispose(); _timer = null;
+        try { lock (WriteGate) File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, JsonOpt)); }
+        catch (Exception e) { Log.Write(e); }
     }
 
     public static void Reset()
