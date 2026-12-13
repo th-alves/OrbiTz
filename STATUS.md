@@ -422,3 +422,12 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Harness do morph:** `--cycle … --burst` captura o meio da animação quadro a quadro (`Core/Shot.CaptureArea` roda fora da thread da interface). A captura de repouso de 700 ms nunca via a faixa, que era transitória.
 - ✅ **Respiro das chaves em Configurações:** linhas com `SwitchToggle` ou com controle segmentado (`Check`, `Combo` e a linha "Ajustar largura e altura separadamente") passaram a usar `K.GapToggle` (16 DIP) acima e `K.GapLabel` abaixo, em vez do vão único de 9,6. A 125%: cabeçalho → "Abrir a ilha ao" foi de 44 para 52 px, e "Abrir a ilha ao" → "Tempo de espera" de 24 para 36 px; o vão até a barra ficou igual (34 px).
 - ⚠️ **Não verificado com mouse real:** o respiro foi medido em render a 125%; a faixa preta foi medida em captura de tela real (harness `--cycle --burst`).
+
+## Etapa 50 — Miniatura na pílula recolhida e capa atrasada
+
+- ✅ **A pílula recolhida mostra a capa da faixa** no lugar do ícone de música/vídeo (`UpdateLiveArt` + `CoverThumb`, `Ui/IslandWindow.cs`): 22 px de altura, canto de 7 px, proporção da capa preservada — música 22×22, vídeo 16:9 39×22 sem corte, teto de 54 px para capa ultrawide. Sem capa, o ícone de antes continua. Hora e espectro ficam no lugar; só o slot da mídia cresce.
+- ✅ **Desenho só na troca de faixa:** o slot guarda num único campo o que está lá (a capa por referência ou o id do ícone). Play, pause e seek não redesenham; a miniatura é decodificada uma vez por faixa.
+- ✅ **Capa que chega depois do app:** `MediaService.PollCover` relê a sessão enquanto falta capa, com espaçamento que dobra (2, 4, 8, 16 e 30 s) e zera ao chegar. Antes o slot ficava no ícone para sempre, porque o navegador publica a arte depois de a sessão aparecer.
+- ✅ **Custo:** o tique da pílula sobe para 1 s só enquanto `WantsCoverRetry` (primeiras tentativas, ~30 s); depois volta ao tique do minuto e continua tentando uma vez por minuto.
+- ✅ **Verificado:** build 0 erros; espaçamento 2/4/8/16/30 s medido no log com a falha de capa simulada (linha temporária, já removida); capa de live 400×223 (1,794:1) desenhada na pílula em captura de tela real.
+- ⚠️ **Não verificado:** capa chegando atrasada de um navegador de verdade (o caminho foi testado com a falha simulada).

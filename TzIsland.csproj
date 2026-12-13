@@ -10,7 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>TzIsland</AssemblyName>
     <RootNamespace>TzIsland</RootNamespace>
-    <Version>3.7.3</Version>
+    <Version>3.8.0</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\TzIsland.ico</ApplicationIcon>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
