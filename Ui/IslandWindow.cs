@@ -127,10 +127,11 @@ public sealed class IslandWindow : Window
     readonly StackPanel _liveL = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18, 0, 0, 0) };
     readonly StackPanel _liveR = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
     readonly Border _mIcon = new() { VerticalAlignment = VerticalAlignment.Center };
+    object? _liveArt;   // o que está no slot da mídia: a capa (referência) ou o id do ícone ("music"/"video")
     readonly Border _tIcon = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly EqBars _miniEq = new(5) { Fill = Brushes.White, BarWidth = 2.6, Gap = 2.2, Height = 15, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock _tText = K.Num("", 12.5, Brushes.White), _tExtra = K.T("", 10, K.Muted);
-    Live _live = Live.None; bool _liveVideo, _liveBreak; LiveKind _liveKind;
+    Live _live = Live.None; bool _liveBreak; LiveKind _liveKind;
     double _liveExtra;   // largura que a faixa ao vivo pede além de S.CollapsedWidth (ver MeasureLiveWidth)
     bool _liveReady;   // já houve uma primeira troca de faixa? (só ela "salta" sem animar)
     // Horário do computador na ilha recolhida, centralizado: fica no palco do mini, por cima da faixa ao vivo
@@ -3064,11 +3065,7 @@ public sealed class IslandWindow : Window
         UpdateAgenda(ag);
         UpdateDownload(dl);
 
-        if (media)
-        {
-            bool video = Svc.Media.IsVideo;
-            if (_mIcon.Child == null || video != _liveVideo) { _liveVideo = video; _mIcon.Child = Ico.Make(video ? "video" : "music", 16, Brushes.White, 1.8); }
-        }
+        if (media) UpdateLiveArt();
         _miniEq.Playing = media;
         if (timer)
         {
@@ -3199,6 +3196,38 @@ public sealed class IslandWindow : Window
         MotionEngine.To(_dlFill, WidthProperty, 0, Tz.Springs.Fade, 0.1);
     }
 
+    /// <summary>
+    /// Slot da mídia na pílula recolhida: a capa da faixa (canto arredondado) e, quando não há capa, o ícone de
+    /// música/vídeo. Desenha só quando o que está lá muda: a capa é comparada por referência (o serviço só cria uma
+    /// nova na troca de faixa) e o ícone, pelo id. Nada é decodificado por quadro.
+    /// </summary>
+    void UpdateLiveArt()
+    {
+        var m = Svc.Media;
+        if (m.Cover == null) m.PollCover();   // capa atrasada: o serviço decide o espaçamento das tentativas
+        object art = (object?)m.Cover ?? (m.IsVideo ? "video" : "music");
+        if (Equals(art, _liveArt)) return;
+        _liveArt = art;
+        _mIcon.Child = m.Cover is { } cover ? CoverThumb(cover) : Ico.Make((string)art, 16, Brushes.White, 1.8);
+    }
+
+    /// <summary>
+    /// Miniatura da capa com canto arredondado e a proporção dela: música fica quadrada (22×22), vídeo 16:9 ganha
+    /// um slot mais largo (39×22) sem cortar as laterais. A largura é limitada para uma capa ultrawide não empurrar
+    /// a hora.
+    /// </summary>
+    static Border CoverThumb(BitmapImage cover)
+    {
+        const double H = 22, MaxW = 54;   // 54 comporta 21:9 sem cortar na altura
+        double w = Math.Round(Math.Clamp(H * MediaFit.Aspect(cover.PixelWidth, cover.PixelHeight), H, MaxW));
+        var host = new Border
+        {
+            Width = w, Height = H, Background = K.CardStrong, VerticalAlignment = VerticalAlignment.Center,
+            Child = new Image { Source = cover, Stretch = Stretch.Uniform }
+        };
+        return K.RoundClip(host, 7);
+    }
+
     void LayoutLive(Live m)
     {
         _liveL.Children.Clear(); _liveR.Children.Clear();
@@ -3235,7 +3264,9 @@ public sealed class IslandWindow : Window
     void ScheduleTick()
     {
         if (_asleep) { _tickT.Stop(); return; }
-        bool fast = _statsOn || _live is Live.Timer or Live.Both or Live.Agenda or Live.Download;
+        // Mídia sem capa também acelera: a arte pode chegar atrasada e o slot precisa tentar de novo (PollCover).
+        bool fast = _statsOn || _live is Live.Timer or Live.Both or Live.Agenda or Live.Download
+            || (_live == Live.Media && Svc.Media.WantsCoverRetry);
         var now = DateTime.Now;
         var want = fast
             ? TimeSpan.FromSeconds(Eco.Active ? 4 : 1)

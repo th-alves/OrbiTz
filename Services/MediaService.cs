@@ -129,6 +129,8 @@ public sealed class MediaService
     // Eventos do SMTC chegam em rajada (play, seek, troca de faixa disparam vários): agrupa em uma só atualização.
     System.Windows.Threading.DispatcherTimer? _debT;
     (string, string, string, string) _coverKey;   // (app, título, artista, álbum) da capa que está carregada
+    DateTime _coverTryAt;   // quando a capa pode ser pedida de novo (ela pode chegar depois da sessão)
+    int _coverTries;        // tentativas seguidas sem capa: o espaçamento dobra (2, 4, 8, 16 e 30 s)
     Color? _dom;                                   // cor dominante da capa carregada (calculada uma vez por capa)
     (string, string, string, string, bool, bool, MediaPlaybackAutoRepeatMode, bool, bool, bool, bool, BitmapImage?, Color, bool)? _sig;
 
@@ -227,6 +229,7 @@ public sealed class MediaService
             if (reload) cover = await LoadAsync(p.Thumbnail);
             if (gen != _gen) return;        // pedido mais novo já partiu: não mistura capa nova com título velho
             if (reload) { _coverKey = key; _dom = null; }
+            if (cover != null) { _coverTries = 0; _coverTryAt = default; }   // chegou: zera o espaçamento da próxima espera
             Title = p.Title ?? ""; Artist = p.Artist ?? ""; Album = p.AlbumTitle ?? "";
             App = Friendly(s.SourceAppUserModelId);
             Cover = cover;
@@ -267,6 +270,20 @@ public sealed class MediaService
             return b;
         }
         catch { return null; }
+    }
+
+    /// <summary>Ainda vale acelerar o tique da pílula: falta capa e ainda estamos nas primeiras tentativas (~30 s).</summary>
+    public bool WantsCoverRetry => Cover == null && _coverTries < 5;
+
+    /// <summary>
+    /// A arte pode chegar depois da sessão (um navegador publica a miniatura atrasada): enquanto não há capa, pede
+    /// outra leitura, com espaçamento que dobra até 30 s. O slot da pílula chama a cada tique; fora da hora não faz nada.
+    /// </summary>
+    public void PollCover()
+    {
+        if (_s == null || Cover != null || DateTime.Now < _coverTryAt) return;
+        _coverTryAt = DateTime.Now.AddSeconds(Math.Min(30, 2 << Math.Min(_coverTries++, 4)));
+        _ = RefreshAsync();
     }
 
     /// <summary>Posição e duração em segundos (duração 0 = desconhecida).</summary>
