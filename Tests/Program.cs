@@ -922,6 +922,9 @@ static class Program
         Check("capa retrato não cresce além de 176", TzIsland.MediaFit.CoverHeight(176, 600, 1000, 99, 176) == 176);
         Check("capa ultrawide não desce abaixo de 99", TzIsland.MediaFit.CoverHeight(176, 2100, 900, 99, 176) == 99);
         Check("capa sem bitmap vale o quadrado", TzIsland.MediaFit.CoverHeight(176, 0, 0, 99, 176) == 176);
+        // Início: a coluna de 168 mantém 16:9 e nunca passa do quadrado (o card do player não dita a altura da linha).
+        Check("capa 16:9 do Início usa 94–95", TzIsland.MediaFit.CoverHeight(168, 1600, 900, 168 * 9 / 16.0, 168) is >= 94 and <= 95);
+        Check("respiro hora→data e grau→clima = 9 px a 125%", Math.Abs(TzIsland.HomePage.InkGap * 1.25 - 9) < 1e-9);
 
         // A caixa não depende da densidade (ela é em DIP); o que a densidade muda é o PNG, não a proporção.
         foreach (var dpi in dpis)

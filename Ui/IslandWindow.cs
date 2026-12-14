@@ -2219,6 +2219,14 @@ public sealed class IslandWindow : Window
 
     /// <summary>Medida do cartão do relógio no PNG (modo --shot).</summary>
     public string ShotClockReport(FrameworkElement root) => CurrentPage() is HomePage hp ? hp.ShotClockReport(root) : "";
+    public string ShotRowReport(FrameworkElement root, out bool ok)
+    {
+        if (CurrentPage() is HomePage hp) return hp.ShotRowReport(root, out ok);
+        ok = false;
+        return "";
+    }
+    public void ShotMedia() { if (CurrentPage() is HomePage hp) hp.ShotMedia(); }
+    public void ShotBrightness() { if (CurrentPage() is HomePage hp) hp.ShotBrightness(); }
 
     /// <summary>Altura rolável da barra de seções (harness --shot --navscroll).</summary>
     public double NavScrollMax() { _navScroll?.UpdateLayout(); return _navScroll?.ScrollableHeight ?? 0; }

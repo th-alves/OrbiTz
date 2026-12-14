@@ -696,6 +696,28 @@ public partial class App : Application
                 lines.Add($"{dpi,3}% · mídia capa 16:9 · caixa {box:0} px · tinta {mi.Ink:P0}{(mok ? "" : "  FALHOU")}");
                 mw.Close();
 
+                // 1b) Início: a mesma capa 16:9 no cartão do player, com o título longo do print do usuário. A medida
+                // de linha reprova o fixture se a capa esticar, o título passar de 2 linhas ou o vão voltar a crescer.
+                Settings.Current.WelcomeDone = true;
+                Svc.Media.HasSession = true; Svc.Media.Playing = true;   // a foto da página Mídia pode ter zerado a sessão
+                Svc.Media.Cover = Shot.SyntheticCover(1600, 900);
+                Svc.Media.Title = "PASSEI 100 DIAS NA TERRAMAR MAIS ACESSÍVEL DO PLANETA EM MODO APENAS EM MELEE — O FILME";
+                Settings.Current.ExpandedHeight = 430;   // cabe a segunda fileira inteira (faixa de aparelhos e ações)
+                var hw = await FixtureWindow("home");
+                Settings.Current.ExpandedHeight = 356;
+                hw.ShotWeather(31, "Nublado");
+                hw.ShotBrightness();
+                hw.ShotMedia();   // ordem fixa: o título e a capa entram antes da medida, sem depender de evento
+                hw.UpdateLayout();
+                string hpath = Shot.Save((FrameworkElement)hw.Content, hw.Width, hw.Height, shot.Dir, $"fixture-dpi{dpi}-home-16x9", sc);
+                var hi = Shot.Inspect(hpath);
+                string row = hw.ShotRowReport((FrameworkElement)hw.Content, out bool rowOk);
+                bool hok = rowOk && hi.Width == (int)Math.Ceiling(hw.Width * sc)
+                           && hi.Height == (int)Math.Ceiling(hw.Height * sc) && hi.Ink >= 0.05;
+                if (!hok) failures++;
+                lines.Add($"{dpi,3}% · início · {row} | tinta {hi.Ink:P0}{(hok ? "" : "  FALHOU")}");
+                hw.Close();
+
                 // 2) Moldura do espelho: 4:3 e 16:9, cada uma com a proporção do quadro, sem corte nem faixa.
                 foreach (var (tag, cw, ch) in new[] { ("4x3", 1024, 768), ("16x9", 1600, 900) })
                 {

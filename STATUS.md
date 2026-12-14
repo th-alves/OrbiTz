@@ -446,3 +446,15 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Tempo decorrido mesmo sem duração:** antes, duração desconhecida zerava também a posição, e o cartão ficava em "00:00 / --:--". Agora a posição vale: o minuto conta e só o total mostra "--:--".
 - ✅ **Medido com vídeo real:** Chrome + YouTube, app aberto no começo do vídeo. Primeiros quadros: `dur=0,0` com posição avançando (2,0 → 3,0 s); 2 s depois o Chrome publicou `dur=3693,9` e a posição seguiu de 1 em 1 s. O aviso de seek não disparou nesse caso (a duração chegou antes dos 5 s).
 - ⚠️ **Não reproduzido:** o caso em que a duração não aparece por minutos (o relato do usuário). As três recuperações cobrem as causas possíveis no lado do app; se voltar, o log traz a linha "sem duração há 5 s" com o app e a decisão do seek.
+
+## Etapa 53 — Respiro do relógio recolhido, capa 16:9 e Controles sem vão
+
+- ✅ **Respiro do relógio recolhido:** a linha do grid entre a hora e a data (e entre o grau e o clima) era 2 DIP e virava 3 px a 125%. Agora é `HomePage.InkGap` = 7,2 DIP, o mesmo vão de 9 px do relógio expandido. O cartão não mudou de tamanho (403×182 DIP).
+- ✅ **Capa do player:** a arte ocupava a altura inteira do cartão (168×216 DIP) e ditava a altura da linha. Agora a caixa segue a proporção da arte com piso de 16:9 e teto quadrado (`MediaFit.CoverHeight`), corta o excedente (cover) e nunca estica: 168×94 DIP para 16:9. O título para em 2 linhas com reticências.
+- ✅ **Controles:** as linhas eram auto/auto/*, então toda a sobra virava um vão único acima de Bluetooth/Headset (~80 DIP). O bloco Volume+Brilho agora fica centrado (`*`, `auto`) e a sobra se reparte: o vão caiu para 9 DIP e os dois cartões da linha medem 190 DIP.
+- ✅ **Clima "Nublado" com sol na tela:** sem mudança de código. O Open-Meteo devolveu `weather_code: 3` e 94% de nuvens para São Paulo, e o app traduz código 3 para "Nublado"; o METAR do SBSP dizia `CAVOK`, mas o número que o app mostra é o do provedor. O ícone é o de nuvem.
+- ✅ **Harness:** o fixture do Início fotografa capa 16:9, título longo e brilho ligado, e **reprova** se a capa esticar, o título passar de 2 linhas, o vão acima da faixa passar de 16 DIP ou o PNG sair vazio. Corrigida uma corrida com o serviço de mídia que fotografava "Nada tocando" em 100% e 200%.
+- ✅ **Medido (4 DPIs, DIP):** player 190 · controles 190 · capa 168×94 · título 2 linhas · vão acima da faixa 9 · respiro 7,2.
+- ✅ **O fixture não altera a máquina:** o modo `--shot` retorna antes de `BootGuard`, bandeja e serviços; `settings.json` saiu idêntico (hash antes/depois) e `boot.state` continua ausente.
+- ✅ **Verificado:** build 0 erros; **237** testes passando; fixture com `exit 0` nos quatro DPIs.
+- ⚠️ **Não verificado ao vivo:** as três telas foram conferidas nos PNGs do harness, não no app aberto no monitor.
