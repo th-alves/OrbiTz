@@ -458,3 +458,9 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **O fixture não altera a máquina:** o modo `--shot` retorna antes de `BootGuard`, bandeja e serviços; `settings.json` saiu idêntico (hash antes/depois) e `boot.state` continua ausente.
 - ✅ **Verificado:** build 0 erros; **237** testes passando; fixture com `exit 0` nos quatro DPIs.
 - ⚠️ **Não verificado ao vivo:** as três telas foram conferidas nos PNGs do harness, não no app aberto no monitor.
+
+## Etapa 54 — Versão 3.8.3 para a correção chegar a quem já estava na 3.8.2
+
+- ✅ **Causa:** a build 3.8.2 instalada nesta máquina é de 13/12 e a release de 14/12 saiu com o mesmo número. O `UpdateManager` não baixa uma versão igual à instalada, então a tela mostrava 3.8.2 sem as três correções da Etapa 53.
+- ✅ **Correção:** a versão subiu para 3.8.3 com o mesmo código da 3.8.2. Agora o app vê uma versão maior e baixa a atualização.
+- ⚠️ **Não verificado ao vivo:** a atualização no app instalado; as três telas foram conferidas nos PNGs do harness.
