@@ -498,6 +498,12 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Uma conta só para os três usos:** `PlaceRail` monta altura e posição; o halo e a região partem do mesmo valor. O halo também deixou de usar a altura do corpo em animação (recriava o bitmap por quadro).
 - ⚠️ **Verificado:** `dotnet build` 0 erros, **262/262** testes (3 novos da centralização), renders com 4 e 9 módulos. A área de clique e o halo não foram exercitados com mouse real.
 
+## Etapa 66 — Versão 3.9.0 (rotinas, Não perturbar por microfone, avisos e memória)
+
+- ✅ **Versão 3.9.0 no `TzIsland.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
+- ✅ Entram nesta versão as Etapas 55–65: rotinas, Não perturbar pelo microfone, histórico do Foco, "reduzir movimento" do Windows, aviso de fechamento inesperado com causa provável, páginas escondidas soltas ao recolher, barra lateral sem recolher com o mouse em cima e rótulo "Numerada" sem corte.
+- ⚠️ Segue sem prova em execução: chamada real no microfone, recolhimento com o mouse na barra, redutor ligado no Windows, aviso de queda com causa e execução de rotina pela paleta.
+
 ## Etapa 65 — Aviso de fechamento inesperado com a causa provável
 
 - ✅ **Causa anotada na queda:** o tratador global de exceção não tratada (`AppDomain.UnhandledException`) grava a assinatura da exceção (tipo + mensagem curta, até 100 caracteres, com caminhos trocados por `<caminho>`) na marca `running.state` antes de o processo morrer. `BootGuard.Signature`, `NoteFail` e `LastReason`.
