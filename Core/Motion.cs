@@ -4,6 +4,18 @@ namespace TzIsland;
 /// Mola amortecida resolvida pela forma fechada (ver <see cref="Solve"/>). Preserva velocidade ao trocar o alvo
 /// no meio da animação — é isso que dá a sensação "física" de interfaces da Apple.
 /// </summary>
+/// <summary>
+/// "Reduzir movimento" do Windows (Acessibilidade &gt; Efeitos visuais &gt; Efeitos de animação).
+/// Quando o Windows pede menos movimento, o app troca molas e transições por saltos diretos ao valor final.
+/// </summary>
+public static class SystemMotion
+{
+    /// <summary>Lido do Windows na abertura e quando a preferência muda; os testes podem fixar.</summary>
+    public static bool Reduced { get; set; }
+
+    public static void RefreshFromWindows() => Reduced = !Native.AnimationsEnabled();
+}
+
 public sealed class Spring
 {
     public double Value, Velocity, Target;
@@ -22,6 +34,7 @@ public sealed class Spring
         _delay = delay;
         if (stiffness > 0) Stiffness = stiffness;
         if (damping > 0) Damping = damping;
+        if (SystemMotion.Reduced) Snap(target);      // sem animação: vai direto ao fim
         return this;
     }
 

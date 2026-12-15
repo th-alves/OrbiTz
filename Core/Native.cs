@@ -44,6 +44,17 @@ internal static class Native
     public const uint RDW_INVALIDATE = 0x0001, RDW_UPDATENOW = 0x0100, RDW_ERASE = 0x0004, RDW_FRAME = 0x0400, RDW_ALLCHILDREN = 0x0080;
     [DllImport("gdi32.dll")] public static extern IntPtr CreateRoundRectRgn(int l, int t, int r, int b, int w, int h);
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool SystemParametersInfoW(uint action, uint param, out int value, uint winIni);
+    /// <summary>
+    /// "Mostrar animações no Windows" (Acessibilidade &gt; Efeitos visuais). Falso = o Windows pediu menos movimento.
+    /// Falha na leitura conta como ligado: não dá para desligar animações por causa de um erro de chamada.
+    /// </summary>
+    public static bool AnimationsEnabled()
+    {
+        try { return !SystemParametersInfoW(0x1042, 0, out int on, 0) || on != 0; }
+        catch { return true; }
+    }
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);

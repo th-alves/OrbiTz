@@ -165,6 +165,24 @@ TzIsland.exe --bench 10 --expanded --gate --max-ram 250
 tratar isso como "p95 0" inventaria um ótimo que não existe. `--out caminho.txt` grava a mesma saída do bench num
 arquivo escolhido.
 
+## Memória em repouso — 15/12/2026 (10 s, 3 rodadas, ajustes salvos)
+
+| Caso | CPU | RAM privada | Pico |
+|---|---|---|---|
+| Recolhido, sem mídia (`--no-media`) | 0,1% | **85 MB** | 95 MB |
+| Expandido, padrão | 0,8% | **122 MB** | 160 MB |
+| Expandido `--look liquid` | — | 114 MB | 147 MB |
+| Expandido `--look solid` | — | 113 MB | 145 MB |
+| Expandido `--size min` (460×240) | 1,3% | 106 MB | 134 MB |
+| Expandido `--size max` (900×520) | 0,7% | 121 MB | 155 MB |
+
+A RAM do expandido acompanha a área da janela (~16 MB do mínimo para o padrão, ~0 do padrão para o máximo) e
+quase não muda com o tema; os 236 MB da tabela de 06/12 são de outra condição de tela/ajustes. Parte do que o
+expandido segurava ficava para sempre: cada página visitada (Mídia com a capa, Arquivos com as miniaturas, a área
+de transferência com as imagens) guardava a própria árvore visual mesmo escondida. Desde a Etapa 64, ao recolher
+o `IslandWindow` solta as páginas escondidas sem cartões (`Core/PageCache.cs`), e a captura crua do vidro deixa de
+ser guardada depois do desfoque.
+
 ## O que já foi medido nesta rodada
 
 - **Vidro ao vivo** (06/12): expandido com `--look liquid` e recaptura a 2 Hz — **0 quadros** de repouso, CPU

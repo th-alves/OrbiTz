@@ -190,6 +190,7 @@ public static class MotionEngine
         public bool Step(double dt)
         {
             if (_dead) return false;
+            if (SystemMotion.Reduced) { Settle(); return false; }   // salto direto; o callback roda como sempre
             if (_delay > 0)
             {
                 _delay -= dt;
@@ -248,6 +249,7 @@ public static class MotionEngine
         public bool Step(double dt)
         {
             if (_dead) return false;
+            if (SystemMotion.Reduced) { _o.SetValue(_p, _to); Finish(); return false; }
             _t += dt;
             double k = Math.Clamp(_t / _dur, 0, 1);
             double e = 0.5 - 0.5 * Math.Cos(Math.PI * k);      // suave na entrada e na saída, sem alocar easing
@@ -293,6 +295,7 @@ public static class MotionEngine
         public bool Step(double dt)
         {
             if (_dead) return false;
+            if (SystemMotion.Reduced) { Write(1); _dead = true; MotionEngine.Forget(this); return false; }
             if (_delay > 0)
             {
                 _delay -= dt;
@@ -343,6 +346,7 @@ public static class MotionEngine
         public bool Step(double dt)
         {
             if (_dead) return false;
+            if (SystemMotion.Reduced) { _o.SetValue(_p, _fn(0)); _dead = true; MotionEngine.Forget(this); return false; }
             _t += dt;
             _o.SetValue(_p, _fn(_t));
             return true;

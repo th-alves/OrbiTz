@@ -78,6 +78,9 @@ public sealed class FocusService
     public PomodoroClock Pomo { get; } = new();
     public CountdownClock Timer { get; } = new();
     public StopwatchClock Watch { get; } = new();
+    /// <summary>Minutos de foco por dia e sequência, em %AppData%\TzIsland\focus-history.json (ver FocusLog).</summary>
+    readonly JsonStore<FocusLog> _hist = new("focus-history");
+    public FocusLog History => _hist.Data;
 
     /// <summary>Disparado ~4x/s enquanto algo roda e a cada mudança de estado.</summary>
     public event Action? Tick;
@@ -147,7 +150,13 @@ public sealed class FocusService
     {
         var S = Settings.Current;
         bool wasFocus = Pomo.Phase == FocusPhase.Focus;
-        if (wasFocus && notify) Pomo.Completed++;
+        if (wasFocus && notify)
+        {
+            Pomo.Completed++;
+            // Histórico: entra o tempo configurado da sessão (pausa não conta, e pular fase não grava).
+            _hist.Data.Add(DateOnly.FromDateTime(DateTime.Now), S.FocusMinutes);
+            _hist.Save();
+        }
         Pomo.Phase = wasFocus
             ? (Pomo.Completed > 0 && Pomo.Completed % Math.Max(1, S.SessionsBeforeLongBreak) == 0 ? FocusPhase.LongBreak : FocusPhase.ShortBreak)
             : FocusPhase.Focus;

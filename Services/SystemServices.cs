@@ -66,15 +66,25 @@ public sealed class AudioService
         catch (Exception e) { Log.Write(e); }
         _mic.Tick += async (_, _) => await PollMicAsync();
         Settings.Changed += SyncMicPolling;
+        // Entrou ou saiu chamada: a regra do Não perturbar depende disso, então reavalia agora.
+        MicChanged += Hub.EvaluateDnd;
         SyncMicPolling();
     }
 
     /// <summary>Só existe tique de microfone quando a vigilância está ligada (antes eram 15 acordadas/min à toa).</summary>
     void SyncMicPolling()
     {
-        if (Settings.Current.MonitorMicrophone) { if (!_mic.IsEnabled) _mic.Start(); return; }
-        _mic.Stop();
-        if (MicApps.Count > 0) { MicApps = Array.Empty<string>(); MicChanged?.Invoke(); }
+        if (Settings.Current.MonitorMicrophone) { if (!_mic.IsEnabled) _mic.Start(); }
+        else { _mic.Stop(); ClearMic(); }
+        Hub.EvaluateDnd();     // a opção "microfone em uso" mudou: segura ou entrega os banners agora
+    }
+
+    /// <summary>Zera a lista de apps que usam o microfone (só avisa quando havia alguém).</summary>
+    void ClearMic()
+    {
+        if (MicApps.Count == 0) return;
+        MicApps = Array.Empty<string>();
+        MicChanged?.Invoke();
     }
 
     public float Volume
@@ -91,11 +101,8 @@ public sealed class AudioService
 
     async Task PollMicAsync()
     {
-        if (_busy || !Settings.Current.MonitorMicrophone)
-        {
-            if (!Settings.Current.MonitorMicrophone && MicApps.Count > 0) { MicApps = Array.Empty<string>(); MicChanged?.Invoke(); }
-            return;
-        }
+        if (_busy) return;
+        if (!Settings.Current.MonitorMicrophone) { ClearMic(); return; }
         _busy = true;
         try
         {

@@ -42,9 +42,70 @@ public static class BootGuard
     }
 
     /// <summary>Abertura que chegou ao fim: a próxima começa limpa.</summary>
-    public static void Healthy(string dir)
+    public static void Healthy(string dir) => Remove(StatePath(dir));
+
+    // ---------------- Fechamento inesperado ----------------
+    // O `boot.state` acima é apagado aos 15 s de vida; uma queda depois disso passaria calada. Este segundo
+    // arquivo fica enquanto o app roda e só sai no fechamento normal (`OnExit`).
+
+    public static string RunningPath(string dir) => Path.Combine(dir, "running.state");
+
+    /// <summary>A sessão anterior não fechou normalmente? (o arquivo de sessão sobrou no disco)</summary>
+    public static bool WasRunning(string dir) => File.Exists(RunningPath(dir));
+
+    /// <summary>Marca a sessão atual como em execução. Chamado só pela instância principal, na abertura.</summary>
+    public static void MarkRunning(string dir)
     {
-        try { var f = StatePath(dir); if (File.Exists(f)) File.Delete(f); }
+        try { Directory.CreateDirectory(dir); File.WriteAllText(RunningPath(dir), DateTime.Now.ToString("o")); }
         catch (Exception e) { Log.Write("boot guard: " + e.Message); }
+    }
+
+    /// <summary>Fechamento normal: a próxima abertura não acusa nada.</summary>
+    public static void CleanExit(string dir) => Remove(RunningPath(dir));
+
+    /// <summary>
+    /// Causa provável da queda: uma exceção não tratada grava a assinatura aqui antes de o processo morrer.
+    /// Sem isso (fim à força, StackOverflow) a linha não existe e o aviso fica genérico.
+    /// </summary>
+    public static string Signature(object? error)
+    {
+        if (error is not Exception e) return "";
+        string msg = Diagnostics.Sanitize(e.Message.Replace('\n', ' ').Replace('\r', ' ').Trim());
+        return $"{e.GetType().Name}: {(msg.Length <= 100 ? msg : msg[..100] + "…")}";
+    }
+
+    /// <summary>Grava a causa provável na marca da sessão (lida na abertura seguinte).</summary>
+    public static void NoteFail(string dir, string reason)
+    {
+        try { File.WriteAllText(RunningPath(dir), DateTime.Now.ToString("o") + Environment.NewLine + reason); }
+        catch (Exception e) { Log.Write("boot guard: " + e.Message); }
+    }
+
+    /// <summary>A causa anotada por <see cref="NoteFail"/>; nula quando não houve tempo de gravar.</summary>
+    public static string? LastReason(string dir)
+    {
+        try
+        {
+            var lines = File.ReadLines(RunningPath(dir)).Skip(1).ToList();
+            string reason = lines.Count > 0 ? lines[0].Trim() : "";
+            return reason.Length > 0 ? reason : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Apaga a marca sem estourar e sem gravar nada em log quando ela não existe.</summary>
+    static void Remove(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (Exception e) { Log.Write("boot guard: " + e.Message); }
+    }
+
+    /// <summary>Texto do aviso de fechamento inesperado; nulo quando a última sessão fechou normalmente.</summary>
+    public static (string Title, string Text)? CrashNotice(bool wasRunning, string? reason = null)
+    {
+        if (!wasRunning) return null;
+        string cause = string.IsNullOrWhiteSpace(reason) ? "" : $" ({reason})";
+        return ("O app fechou inesperadamente",
+                $"Na última vez o TzIsland não encerrou direito{cause}. Se repetir, abra Configurações → Diagnóstico e copie o relatório.");
     }
 }

@@ -28,6 +28,7 @@ static class Program
     static int Main()
     {
         Springs();
+        ReduceMotion();
         Intensity();
         Notch();
         HitRegion();
@@ -56,6 +57,11 @@ static class Program
         WeatherTests();
         MediaFitTests();
         GlassBlurTests();
+        RailHugTests();
+        FocusLogTests();
+        RoutineTests();
+        MicDndTests();
+        PageCacheTests();
         Console.WriteLine($"\n{_pass} passaram, {_fail} falharam");
         return _fail == 0 ? 0 : 1;
     }
@@ -119,6 +125,41 @@ static class Program
         rem.Step(0.016);
         Check("sobra do atraso move no mesmo quadro", rem.Value > 0, $"{rem.Value:0.####}");
         Check("sem tempo não há passo", Spring.Solve(5, 1, 320, 24, 0) == (5, 1));
+    }
+
+    static void PageCacheTests()
+    {
+        Console.WriteLine("páginas soltas ao recolher");
+        var cached = new[] { "home", "media", "files", "notes", "system", "focus" };
+        var drop = TzIsland.PageCache.DropOnCollapse(cached, "home", new[] { "focus" }, new[] { "home", "system" });
+        Check("a página aberta fica", !drop.Contains("home"));
+        Check("a página que serve cartão emprestado fica", !drop.Contains("focus"));
+        Check("a página com cartões fica", !drop.Contains("system"));
+        Check("solta as escondidas sem cartões", drop.Count == 3 && drop.Contains("media") && drop.Contains("files") && drop.Contains("notes"),
+            string.Join(",", drop));
+        var none = TzIsland.PageCache.DropOnCollapse(new[] { "media" }, null, Array.Empty<string>(), Array.Empty<string>());
+        Check("sem página aberta, solta o que sobrou", none.Count == 1 && none[0] == "media");
+        Check("lista vazia não devolve nada", TzIsland.PageCache.DropOnCollapse(Array.Empty<string>(), "home", Array.Empty<string>(), Array.Empty<string>()).Count == 0);
+    }
+
+    static void ReduceMotion()
+    {
+        Console.WriteLine("reduzir movimento");
+        var s = Settings.Current; bool oldAnim = s.Animations, oldRed = SystemMotion.Reduced;
+        try
+        {
+            s.Animations = true; SystemMotion.Reduced = false;
+            Check("sem redutor, as animações seguem a preferência", s.Animate);
+            SystemMotion.Reduced = true;
+            Check("redutor do Windows desliga as animações", !s.Animate);
+            s.Animations = false; SystemMotion.Reduced = false;
+            Check("preferência desligada continua desligada", !s.Animate);
+            SystemMotion.Reduced = true;
+            var sp = new Spring(0);
+            sp.To(100, 0.2, 320, 24);
+            Check("mola vai direto ao alvo", sp.Value == 100 && sp.Settled, $"valor {sp.Value:0.###}");
+        }
+        finally { s.Animations = oldAnim; SystemMotion.Reduced = oldRed; }
     }
 
     static void Intensity()
@@ -681,6 +722,118 @@ static class Program
         Check("json quebrado não derruba a leitura", !TzIsland.UpdatePlan.TryPickFullAsset("{nada", "TzIsland", "3.3.0", out _));
         Check("checksum bate sem diferenciar maiúsculas", TzIsland.UpdatePlan.Matches(chosen, "bb", null));
         Check("checksum diferente reprova", !TzIsland.UpdatePlan.Matches(chosen, "XX", null));
+
+        // A linha das Configurações: é o que responde "tenho a correção?" quando a versão não basta.
+        var build = new DateTime(2026, 12, 14, 13, 20, 0);
+        var check = new DateTime(2026, 12, 14, 14, 2, 0);
+        var line = TzIsland.UpdatePlan.DescribeLine("3.8.3", build, check, "Você está na versão mais recente (3.8.3).");
+        Check("a linha traz versão, data da build e da verificação",
+            line == "Versão instalada: 3.8.3 · build de 14/12 às 13:20 · última verificação 14/12 às 14:02 — Você está na versão mais recente (3.8.3).", line);
+        Check("sem build e sem verificação a linha não inventa dado",
+            TzIsland.UpdatePlan.DescribeLine("3.8.3", null, null, "")
+            == "Versão instalada: 3.8.3 · ainda não verificada nesta sessão");
+        Check("status vazio não deixa traço solto",
+            !TzIsland.UpdatePlan.DescribeLine("3.8.3", build, check, "  ").Contains(" — ", StringComparison.Ordinal));
+    }
+
+    static void RailHugTests()
+    {
+        Console.WriteLine("barra de seções");
+        // A cápsula encolhe até o conteúdo: 20 de margem + 3 × 36 de ícone + 40 da engrenagem.
+        Check("poucos módulos encolhem a barra", TzIsland.IslandWindow.RailHeightFor(3, 356) == 168,
+            $"{TzIsland.IslandWindow.RailHeightFor(3, 356)}");
+        Check("dez módulos ocupam a barra inteira", TzIsland.IslandWindow.RailHeightFor(10, 356) == 356);
+        Check("muitos módulos param no tamanho da ilha", TzIsland.IslandWindow.RailHeightFor(20, 356) == 356);
+        Check("sem módulo ainda cabe a engrenagem", TzIsland.IslandWindow.RailHeightFor(0, 356) == 60);
+        Check("um módulo cabe no mínimo (engrenagem + ícone)", TzIsland.IslandWindow.RailHeightFor(1, 356) == 96);
+        Check("conta negativa não estoura", TzIsland.IslandWindow.RailHeightFor(-3, 356) == 60);
+        Check("ilha menor que o conteúdo devolve a altura da ilha", TzIsland.IslandWindow.RailHeightFor(3, 100) == 100);
+        // Centrada: a sobra da altura vai metade em cima, metade embaixo. Cheia, não desce nada.
+        Check("barra curta fica centrada na ilha", TzIsland.IslandWindow.RailOffsetFor(3, 356) == 94,
+            $"{TzIsland.IslandWindow.RailOffsetFor(3, 356)}");
+        Check("barra cheia não desce", TzIsland.IslandWindow.RailOffsetFor(10, 356) == 0);
+        Check("barra só com a engrenagem também centra", TzIsland.IslandWindow.RailOffsetFor(0, 100) == 20);
+    }
+
+    static void FocusLogTests()
+    {
+        Console.WriteLine("histórico do foco");
+        var today = new DateOnly(2026, 12, 14);          // segunda-feira
+        var log = new TzIsland.FocusLog();
+        log.Add(today, 25);
+        log.Add(today, 25);
+        Check("duas sessões no mesmo dia somam", log.MinutesOn(today) == 50, $"{log.MinutesOn(today)}");
+        Check("dia sem sessão conta zero", log.MinutesOn(today.AddDays(1)) == 0);
+        log.Add(today, -5);
+        Check("minuto negativo é ignorado", log.MinutesOn(today) == 50, $"{log.MinutesOn(today)}");
+        var big = new TzIsland.FocusLog();
+        big.Add(today, 5000);
+        Check("um dia não passa de 24 h", big.MinutesOn(today) == 24 * 60, $"{big.MinutesOn(today)}");
+
+        log.Add(today.AddDays(-1), 25);
+        log.Add(today.AddDays(-2), 25);
+        Check("sequência conta os dias seguidos", log.Streak(today) == 3, $"{log.Streak(today)}");
+        Check("amanhã sem sessão ainda conta a de hoje", log.Streak(today.AddDays(1)) == 3, $"{log.Streak(today.AddDays(1))}");
+
+        var empty = new TzIsland.FocusLog();
+        Check("sem histórico a sequência é zero", empty.Streak(today) == 0);
+        empty.Add(today.AddDays(-1), 25);
+        Check("hoje ainda sem sessão não corta a sequência", empty.Streak(today) == 1, $"{empty.Streak(today)}");
+
+        // Semana de segunda a hoje: quarta = segunda + terça + quarta; domingo fica de fora.
+        var wed = new DateOnly(2026, 12, 16);
+        var week = new TzIsland.FocusLog();
+        week.Add(wed, 30); week.Add(wed.AddDays(-1), 20); week.Add(wed.AddDays(-2), 10); week.Add(wed.AddDays(-3), 99);
+        Check("semana soma de segunda até hoje", week.Week(wed) == 60, $"{week.Week(wed)}");
+
+        Check("sem histórico a linha diz que não há sessão", empty.Describe(today.AddDays(5)) == "Sem sessões ainda");
+        var one = new TzIsland.FocusLog();
+        one.Add(wed, 30);
+        Check("um dia só não é sequência", one.Describe(wed) == "Hoje 30 min · semana 30 min", one.Describe(wed));
+        Check("quatro dias seguidos aparecem na linha", week.Describe(wed) == "Hoje 30 min · semana 60 min · 4 dias seguidos", week.Describe(wed));
+        Check("linha com sequência mostra os dias", log.Describe(today) == "Hoje 50 min · semana 50 min · 3 dias seguidos", log.Describe(today));
+    }
+
+    static void RoutineTests()
+    {
+        Console.WriteLine("rotinas em um comando");
+        var r = TzIsland.Routine.Parse("dnd on; timer 25m start; page focus");
+        Check("três passos viram três comandos", r.Count == 3, $"{r.Count}");
+        Check("passo dnd liga o não perturbar", r[0].Type == "dnd" && r[0].Mode == "on");
+        Check("passo timer vira 25 min", r[1].Type == "timer" && r[1].Value == 1500, $"{r[1].Value}");
+        Check("passo page abre a página", r[2].Type == "page" && r[2].Mode == "focus");
+        Check("passo desconhecido não derruba os outros", TzIsland.Routine.Parse("voar alto; dnd on").Count == 1);
+        Check("rotina vazia não tem passo", TzIsland.Routine.Parse("  ").Count == 0);
+        var q = TzIsland.Routine.Parse("notify \"Oi; tudo bem\"");
+        Check("ponto e vírgula dentro de aspas não separa", q.Count == 1 && q[0].Title == "Oi; tudo bem",
+            q.Count > 0 ? q[0].Title ?? "" : "vazio");
+        var saved = TzIsland.Routine.Saved("Trabalho = dnd on; page focus\nlinha sem igual\nX = y");
+        Check("rotinas salvas leem nome e passos",
+            saved.Count == 2 && saved[0].Name == "Trabalho" && saved[0].Steps == "dnd on; page focus", $"{saved.Count}");
+        const string config = "Trabalho = dnd on; page focus";
+        Check("nome salvo roda os passos dele", TzIsland.Routine.Resolve("trabalho", config).Count == 2);
+        Check("texto livre roda como passos", TzIsland.Routine.Resolve("mute on", config).Count == 1);
+        Check("nome desconhecido não vira passo", TzIsland.Routine.Resolve("trabalhar", config).Count == 0);
+    }
+
+    static void MicDndTests()
+    {
+        Console.WriteLine("microfone em uso segura os banners");
+        static bool D(bool manual, bool focusDnd, bool pomoFocus, bool micDnd, bool micInUse)
+            => TzIsland.Hub.DndRule(manual, focusDnd, pomoFocus, micDnd, micInUse);
+
+        Check("sem nada ligado, os banners passam", !D(false, false, false, false, false));
+        Check("microfone em uso liga o não perturbar", D(false, false, false, true, true));
+        Check("microfone livre não liga", !D(false, false, false, true, false));
+        Check("opção desligada ignora o microfone", !D(false, false, false, false, true));
+        Check("não perturbar manual continua valendo", D(true, false, false, false, false));
+        Check("foco do Pomodoro continua valendo", D(false, true, true, false, false));
+        Check("pausa do Pomodoro não segura", !D(false, true, false, true, false));
+        Check("as regras se somam", D(false, true, false, true, true));
+
+        var drawn = new List<TzIsland.InboxItem> { new() { Source = "Slack" }, new() { Source = "Slack" } };
+        var sum = TzIsland.Hub.Summary(drawn);
+        Check("o resumo não culpa o foco", !sum.Title.Contains("foco") && sum.Title.Contains('2'), sum.Title);
     }
 
     static void BootGuardTests()
@@ -697,6 +850,33 @@ static class Program
             Check("abertura saudável limpa a marca", TzIsland.BootGuard.Fails(dir) == 0);
             File.WriteAllText(TzIsland.BootGuard.StatePath(dir), "lixo");
             Check("marca ilegível não bloqueia o app", TzIsland.BootGuard.Fails(dir) == 0);
+
+            Check("sessão nova não acusa fechamento inesperado", !TzIsland.BootGuard.WasRunning(dir));
+            Check("sem queda, não há aviso", TzIsland.BootGuard.CrashNotice(false) == null);
+            TzIsland.BootGuard.MarkRunning(dir);
+            Check("app rodando deixa a marca da sessão", TzIsland.BootGuard.WasRunning(dir));
+            var notice = TzIsland.BootGuard.CrashNotice(true);
+            Check("marca sobrando gera aviso com o caminho do relatório",
+                notice is { } n && n.Title.Length > 0 && n.Text.Contains("Diagnóstico"), notice?.Text);
+            TzIsland.BootGuard.CleanExit(dir);
+            Check("fechamento normal limpa a marca da sessão", !TzIsland.BootGuard.WasRunning(dir));
+            TzIsland.BootGuard.CleanExit(dir);
+            Check("limpar sem marca não falha", !TzIsland.BootGuard.WasRunning(dir));
+
+            TzIsland.BootGuard.MarkRunning(dir);
+            Check("sem causa anotada, a causa é nula", TzIsland.BootGuard.LastReason(dir) == null);
+            string sig = TzIsland.BootGuard.Signature(new InvalidOperationException("falhou em C:\\Users\\Fulano\\x.txt\nsegunda linha"));
+            Check("assinatura traz o tipo e esconde caminho", sig.StartsWith("InvalidOperationException: ") && sig.Contains("<caminho>") && !sig.Contains('\n'), sig);
+            Check("assinatura longa é cortada", TzIsland.BootGuard.Signature(new Exception(new string('x', 300))).Length <= 120);
+            Check("assinatura de algo que não é exceção é vazia", TzIsland.BootGuard.Signature("texto") == "");
+            TzIsland.BootGuard.NoteFail(dir, sig);
+            Check("causa fica guardada e a sessão continua marcada", TzIsland.BootGuard.WasRunning(dir) && TzIsland.BootGuard.LastReason(dir) == sig);
+            var withCause = TzIsland.BootGuard.CrashNotice(true, sig);
+            Check("aviso mostra a causa provável", withCause is { } wc && wc.Text.Contains(sig) && wc.Text.Contains("Diagnóstico"), withCause?.Text);
+            Check("aviso sem causa continua genérico", TzIsland.BootGuard.CrashNotice(true) is { } wg && wg.Text.Contains("não encerrou direito"));
+            Check("sessão limpa não tem aviso nem com causa", TzIsland.BootGuard.CrashNotice(false, sig) == null);
+            TzIsland.BootGuard.CleanExit(dir);
+            Check("limpar apaga também a causa", TzIsland.BootGuard.LastReason(dir) == null);
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }

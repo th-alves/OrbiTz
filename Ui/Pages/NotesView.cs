@@ -21,7 +21,8 @@ sealed class NotesView : PageBase
     readonly TextBlock _hint = K.T("Escreva sua anotação…", BodySize, K.Muted);
     readonly Grid _layout = K.Cols("auto", "auto", "*");
     // Respiro em vez de traço: a separação entre a lista e o editor é espaço, não linha.
-    readonly Border _leftHost = new() { Width = 236 }, _divider = new() { Width = 12, Background = Brushes.Transparent, IsHitTestVisible = false };
+    // 252 (era 236): com 4 colunas de 59 px o rótulo "Numerada" não cabia e saía cortado.
+    readonly Border _leftHost = new() { Width = 252 }, _divider = new() { Width = 12, Background = Brushes.Transparent, IsHitTestVisible = false };
     readonly UniformGrid _format = new() { Columns = 4, VerticalAlignment = VerticalAlignment.Top };
     readonly StackPanel _list = new();
     readonly Dictionary<string, Button> _fmtBtns = new();
@@ -202,7 +203,7 @@ sealed class NotesView : PageBase
         var b = new Button
         {
             Style = K.Ghost, Content = sp, Tag = new CornerRadius(12), Height = 54, Margin = new Thickness(1, 0, 1, 4),
-            Padding = new Thickness(2, 6, 2, 6), ToolTip = tip, Background = Brushes.Transparent
+            Padding = new Thickness(0, 6, 0, 6), ToolTip = tip, Background = Brushes.Transparent
         };
         FK.Accessible(b, tip.Length > 0 ? tip : label);
         b.Click += (_, _) => { run(); _edit.Focus(); SyncFmtState(); };
@@ -414,7 +415,8 @@ sealed class NotesView : PageBase
         _hint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    void NewNote()
+    /// <summary>Nova nota com o cursor no editor (botão "Nova nota" e captura rápida por atalho global).</summary>
+    public void NewNote()
     {
         if (_debounce.IsEnabled) { _debounce.Stop(); Persist(); }
         // não empilha notas vazias: reaproveita a vazia que já está no topo

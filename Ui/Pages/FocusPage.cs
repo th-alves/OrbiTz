@@ -27,6 +27,8 @@ public sealed class FocusPage : PageBase, IFrameSink
     readonly RingProgress _ring = new() { Width = 150, Height = 150, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     public override FrameworkElement? Hero => _ring;   // recebe o portador que vem do tempo recolhido
     readonly TextBlock _pTime = K.Num("25:00", 34), _pPhase = K.T("Foco", 12.5, K.Label), _pFoot = K.T("", 11.5, K.Muted);
+    // Histórico do dia no pé do cartão: hoje, semana e sequência (ver FocusLog.Describe).
+    readonly TextBlock _pHist = K.T("", 10.5, K.Dim);
     // Selo e ação do Pomodoro na cor da referência: contorno lime sobre vidro lime, nunca preenchimento cheio.
     static readonly Brush LimeGlass = K.Hex("#12A5F52B"), LimeEdge = K.Hex("#B3A5F52B");
     readonly Button _pPlay;
@@ -131,11 +133,15 @@ public sealed class FocusPage : PageBase, IFrameSink
         var pFootRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
         pFootRow.Children.Add(Ico.Make("clock", 12, K.Muted, 1.9).M(0, 0, 7, 0));
         pFootRow.Children.Add(_pFoot);
+        _pHist.HorizontalAlignment = HorizontalAlignment.Center;
+        var pFootCol = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        pFootCol.Children.Add(pFootRow);
+        pFootCol.Children.Add(_pHist.M(0, 3, 0, 0));
         var pGrid = K.Rows("auto", "*", "auto");
         pGrid.SizeChanged += (_, _) => FitRing(pGrid);
         pGrid.Children.Add(pTop);
         pGrid.Children.Add(pMid.At(row: 1));
-        pGrid.Children.Add(pFootRow.At(row: 2));
+        pGrid.Children.Add(pFootCol.At(row: 2));
         var cPomo = FK.Card(pGrid); cPomo.Margin = new Thickness(0, 0, 4, 0);
 
         // ======== TIMER ========
@@ -466,6 +472,7 @@ public sealed class FocusPage : PageBase, IFrameSink
             Set(_pPhase, pm.PhaseLabel);
             var cfg = Settings.Current;
             Set(_pFoot, pm.Phase == FocusPhase.Focus ? $"{cfg.FocusMinutes}m foco / {cfg.ShortBreakMinutes}m pausa" : pm.Phase == FocusPhase.ShortBreak ? "Respire fundo" : "Pausa longa merecida");
+            Set(_pHist, f.History.Describe(DateOnly.FromDateTime(DateTime.Now)));
         }
         if (pRun != _lastP) { _pPlayGlyph.Text = pRun ? "\uE769" : "\uE768"; if (_lastP != null) _popP.Hit(); _lastP = pRun; }
         // Comparação de enum em vez de ToString(): isto roda a cada quadro e a string só servia para detectar mudança.

@@ -218,7 +218,7 @@ public sealed class CardBoard
         // deixa a grade medir a altura natural e decidir de novo se os cartões cabem ou precisam de rolagem.
         Host.Height = double.NaN;
 
-        animate &= Settings.Current.Animations && Host.IsLoaded;
+        animate &= Settings.Current.Animate && Host.IsLoaded;
 
         // posição visual de cada cartão antes da mudança (layout + deslocamento em andamento)
         var before = new Dictionary<CardHolder, Point>();
@@ -382,7 +382,7 @@ public sealed class CardHolder : Grid
     public void SetPlaceholder(bool on)
     {
         _held = on;
-        if (Settings.Current.Animations) MotionEngine.To(_dim, OpacityProperty, on ? 1 : 0, Tz.Springs.Fade);
+        if (Settings.Current.Animate) MotionEngine.To(_dim, OpacityProperty, on ? 1 : 0, Tz.Springs.Fade);
         else MotionEngine.Jump(_dim, OpacityProperty, on ? 1 : 0);
         _hit.IsHitTestVisible = !on;
         UpdateJiggle();
@@ -390,7 +390,7 @@ public sealed class CardHolder : Grid
 
     void UpdateJiggle()
     {
-        if (_editing && !_held && IsLoaded && Settings.Current.Animations) StartJiggle(); else StopJiggle();
+        if (_editing && !_held && IsLoaded && Settings.Current.Animate) StartJiggle(); else StopJiggle();
     }
 
     MotionHandle? _jiggle;
@@ -452,7 +452,7 @@ public sealed class CardHolder : Grid
     /// <summary>"Pop" ao encaixar o cartão no lugar.</summary>
     public void Pulse(double from = 0.93)
     {
-        if (!Settings.Current.Animations) return;
+        if (!Settings.Current.Animate) return;
         MotionEngine.Jump(Scale, ScaleTransform.ScaleXProperty, from);
         MotionEngine.Jump(Scale, ScaleTransform.ScaleYProperty, from);
         MotionEngine.To(Scale, ScaleTransform.ScaleXProperty, 1, Tz.Springs.Sheet);

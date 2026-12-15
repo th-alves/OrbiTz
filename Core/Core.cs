@@ -39,6 +39,8 @@ public class AppSettings
     public double Opacity { get; set; } = 0.85;     // transparência do vidro (0.3 a 1)
     public double BlurAmount { get; set; } = 36;    // desfoque do vidro (0 desliga)
     public bool Animations { get; set; } = true;
+    /// <summary>Animações valem quando o usuário quer E o Windows não pediu movimento reduzido.</summary>
+    [JsonIgnore] public bool Animate => Animations && !SystemMotion.Reduced;
     public IslandAnim IslandAnim { get; set; } = IslandAnim.Fluid;
     /// <summary>Halo de sombra em volta da ilha (a região da janela cresce e o halo é click-through).</summary>
     public bool WindowShadow { get; set; } = true;
@@ -169,9 +171,15 @@ public class AppSettings
 
     // Privacidade / voz / atalhos
     public bool MonitorMicrophone { get; set; } = true;
+    /// <summary>Microfone em uso (chamada, reunião) liga o Não perturbar e segura os banners até o app soltar o microfone.</summary>
+    public bool MicDnd { get; set; } = true;
     public string DictationLanguage { get; set; } = "pt-BR";
     public string DictationHotkey { get; set; } = "Ctrl+Alt+D";
     public string ToggleHotkey { get; set; } = "Ctrl+Alt+Space";
+    /// <summary>Atalho global da captura rápida (nova nota sem abrir a ilha por inteiro). Vazio desliga.</summary>
+    public string CaptureHotkey { get; set; } = "Ctrl+Alt+N";
+    /// <summary>Rotinas salvas, uma por linha: "Nome = dnd on; page focus". Viram comandos na paleta (Ctrl+K).</summary>
+    public string Routines { get; set; } = "Foco = dnd on; timer 25m start; page focus";
     public string LastCameraId { get; set; } = "";
 
     public bool IsOn(string module) => !Modules.TryGetValue(module, out var v) || v;
@@ -597,13 +605,20 @@ public static class Hub
     public static event Action<InboxItem>? Banner;
     public static event Action<AgentEvent>? AgentEventRaised;
 
-    // ---- Não perturbar (Pomodoro): durante o foco os banners ficam retidos; as notificações continuam indo para o Inbox.
+    // ---- Não perturbar (Pomodoro ou chamada): enquanto está ligado os banners ficam retidos; as notificações continuam indo para o Inbox.
     static readonly List<InboxItem> _held = new();
     static bool _dndWas;
 
-    /// <summary>true durante um Pomodoro de foco com a opção ligada, ou com o Não perturbar manual (`--dnd on`, paleta).</summary>
-    public static bool DndActive => Settings.Current.ManualDnd ||
-        (Settings.Current.FocusDnd && Svc.Focus.Pomo.Running && Svc.Focus.Pomo.Phase == FocusPhase.Focus);
+    /// <summary>
+    /// A regra do Não perturbar, sem tocar em serviço: manual (`--dnd on`, paleta), foco do Pomodoro ou
+    /// microfone em uso (chamada, reunião). É pura para dar para testar no runner.
+    /// </summary>
+    public static bool DndRule(bool manual, bool focusDnd, bool pomoFocus, bool micDnd, bool micInUse)
+        => manual || (focusDnd && pomoFocus) || (micDnd && micInUse);
+
+    /// <summary>true quando alguma das regras do <see cref="DndRule"/> está valendo agora.</summary>
+    public static bool DndActive => DndRule(Settings.Current.ManualDnd, Settings.Current.FocusDnd,
+        Svc.Focus.Pomo.Running && Svc.Focus.Pomo.Phase == FocusPhase.Focus, Settings.Current.MicDnd, Svc.Audio.MicInUse);
     public static int HeldCount => _held.Count;
     public static event Action? HeldChanged;
 
@@ -621,7 +636,10 @@ public static class Hub
         });
     }
 
-    /// <summary>Chamado pelo FocusService a cada mudança: se o foco acabou (ou foi pausado), entrega o resumo do que chegou.</summary>
+    /// <summary>
+    /// Chamado a cada mudança que mexe no Não perturbar (foco, microfone, manual): se ele acabou, entrega o
+    /// resumo do que chegou. Ligar é só marcar: nada é entregue.
+    /// </summary>
     public static void EvaluateDnd()
     {
         bool now = DndActive;
@@ -643,8 +661,8 @@ public static class Hub
         string who = names.Count switch { 0 => "", 1 => names[0], 2 => $"{names[0]} e {names[1]}", _ => $"{names[0]}, {names[1]} e mais {names.Count - 2}" };
         return new InboxItem
         {
-            Source = "Foco",
-            Title = held.Count == 1 ? "1 notificação durante o foco" : $"{held.Count} notificações durante o foco",
+            Source = "Não perturbar",
+            Title = held.Count == 1 ? "1 notificação esperando" : $"{held.Count} notificações esperando",
             Text = who.Length > 0 ? $"{who} — toque para abrir o Inbox" : "Toque para abrir o Inbox",
             Important = true
         };
@@ -690,12 +708,15 @@ public static class Hub
                 bool on = m.Mode switch { "on" => true, "off" => false, _ => !Settings.Current.ManualDnd };
                 Settings.Current.ManualDnd = on;
                 Settings.Save();
-                EvaluatedDnd();
+                EvaluateDnd();
                 Notify("Não perturbar", on ? "Ativado" : "Desativado", on ? "Os banners ficam retidos até você desligar." : "Banners voltam a aparecer.", false, true, true);
                 break;
             }
             case "page":
                 if (!string.IsNullOrWhiteSpace(m.Mode)) IslandWindow.Instance?.OpenPage(m.Mode!);
+                break;
+            case "routine":
+                RunRoutine(m.Mode);
                 break;
             case "media":
                 switch (m.Mode)
@@ -710,10 +731,15 @@ public static class Hub
         }
     }
 
-    /// <summary>Reavalia o Não perturbar depois de uma mudança manual (entrega o que estava retido).</summary>
-    static void EvaluatedDnd()
+    /// <summary>Roda uma rotina: nome salvo em Configurações → Atalhos, ou os passos escritos na hora.</summary>
+    public static void RunRoutine(string? text)
     {
-        if (DndActive) _dndWas = true;
-        else EvaluateDnd();
+        var steps = Routine.Resolve(text, Settings.Current.Routines);
+        if (steps.Count == 0)
+        {
+            Notify("Rotina", "Nada para executar", "Escreva comandos como \"dnd on; page focus\".", true, true, true);
+            return;
+        }
+        foreach (var s in steps) HandleIpc(s);
     }
 }

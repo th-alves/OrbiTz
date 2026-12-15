@@ -40,6 +40,23 @@ public static class UpdatePlan
     public static bool IsHeld(string offered, string? hold)
         => TryParse(offered, out var o) && TryParse(hold, out var h) && o <= h;
 
+    /// <summary>
+    /// Linha de estado das Configurações → Atualizações: o que está instalado, de quando é a build, quando se
+    /// olhou por último e o que aconteceu. Sem a data da build, "estou na 3.8.2" não responde à pergunta que
+    /// importa ("tenho a correção que acabou de sair?"): duas builds diferentes podem ter o mesmo número.
+    /// </summary>
+    public static string DescribeLine(string installed, DateTime? build, DateTime? lastCheck, string? status)
+    {
+        var parts = new List<string> { "Versão instalada: " + installed };
+        if (build is { } b) parts.Add("build de " + b.ToString("dd/MM 'às' HH:mm", CultureInfo.InvariantCulture));
+        parts.Add(lastCheck is { } l
+            ? "última verificação " + l.ToString("dd/MM 'às' HH:mm", CultureInfo.InvariantCulture)
+            : "ainda não verificada nesta sessão");
+
+        var line = string.Join(" · ", parts);
+        return string.IsNullOrWhiteSpace(status) ? line : line + " — " + status.Trim();
+    }
+
     /// <summary>Nome do pacote cheio publicado pelo `vpk pack` no Release.</summary>
     public static string PackageName(string id, string version) => $"{id}-{version}-full.nupkg";
 

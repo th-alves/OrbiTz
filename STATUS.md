@@ -464,3 +464,98 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Causa:** a build 3.8.2 instalada nesta máquina é de 13/12 e a release de 14/12 saiu com o mesmo número. O `UpdateManager` não baixa uma versão igual à instalada, então a tela mostrava 3.8.2 sem as três correções da Etapa 53.
 - ✅ **Correção:** a versão subiu para 3.8.3 com o mesmo código da 3.8.2. Agora o app vê uma versão maior e baixa a atualização.
 - ⚠️ **Não verificado ao vivo:** a atualização no app instalado; as três telas foram conferidas nos PNGs do harness.
+
+## Etapa 55 — A versão que não se repete e a build que se identifica
+
+- ✅ **Republicar o mesmo número é recusado:** o `release.ps1` lê a versão atual do `.csproj` e, antes de qualquer passo, recusa uma versão menor. Recusa também uma tag que já existe no GitHub — e, quando a tag existe **e** o csproj está na mesma versão, a mensagem diz o porquê (o app instalado não troca de build sem uma versão maior). Era exatamente o caminho da 3.8.2: Release publicado, csproj igual, nada chegando a quem já tinha instalado.
+- ✅ **A build publicada é testada antes de empacotar:** depois do `dotnet publish`, o script roda `publish\TzIsland.exe --shot <temp> --fixture` e aborta se o fixture do Início reprovar. Antes, um pacote com a tela errada saía e o erro só aparecia no monitor do usuário.
+- ✅ **O feed é conferido pela versão, não só pelo 200:** o passo final da conferência lia o feed com `HEAD` (qualquer resposta era "feed OK"). Agora lê o JSON e reprova se o feed não serve a versão publicada. A publicação já aconteceu nesse ponto, então a saída é vermelha e o script sai com 1: quem publicou precisa abrir o Release.
+- ✅ **A tela de atualizações diz de quando é a build:** a linha única virou "Versão instalada: 3.8.3 · build de 14/12 às 13:20 · última verificação 14/12 às 14:02 — <estado>". A data do executável em execução é o que distingue duas builds com o mesmo número; o estado continua explicando o motivo (já é a mais recente, pausada, baixada, sem conexão). A frase é montada por `UpdatePlan.DescribeLine` (puro, testável), não no código da janela.
+- ✅ **Acentos do `release.ps1`:** o arquivo era UTF-8 sem BOM e o PowerShell 5.1 o lia como ANSI — "versão inválida" saía como "versǜo invǭlida". Agora tem BOM e as mensagens saem legíveis.
+- ⚠️ **Verificado:** `dotnet build` 0 erros, **240/240** testes (3 novos da linha de estado); `release.ps1 3.8.2` e `release.ps1 3.8.3` param com código 1 e a mensagem certa, sem publicar nada. **Não verificado a olho:** a linha nova nas Configurações e o fixture dentro do `release.ps1` (rodar o script de verdade publicaria uma versão).
+
+## Etapa 56 — A barra de seções encolhe com poucos módulos
+
+- ✅ **Altura pelo conteúdo:** a cápsula da barra usava a altura inteira da ilha (356 no padrão). Com 3 ou 4 módulos sobrava um vão vazio embaixo dos ícones. Agora ela mede `20 de margem + N × 36 de ícone + 40 da engrenagem`, sem passar da altura da ilha — com muitos módulos continua do tamanho de antes e a lista rola.
+- ✅ **Uma conta só:** `IslandWindow.RailHeightFor(ícones, altura da ilha)` é usada pelo layout, pelo halo e pela região do mouse, com as medidas dos próprios botões (`NavItemH`, `NavFootH`, `NavPadV`) em vez de números soltos.
+- ✅ **Região e halo acompanham:** a área da barra na região da janela e o halo desenhado usavam a altura da ilha. Sem mudar isso, a faixa abaixo da barra curta engolia cliques dos apps de baixo e o halo continuava até o pé da ilha. A chave do cache da região e do bitmap do halo agora inclui a altura da barra.
+- ✅ **Harness `--shot --nav N`:** fotografa a barra com apenas N módulos, desligando os outros só na cópia em memória (como `--look` e `--size`; nada é gravado no `settings.json`). É a verificação que faltava para uma mudança que só aparece com poucos módulos ligados.
+- ✅ **Verificado:** `dotnet build` 0 erros, **247/247** testes (7 novos da conta da altura); renders com 4 módulos (barra de 168 DIP, engrenagem logo após os ícones) e com todos os módulos (barra de 356, igual a antes) conferidos a olho. O gesto de arrastar ícones na barra e o clique na área ao lado da barra curta **não** foram exercitados com mouse real.
+
+## Etapa 57 — Captura rápida: uma nota com um atalho
+
+- ✅ **Atalho global:** `Ctrl+Alt+N` (configurável em Configurações → Atalhos, vazio desliga) abre a ilha em Produtividade, numa **nota nova**, com o cursor no editor. Antes, anotar uma ideia de dentro de outro app custava abrir a ilha, achar Produtividade, achar Notas e clicar em "nova".
+- ✅ **Mesma ação na paleta:** `Ctrl+K` → "Nova nota (captura rápida)". O atalho e a paleta chamam o mesmo caminho (`IslandWindow.QuickCapture` → `ProductivityPage.Capture` → `NotesView.NewNote`), então não há dois comportamentos para manter.
+- ✅ **Módulo desligado não vira atalho quebrado:** sem a página montada, a ilha avisa "Produtividade está desligada" e aponta Configurações → Módulos, em vez de não fazer nada.
+- ✅ **Atalhos no fechamento:** o `OnClosed` desregistrava só os ids 1–4 (o 5, centralizar, ficava de fora). Agora vai até o 6, que inclui o novo.
+- ⚠️ **Não verificado em execução:** o atalho não foi pressionado, nem o foco do editor conferido com teclado real. Verificado: `dotnet build` 0 erros e **247/247** testes (a suíte não cobre tecla global). Sem a prova de foco, o caminho mais seguro é testar `Ctrl+Alt+N` com a ilha fechada e digitar na hora.
+
+## Etapa 58 — A barra mais perto da ilha e centrada
+
+- ✅ **Vão de 6 DIP:** a cápsula ficava 12 DIP à direita do corpo e lia como solta. O vão é a constante `RailGap`, usada pela posição, pelo halo e pela região do mouse, então tudo se moveu junto.
+- ✅ **Centralizada na altura:** com poucos módulos a cápsula curta ficava colada no topo. Agora desce metade da sobra (`RailOffsetFor`), e volta ao topo quando a lista chega à altura da ilha — a posição de sempre.
+- ✅ **Erro corrigido no teste de clique:** o `WM_NCHITTEST` testava a barra como se ela começasse no topo da ilha; depois da centralização, a metade de cima podia não receber clique. Agora usa o topo e a altura reais da cápsula.
+- ✅ **Uma conta só para os três usos:** `PlaceRail` monta altura e posição; o halo e a região partem do mesmo valor. O halo também deixou de usar a altura do corpo em animação (recriava o bitmap por quadro).
+- ⚠️ **Verificado:** `dotnet build` 0 erros, **262/262** testes (3 novos da centralização), renders com 4 e 9 módulos. A área de clique e o halo não foram exercitados com mouse real.
+
+## Etapa 65 — Aviso de fechamento inesperado com a causa provável
+
+- ✅ **Causa anotada na queda:** o tratador global de exceção não tratada (`AppDomain.UnhandledException`) grava a assinatura da exceção (tipo + mensagem curta, até 100 caracteres, com caminhos trocados por `<caminho>`) na marca `running.state` antes de o processo morrer. `BootGuard.Signature`, `NoteFail` e `LastReason`.
+- ✅ **Aviso com a causa:** na abertura seguinte o banner diz "O app fechou inesperadamente — Na última vez o TzIsland não encerrou direito (InvalidOperationException: …)" e continua apontando Configurações → Diagnóstico. Sem causa gravada (fim à força, StackOverflow), o texto continua genérico.
+- ✅ **Testes:** 9 casos novos no `BootGuard` (causa nula sem anotação, assinatura com tipo e caminho escondido, corte de 100, não-exceção, persistência, aviso com e sem causa, sessão limpa, limpeza da causa no fechamento normal).
+- ⚠️ **Limites:** só a exceção não tratada deixa causa. Erro no dispatcher da interface é capturado e o app continua (`Handled = true`), então não gera aviso. Não mexi no item 2 da lista (prova em execução) porque precisa abrir o app na sua tela.
+- ⚠️ **Verificado:** `dotnet build` 0 erros, **308/308** testes. O aviso com causa **não** foi visto em execução: não provoquei uma queda de propósito.
+
+## Etapa 64 — Memória em repouso: medir e soltar as páginas escondidas
+
+- ✅ **Medido antes (15/12, `--bench 10`, 3 rodadas, esta máquina):** expandido **122 MB** (pico 160 MB); recolhido sem mídia **85 MB**. O expandido acompanha a área (`--size min` 106 MB, `--size max` 121 MB) e o tema muda pouco (`--look liquid` 114 MB, `solid` 113 MB). Os 236 MB de 06/12 no `docs/PERF.md` são de outra condição de tela e ajustes; a tabela nova está lá.
+- ✅ **Páginas escondidas soltas ao recolher:** cada página visitada guardava a própria árvore visual até o app fechar (Mídia com a capa, Arquivos com miniaturas, área de transferência com imagens, Notas…). Agora `IslandWindow.DropHiddenPages` solta ao recolher as páginas que não são a aberta, nem servem cartão emprestado (`_guestOn`), nem são páginas de cartões (os cartões moram num registro global). A página aberta fica: reabrir continua instantâneo.
+- ✅ **Regra pura testável:** `Core/PageCache.cs` (`DropOnCollapse`) decide o que fica; 6 testes novos cobrem página aberta, convidada, página de cartões, sobra solta e lista vazia.
+- ✅ **Captura crua do vidro:** o campo `_glassSrc` guardava a foto crua (expandido, até a foto seguinte; ao recolher, até receber uma nova) sem uso depois do desfoque. O campo saiu: a foto vai por parâmetro direto para `ApplyGlassBlur`, que é o único lugar que a lê.
+- ✅ **Revisão (olhos novos):** `_glassSrc` eliminado (parâmetro de `ApplyGlassBlur`); `DropHiddenPages` virou uma consulta só a `PageCache.DropOnCollapse` com os quatro grupos que ficam (aberta, convidada, cartões, no palco).
+- ⚠️ **Limites:** página solta é reconstruída na próxima visita (a Produtividade reabre na aba Notas; estado de tela não é preservado). Página de cartões nunca é solta. O ganho aparece depois de visitar páginas e recolher; o expandido recém-aberto (só o Início) fica no mesmo valor medido.
+- ⚠️ **Verificado:** `dotnet build` 0 erros, **299/299** testes. O caminho de recolher e reabrir **não** foi exercitado no app aberto: medi com `--bench`, que não recolhe.
+
+## Etapa 63 — Aviso de fechamento inesperado
+
+- ✅ **Marca da sessão:** na abertura, a instância principal grava `running.state` em `%AppData%\TzIsland` e só apaga no fechamento normal (`OnExit`). O `boot.state` do modo seguro é apagado aos 15 s de vida, então uma queda depois disso passava calada; esta marca fica enquanto o app roda.
+- ✅ **Aviso na abertura seguinte:** se a marca sobrou (erro, fim à força, sem `OnExit`), a ilha mostra o banner "O app fechou inesperadamente" com o caminho do relatório (Configurações → Diagnóstico → Copiar relatório). O aviso não passa pelo Não perturbar. Quando o modo seguro já dispara, fica só o aviso dele, sem dois banners.
+- ✅ **Ferramentas fora da conta:** `--doctor` e `--bench` não gravam nem apagam a marca, para não mexer na sessão de um app aberto. O harness `--shot` e o `--smoke` já retornam antes do `BootGuard`.
+- ✅ **Testes:** 6 casos novos do `BootGuard` (sessão limpa, marca gravada, marca sobrando gera aviso com "Diagnóstico", limpeza no fechamento normal, limpar sem marca). `Core/BootGuard.cs`, `App.xaml.cs` e `docs/SEGURANCA.md` atualizados.
+- ✅ **Revisão (olhos novos):** `Healthy` e `CleanExit` eram a mesma função de apagar arquivo; agora as duas usam um `Remove` privado. `MarkRunning` não recebe mais a versão (ninguém lia o valor; grava a hora da abertura) e `WasRunning` virou uma linha.
+- ⚠️ **Verificado:** `dotnet build` 0 erros, **293/293** testes. O aviso **não** foi visto em execução: não matei o app para forçar a marca, e um desligamento do Windows (que também passa pelo `OnExit`) não foi testado.
+
+## Etapa 62 — Ajustes: rótulo da nota, barra lateral e "reduzir movimento" do Windows
+
+- ✅ **"Numerada" sem corte:** o painel de formatação das Notas tinha 4 colunas de 59 px e o rótulo não cabia. O painel passou de 236 para 252 px e o botão ficou sem folga lateral (o texto ganhou 8 px).
+- ✅ **Ilha não recolhe com o mouse na barra lateral:** duas causas. O vigia do cursor comparava a barra com a altura do corpo, não com o topo e a altura reais da cápsula (agora usa `RailTop` e `RailDip`, iguais ao teste de clique). E só o corpo renovava a atividade do mouse; mexer o mouse na barra não contava como uso e o recolhimento por inatividade disparava. Agora o canvas inteiro renova a atividade.
+- ✅ **Reduzir movimento do Windows:** o app lê "Efeitos de animação" do Windows (`SPI_GETCLIENTAREAANIMATION`) na abertura e quando a preferência muda. Com ele desligado, `SystemMotion.Reduced` fica verdadeiro: as molas vão direto ao alvo (`Spring.To`), as transições do motor de movimento terminam em um quadro (o callback roda como antes), a oscilação dos cartões não começa e o fade do halo sai. `Settings.Animate` combina a opção do app com o Windows; a aba Aparência avisa disso.
+- ✅ **Revisão (olhos novos):** o retângulo da barra estava escrito duas vezes (teste de clique e vigia do cursor), uma delas com uma conta própria diferente do lugar onde a cápsula é desenhada. Virou `OnRail`, usando `RailLeft` e `RailTop`. O resto ficou como estava: a opção do app e o redutor do Windows se combinam em `Settings.Animate`, e o motor de movimento e as molas são o ponto único por onde o redutor age.
+- ⚠️ **Verificado:** `dotnet build` 0 erros, **287/287** testes (4 novos do redutor); render das Notas mostrando "Numerada" inteiro. O recolhimento com o mouse real na barra e o redutor ligado no Windows **não** foram vistos em execução: não abri o app na sua tela nem mudei a preferência do Windows.
+
+## Etapa 61 — Microfone em uso liga o Não perturbar
+
+- ✅ **Chamada segura os banners:** com a opção nova (Configurações → Privacidade, ligada por padrão), enquanto um app usa o microfone os banners ficam retidos, como no foco do Pomodoro. Ao soltar o microfone, aparece um resumo do que chegou.
+- ✅ **Uma regra só:** `Hub.DndRule(manual, foco, microfone)` soma as três causas; `DndActive` só passa os valores dos serviços. A regra é pura, então dá para testar sem microfone.
+- ✅ **Reavaliação nos dois lados:** o `AudioService` chama `Hub.EvaluateDnd` a cada mudança de uso do microfone e ao ligar/desligar a opção, então o não perturbar entra e sai sem precisar de outra ação.
+- ✅ **Resumo neutro:** a entrega dizia "durante o foco", o que ficava errado numa chamada. Agora "2 notificações esperando".
+- ✅ **Revisão (olhos novos):** saiu o ajudante `EvaluatedDnd`, que fazia exatamente o mesmo que `EvaluateDnd` (ligar já marca o estado). A limpeza da lista de microfone estava escrita duas vezes e virou `ClearMic()`, e o tique do microfone ficou com duas linhas de saída em vez de uma condição aninhada.
+- ⚠️ **Limites conhecidos:** a detecção vem do `AudioService`, que olha o microfone a cada 4 s — o não perturbar pode entrar até 4 s atrasado. Sem o monitoramento de microfone, a opção não faz nada (o texto nas Configurações avisa).
+- ⚠️ **Verificado:** `dotnet build` 0 erros, **283/283** testes (9 novos da regra e do resumo). A entrada e saída de uma chamada real **não** foi vista: não abri o app na sua tela, e a suíte não toca em dispositivo de áudio.
+
+## Etapa 60 — Rotinas: vários comandos numa ordem só
+
+- ✅ **Um vocabulário só:** cada passo de uma rotina é o comando de linha de comando sem o `TzIsland.exe` — `dnd on`, `timer 25m start`, `page focus`, `volume 40`, `mute on`, `media play` — separados por `;`. `Routine.Parse` monta os passos e usa o `Cli` que já existia, então não há dois formatos para manter. Passo errado é ignorado e não derruba os outros.
+- ✅ **Rotinas salvas:** Configurações → Atalhos tem o campo "Rotinas salvas", uma por linha (`Trabalho = dnd on; page focus`). Cada uma vira um comando na paleta (`Ctrl+K` → "Rotina: Trabalho"). Vem uma de exemplo, "Foco".
+- ✅ **Linha de comando:** `TzIsland.exe --routine "dnd on; page focus"` roda os passos na hora; `--routine Trabalho` roda a rotina salva pelo nome. Sem passo reconhecido, a ilha avisa "Nada para executar" a aponta o formato.
+- ✅ **Aspas:** `notify "Oi; tudo bem"` é um passo só — o `;` dentro das aspas não separa.
+- ✅ **Revisão (olhos novos):** os dois divisores (passos e palavras) eram o mesmo laço de aspas duas vezes; agora é um `Split` só, e as aspas ficam no texto (as palavras tiram depois). O `Resolve` lia `Settings.Current`, contra o próprio comentário de "conta pura": agora recebe as rotinas salvas por parâmetro, e o teste não mexe mais nos ajustes.
+- ⚠️ **Verificado:** `dotnet build` 0 erros, **274/274** testes (11 das rotinas); render das Configurações → Atalhos com a seção nova e o exemplo. A execução de uma rotina de verdade (paleta ou `--routine`) **não** foi vista: não abri o app na sua tela.
+
+## Etapa 59 — Histórico do Foco: minutos por dia e sequência
+
+- ✅ **Minutos por dia:** cada sessão de foco concluída soma os minutos do dia em `%AppData%\TzIsland\focus-history.json` (chave `yyyy-MM-dd`). Pular a fase não grava; a pausa longa não conta.
+- ✅ **Sequência e semana:** `FocusLog` calcula os dias seguidos com foco (um dia ainda sem sessão não corta a marca de ontem) e os minutos da semana, de segunda até hoje. A conta é pura e o arquivo guarda só um ano de dias.
+- ✅ **Linha no cartão do Pomodoro:** "Hoje 50 min · semana 60 min · 3 dias seguidos"; sem nada ainda, "Sem sessões ainda".
+- ✅ **Revisão (olhos novos):** a classe `FocusHistory` era um embrulho do `JsonStore` com um evento que ninguém ouvia; saiu, e o `FocusService` usa `JsonStore<FocusLog>` direto. Também saiu o `Math.Max(1, …)` (o `Add` já ignora valor não positivo) e o comentário do `Prune` que dizia 400 chaves.
+- ⚠️ **Verificado:** `dotnet build` 0 erros, **263/263** testes (11 do histórico, incluindo o teto de 24 h por dia); render da página Foco com a linha no pé do cartão. Uma sessão real até o fim **não** foi corrida no app, então a gravação em disco não foi vista acontecendo.

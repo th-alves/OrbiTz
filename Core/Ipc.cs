@@ -28,6 +28,7 @@ public class IpcMessage
 ///   TzIsland.exe --volume 40|+5|-5   ·   --mute on|off|toggle
 ///   TzIsland.exe --page media|focus|system|...
 ///   TzIsland.exe --media play|pause|next|prev|toggle
+///   TzIsland.exe --routine "dnd on; timer 25m start; page focus"   (ou o nome de uma rotina salva)
 /// </summary>
 public static class Cli
 {
@@ -45,6 +46,8 @@ public static class Cli
                 Title = n + 1 < a.Length ? a[n + 1] : "",
                 Text = n + 2 < a.Length && !a[n + 2].StartsWith("--") ? a[n + 2] : ""
             };
+        if (Val("--routine") is { } routine)
+            return new IpcMessage { Type = "routine", Mode = routine };
         if (a.Contains("--agent"))
             return new IpcMessage
             {

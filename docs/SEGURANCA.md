@@ -64,6 +64,7 @@ Não há telemetria, análise de uso nem envio de notas, tarefas ou área de tra
   ajustes padrão, arquivo antigo preservado como `settings.bad.json` e um aviso na ilha. `--safe-mode`
   força o mesmo caminho quando alguém precisa entrar para consertar.
 - A marca de abertura é escrita só pela instância principal; `--notify`, `--bench` e `--shot` não mexem nela.
+- **Fechamento inesperado:** `running.state` fica no disco enquanto o app roda e só sai no fechamento normal. Se sobrar na abertura seguinte, a ilha avisa que o app fechou sozinho e indica o relatório em Configurações → Diagnóstico. Exceção não tratada grava a assinatura na marca antes de o processo morrer, e o aviso mostra essa causa provável.
 
 ## Pendências conhecidas
 

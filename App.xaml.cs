@@ -8,6 +8,7 @@ public partial class App : Application
     System.Windows.Forms.NotifyIcon? _tray;
     internal bool RestartForUpdate;   // o app está saindo para o Velopack aplicar a atualização
     bool _primary;                    // esta é a instância dona da ilha (só ela mexe na marca de abertura)
+    bool _runningMark;                // esta sessão gravou running.state (aviso de fechamento inesperado)
     int _bench;                       // segundos de medição (--bench); 0 = execução normal
     (double w, double h)? _benchSize; // tamanho expandido usado só na medição (--size), nunca gravado
     readonly List<BenchRun> _runs = new();   // rodadas da medição atual (--bench)
@@ -54,15 +55,29 @@ public partial class App : Application
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         DispatcherUnhandledException += (_, ex) => { Log.Write(ex.Exception); ex.Handled = true; };
-        AppDomain.CurrentDomain.UnhandledException += (_, ex) => Log.Write(ex.ExceptionObject);
+        AppDomain.CurrentDomain.UnhandledException += (_, ex) =>
+        {
+            Log.Write(ex.ExceptionObject);
+            // O processo está morrendo: deixa a causa para o aviso da abertura seguinte.
+            if (_runningMark && BootGuard.Signature(ex.ExceptionObject) is { Length: > 0 } why)
+                BootGuard.NoteFail(Settings.DataDir, why);
+        };
 
         // Proteção de abertura: conta a tentativa antes de ler os ajustes. Duas mortes seguidas abrem em modo
         // seguro, para um valor ruim não trancar o app fora das Configurações para sempre.
         _primary = true;
+        // Ferramentas de medição (--doctor, --bench) não participam do aviso de fechamento inesperado.
+        _runningMark = _bench == 0 && !_doctor;
+        bool crashedLast = _runningMark && BootGuard.WasRunning(Settings.DataDir);
+        string? crashReason = crashedLast ? BootGuard.LastReason(Settings.DataDir) : null;
+        if (_runningMark) BootGuard.MarkRunning(Settings.DataDir);
         int bootFails = BootGuard.RegisterAttempt(Settings.DataDir, UpdateService.CurrentText);
         bool safeMode = e.Args.Contains("--safe-mode") || bootFails >= BootGuard.Limit;
         if (safeMode) Log.Write($"abertura em modo seguro ({bootFails} tentativas seguidas sem fechar)");
         Settings.Load(safeMode);
+        // "Reduzir movimento" do Windows: lido na abertura e de novo quando a preferência muda.
+        SystemMotion.RefreshFromWindows();
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, _) => SystemMotion.RefreshFromWindows();
         ApplyBenchSize(e.Args);
         Settings.Changed += OnSettings;
         Svc.Start();
@@ -97,6 +112,8 @@ public partial class App : Application
             Hub.Notify("TzIsland", "Aberto em modo seguro",
                 "O app fechou sozinho duas vezes seguidas. Abri com ajustes padrão; os anteriores estão em settings.bad.json.",
                 true, bypassDnd: true);
+        else if (BootGuard.CrashNotice(crashedLast, crashReason) is { } crash)
+            Hub.Notify("TzIsland", crash.Title, crash.Text, important: true, bypassDnd: true);
         // Depois de 15 s de vida a abertura conta como boa: o marcador deixa de acusar esta sessão.
         var bootT = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         bootT.Tick += (_, _) => { bootT.Stop(); BootGuard.Healthy(Settings.DataDir); };
@@ -336,6 +353,14 @@ public partial class App : Application
         if (LookOf(args) is { } look) Settings.Current.Look = look;
         // --welcome: fotografa a primeira execução (o aviso de boas-vindas) sem mexer no WelcomeDone do usuário.
         if (args.Contains("--welcome")) Settings.Current.WelcomeDone = false;
+        // --nav 4: fotografa a barra de seções com poucos módulos (desliga os demais só nesta cópia em memória,
+        // como o --look e o --size: nada é gravado no settings.json).
+        int ni = Array.IndexOf(args, "--nav");
+        if (ni >= 0 && ni + 1 < args.Length && int.TryParse(args[ni + 1], out var keepNav))
+        {
+            var keep = Modules.Order().Where(id => Settings.Current.IsOn(id)).Take(Math.Max(0, keepNav)).ToHashSet();
+            foreach (var m in Modules.All) Settings.Current.Modules[m.Id] = keep.Contains(m.Id);
+        }
 
         // --size 940x444: fotografa a ilha num tamanho escolhido (não grava nada no settings.json).
         int zi = Array.IndexOf(args, "--size");
@@ -805,6 +830,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         if (_primary) BootGuard.Healthy(Settings.DataDir);   // fechou normalmente: a próxima abertura começa limpa
+        if (_runningMark) BootGuard.CleanExit(Settings.DataDir);
         // A escrita dos ajustes é adiada (400 ms) e este processo pode terminar antes disso (atualização aplicada
         // por outro processo): gravar agora é o que faz a posição e as preferências sobreviverem ao reinício.
         if (_primary) Settings.Flush();

@@ -1,4 +1,4 @@
-<#
+﻿<#
   release.ps1 — publica uma nova versão do TzIsland com Velopack.
 
   Uso (na pasta do projeto):
@@ -53,6 +53,37 @@ if (-not (Test-Path "tools\vpk.exe")) {
     Fail "tools\vpk.exe não encontrado. Instale com: dotnet tool install vpk --tool-path tools"
 }
 
+# ---------------------------------------------------------------- versão: uma fonte, sem repetir número
+# Republicar um número que já está no csproj não chega a quem já instalou: o Velopack não baixa uma versão
+# igual à instalada, e o app fica na build antiga com o número novo na tela. Já aconteceu (v3.8.2), então
+# o script recusa em vez de gerar mais um Release que ninguém recebe.
+$csprojAtual = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "TzIsland.csproj"), [System.Text.Encoding]::UTF8)
+$versaoAtual = if ($csprojAtual -match '<Version>([^<]+)</Version>') { $Matches[1] } else { "" }
+
+if ($versaoAtual -and [version]$Version -lt [version]$versaoAtual) {
+    Fail "$Version é menor que a versão atual do csproj ($versaoAtual). Use uma versão maior que $versaoAtual."
+}
+
+function Test-GitHubTag($name) {
+    try {
+        Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/git/ref/tags/$name" `
+            -Headers @{ "User-Agent" = "TzIsland-release" } -Method Get | Out-Null
+        return $true
+    }
+    catch {
+        # 404 = tag livre; qualquer outra falha não prova que a tag existe
+        return $false
+    }
+}
+
+$tagJaExiste = Test-GitHubTag $tag
+if ($tagJaExiste -and $versaoAtual -eq $Version) {
+    Fail "a tag $tag já existe e o csproj já está em $Version. Suba o número: o Release $tag já foi publicado e o app instalado não troca de build sem uma versão maior."
+}
+if ($tagJaExiste) {
+    Fail "a tag $tag já existe no repositório. Apague o Release antigo ou use outro número."
+}
+
 # ---------------------------------------------------------------- 1. versão no csproj
 Step "Atualizando a versão para $Version em TzIsland.csproj"
 
@@ -94,6 +125,17 @@ else {
 if (-not (Test-Path "publish\TzIsland.exe")) {
     Fail "publish/TzIsland.exe nao existe - rode sem -NoPublish."
 }
+
+# ---------------------------------------------------------------- 2b. a build publicada passa no fixture
+# Empacotar uma build que reprova o fixture repete o problema de outro jeito: o pacote sai, o app atualiza
+# e a tela continua errada. O fixture do Início roda fora da tela e devolve código 1 quando algo muda.
+Step "Conferindo a build com o fixture do Início"
+$shotDir = Join-Path $env:TEMP ("tzisland-shot-" + [guid]::NewGuid().ToString("N"))
+& "publish\TzIsland.exe" --shot $shotDir --fixture
+$shotCode = $LASTEXITCODE
+Remove-Item -LiteralPath $shotDir -Recurse -Force -ErrorAction SilentlyContinue
+if ($shotCode -ne 0) { Fail "a build em publish\ reprovou o fixture do Início (código $shotCode). Nada foi empacotado." }
+Write-Host "fixture OK" -ForegroundColor Green
 
 
 # ---------------------------------------------------------------- 3. vpk pack
@@ -185,5 +227,22 @@ try {
     Write-Host "feed OK" -ForegroundColor Green
 }
 catch { Write-Host "aviso: feed sem resposta por enquanto" -ForegroundColor Yellow }
+
+# O feed já responde, mas com a versão certa? Um feed que serve outra versão é exatamente o que deixa
+# usuários presos numa build antiga sem ninguém notar. A publicação já aconteceu, então o aviso é vermelho
+# e o script termina com código 1: quem publicou precisa abrir o Release e conferir.
+Step "Conferindo a versão servida pelo feed"
+try {
+    $feedData = Invoke-RestMethod -Uri ($feed + "?t=" + [DateTime]::UtcNow.Ticks) -Headers @{ "User-Agent" = "TzIsland-release" } -Method Get
+    $servida = @($feedData.Assets | ForEach-Object { $_.Version } | Sort-Object -Unique)
+    if ($servida -contains $Version) {
+        Write-Host "feed serve a versão $Version" -ForegroundColor Green
+    }
+    else {
+        Write-Host "ERRO: o feed serve $($servida -join ', ') e deveria servir $Version. Confira o Release $tag." -ForegroundColor Red
+        exit 1
+    }
+}
+catch { Write-Host "aviso: feed não pôde ser lido ($($_.Exception.Message))" -ForegroundColor Yellow }
 
 Write-Host ("Publicado: https://github.com/" + $Repo + "/releases/tag/" + $tag)

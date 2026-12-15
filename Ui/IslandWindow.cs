@@ -38,9 +38,8 @@ public sealed class IslandWindow : Window
     readonly ScaleTransform _glassScale = new(1, 1), // foto: fixa nos dois eixos (janela 1:1 do que está atrás)
                            _frostScale = new(1, 1);  // faixa do cabeçalho e reflexo: só na altura
     readonly Image _backdrop = new() { Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top };
-    // Vidro desfocado: a captura crua (metade da resolução) fica em _glassSrc e vira bitmap desfocado em
-    // ApplyGlassBlur (o morph só escala imagens). _glassKey é o que já foi desfocado.
-    BitmapSource? _glassSrc;
+    // Vidro desfocado: a captura crua (metade da resolução) vai direto para ApplyGlassBlur e não fica guardada;
+    // o que fica é o bitmap já desfocado. _glassKey é o que já foi desfocado.
     int _glassId;                                   // identifica a captura no cache SEM segurá-la viva (ver _glassKey)
     (int id, double back, double head, double dpi)? _glassKey;
     // Faixa de vidro extra forte na linha de título (ver UpdateHeaderFrost): a mesma captura, desfocada muito mais,
@@ -60,8 +59,25 @@ public sealed class IslandWindow : Window
     const double LensW = 36, LensH = 32;
     // A barra é uma COLUNA FLUTUANTE separada do corpo: o vão (RailGap) é o que a desgruda da ilha, como na referência.
     // O raio é menor que metade da largura de propósito: canto arredondado de retângulo, não cápsula oval.
-    const double RailW = 48, RailGap = 12, RailRadius = 20;
+    const double RailW = 48, RailGap = 6, RailRadius = 20;
     static double RailFoot => RailW + RailGap;
+    // A barra encolhe até o conteúdo: com poucos módulos, uma cápsula da altura inteira da ilha deixava um vão
+    // vazio embaixo dos ícones. Com muitos módulos ela para na altura da ilha e a lista rola, como antes.
+    public const double NavItemH = LensH + 4;    // botão de 32 + 2 de margem em cima e embaixo
+    public const double NavFootH = LensH + 8;    // separador de 8 + engrenagem
+    public const double NavPadV = 20;            // margens do _navHost: 10 em cima, 10 embaixo
+
+    /// <summary>Altura da barra de seções: o conteúdo (ícones + engrenagem), sem passar da altura da ilha.</summary>
+    public static double RailHeightFor(int icons, double max)
+        => Math.Min(Math.Max(0, max), Math.Max(NavPadV + NavFootH, NavPadV + Math.Max(0, icons) * NavItemH + NavFootH));
+
+    /// <summary>Quanto a barra desce do topo da ilha: o que sobra da altura fica metade em cima, metade embaixo.</summary>
+    public static double RailOffsetFor(int icons, double max)
+        => Math.Max(0, max - RailHeightFor(icons, max)) / 2;
+
+    double RailDip => RailHeightFor(_nav.Children.Count, S.ExpandedHeight);
+    /// <summary>Topo da cápsula: centralizada na ilha enquanto é mais curta que ela; cheia, volta ao topo (posição de sempre).</summary>
+    double RailTop => BodyTop + RailOffsetFor(_nav.Children.Count, S.ExpandedHeight);
     readonly Grid _railHost = new()
     {
         Width = RailW, Opacity = 0, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
@@ -116,7 +132,7 @@ public sealed class IslandWindow : Window
     // Halo PRÉ-RENDERIZADO (ApplyShadowBitmap): a janela em camadas só copia pixels prontos — o DropShadowEffect
     // vivo redesenhava a área inteira em software a cada tamanho novo da ilha (+22 ms por quadro na abertura).
     readonly Image _shadowImg = new() { IsHitTestVisible = false, Stretch = Stretch.None, SnapsToDevicePixels = true };
-    (int w, int h, int r, int rail, int cw, int ch)? _shadowKey;   // geometria do bitmap em cache
+    (int w, int h, int r, int rail, int railH, int cw, int ch)? _shadowKey;   // geometria do bitmap em cache
     // Palco dos portadores do matched geometry (Etapa 4).
     readonly Canvas _carry = new() { IsHitTestVisible = false };
 
@@ -580,7 +596,9 @@ public sealed class IslandWindow : Window
         _island.MouseWheel += OnIslandWheel;
         _island.MouseDown += OnIslandMiddle;
         _island.MouseLeave += (_, _) => { _hoverT.Stop(); if (_st == St.Expanded) ArmCollapse(); };
-        _island.PreviewMouseMove += (_, _) => { _activity = DateTime.Now; if (!_hereT.IsEnabled) _hereT.Start(); };
+        // No canvas inteiro, não só no corpo: mexer o mouse na barra lateral também é uso (antes a barra não
+        // renovava a atividade e a ilha recolhia por inatividade com o ponteiro em cima dela).
+        _root.PreviewMouseMove += (_, _) => { _activity = DateTime.Now; if (!_hereT.IsEnabled) _hereT.Start(); };
         _island.PreviewMouseDown += OnPreviewDown;
         _island.MouseLeftButtonDown += (_, e) => { _mouseDown = true; _downPos = e.GetPosition(this); };
         _island.MouseMove += OnIslandMove;
@@ -685,8 +703,9 @@ public sealed class IslandWindow : Window
             // mostrar com Opacity 1 e só depois animar de 0 apresentava um quadro de halo cheio, um de halo ausente e
             // só então o fade — era a piscada ao recolher (medida no sonda --flap: dois saltos de 6,4 no assentar).
             _shadowWin.Opacity = 1;              // valor base: é onde o fade termina
-            _shadowWin.BeginAnimation(Window.OpacityProperty,
-                new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)) { FillBehavior = FillBehavior.Stop });
+            if (S.Animate)
+                _shadowWin.BeginAnimation(Window.OpacityProperty,
+                    new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)) { FillBehavior = FillBehavior.Stop });
             AlignShadow();
             _shadowWin.Show();
             if (_shadowHwnd == IntPtr.Zero) _shadowHwnd = new WindowInteropHelper(_shadowWin).Handle;
@@ -741,6 +760,7 @@ public sealed class IslandWindow : Window
             else if (w.ToInt32() == 3) ToggleStats();
             else if (w.ToInt32() == 4) TogglePalette();
             else if (w.ToInt32() == 5) Recenter();
+            else if (w.ToInt32() == 6) QuickCapture();
         }
         else if (msg == Native.WM_CLIPBOARDUPDATE) Svc.Clipboard.OnSystemUpdate();
         else if (msg == Native.WM_NCHITTEST)
@@ -758,12 +778,7 @@ public sealed class IslandWindow : Window
                 bool inside = Floating
                     ? InsideSilhouette(p.X - il, p.Y - it, iw, ih, rb)
                     : InsideNotch(p.X - il, p.Y - it, iw, ih, Math.Min(11, Math.Max(0, ih * 0.3)), rb);
-                if (!inside && RailOn)
-                {
-                    // A cápsula flutuante é área da ilha também (fora dela o clique atravessa).
-                    double lw = Math.Max(1, _layW), lh = Math.Max(1, _layH);
-                    inside = InsideSilhouette(p.X - (BodyLeft(lw) + lw + RailGap), p.Y - it, RailW, lh, RailRadius);
-                }
+                if (!inside) inside = OnRail(p);      // a cápsula flutuante é área da ilha também
                 if (!inside)
                 {
                     handled = true;
@@ -813,7 +828,7 @@ public sealed class IslandWindow : Window
     {
         if (_hwnd == IntPtr.Zero) return;
         Native.UnregisterHotKey(_hwnd, 1); Native.UnregisterHotKey(_hwnd, 2); Native.UnregisterHotKey(_hwnd, 3);
-        Native.UnregisterHotKey(_hwnd, 5);
+        Native.UnregisterHotKey(_hwnd, 5); Native.UnregisterHotKey(_hwnd, 6);
         Native.RegisterHotKey(_hwnd, 3, 0x0002 | 0x0004 | 0x4000, 0x4D);   // Ctrl+Shift+M: medidor de quadro
         // Ctrl+Alt+Home: traz a ilha de volta. Fixo de propósito — é a saída de emergência de quem arrastou a ilha
         // para um monitor que sumiu, e precisa existir mesmo com o ícone da bandeja oculto.
@@ -821,6 +836,26 @@ public sealed class IslandWindow : Window
         SyncPaletteHotkey();
         if (Native.TryParseHotkey(S.ToggleHotkey, out var m1, out var k1)) Native.RegisterHotKey(_hwnd, 1, m1 | 0x4000, k1);
         if (S.IsOn("dictation") && Native.TryParseHotkey(S.DictationHotkey, out var m2, out var k2)) Native.RegisterHotKey(_hwnd, 2, m2 | 0x4000, k2);
+        // Captura rápida: não depende de módulo ligado; só falha (em silêncio) se o atalho estiver ocupado.
+        if (Native.TryParseHotkey(S.CaptureHotkey, out var m3, out var k3)) Native.RegisterHotKey(_hwnd, 6, m3 | 0x4000, k3);
+    }
+
+    /// <summary>
+    /// Captura rápida: uma nota nova, de qualquer app, com um atalho global. Abre a ilha na aba Notas e deixa o
+    /// cursor no editor. Sem isso, anotar uma ideia custava abrir a ilha, achar Produtividade, achar Notas e clicar.
+    /// </summary>
+    public void QuickCapture()
+    {
+        OpenPage("productivity");
+        if (!_pages.TryGetValue("productivity", out var page) || page is not ProductivityPage prod)
+        {
+            // Módulo desligado: sem página montada, o atalho não teria onde escrever. Um aviso é melhor que
+            // um atalho que parece quebrado.
+            Hub.Notify("Captura rápida", "Produtividade está desligada", "Ligue o módulo em Configurações → Módulos.");
+            return;
+        }
+        // A página precisa estar montada e visível para o editor receber o foco de teclado.
+        Dispatcher.InvokeAsync(() => { prod.Capture(); EnableKeyboard(); }, DispatcherPriority.Loaded);
     }
 
     /// <summary>
@@ -958,6 +993,16 @@ public sealed class IslandWindow : Window
     /// <summary>A cápsula só existe (e só recebe clique) com a ilha aberta.</summary>
     bool RailOn => _st == St.Expanded;
 
+    /// <summary>Respiro do topo no modo Flutuante (o Clássico cola na borda). Corpo e barra partem do mesmo ponto.</summary>
+    double BodyTop => Floating ? 10 : 0;
+
+    /// <summary>Altura e posição da cápsula, num lugar só: ela encolhe até o conteúdo e fica centrada na ilha.</summary>
+    void PlaceRail()
+    {
+        _railHost.Height = RailDip;
+        _railHost.Margin = new Thickness(RailLeft, RailTop, 0, 0);
+    }
+
     /// <summary>
     /// Tamanho da janela (o canvas do corpo e do halo). A expandida precisa comportar o corpo e o balão; a
     /// recolhida, só a pílula mais a folga do halo. A janela inteira é a superfície que o DWM compõe, então
@@ -1008,7 +1053,8 @@ public sealed class IslandWindow : Window
         double w = Math.Round(Math.Max(1, _w.Value)), h = Math.Round(Math.Max(1, _h.Value));
         double rb = Math.Round(Math.Clamp(_r.Value, 0, Math.Min(w, h) / 2));
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
-        var key = ((int)w, (int)h, (int)rb, rail: RailOn ? 1 : 0,
+        double railH = RailDip;
+        var key = ((int)w, (int)h, (int)rb, rail: RailOn ? 1 : 0, railH: (int)Math.Round(railH),
                    cw: (int)Math.Ceiling(Width * dpi), ch: (int)Math.Ceiling(Height * dpi));
         if (_shadowKey == key) return;
         _shadowKey = key;
@@ -1028,7 +1074,7 @@ public sealed class IslandWindow : Window
             // A cápsula da barra projeta o próprio halo: sem ele ela lê como colada, mesmo com o vão.
             if (RailOn)
                 dc.DrawRoundedRectangle(Brushes.Black, null,
-                    new Rect(Math.Round(BodyLeft(w) + w + RailGap), Math.Round(_island.Margin.Top), RailW, h), RailRadius, RailRadius);
+                    new Rect(Math.Round(BodyLeft(w) + w + RailGap), Math.Round(RailTop), RailW, railH), RailRadius, RailRadius);
         }
         // Meia densidade: o halo é um degradê de 22 DIP, metade dos pixels não muda o que se vê — e este render do
         // DropShadowEffect era o último pico nosso da abertura (medido: 35–43 ms num quadro). A DPI acompanha para o
@@ -1166,6 +1212,7 @@ public sealed class IslandWindow : Window
     // Para não voltar o contorno de 1 px que o DWM desenhava em volta da região, o SuppressFrame é reaplicado
     // sempre que a região muda.
     int _rgnL = -1, _rgnT = -1, _rgnR = -1, _rgnB = -1, _rgnRad = -1;
+    int _rgnRailH;                   // altura da cápsula na região: a barra encolhe com poucos módulos
     bool _rgnRail;                   // a região inclui a cápsula da barra?
     Window? _shadowWin;              // janela do halo (click-through), ver EnsureShadowWindow
     IntPtr _shadowHwnd;              // HWND dela, guardado: montar WindowInteropHelper por quadro alocava à toa
@@ -1187,8 +1234,9 @@ public sealed class IslandWindow : Window
         r = Math.Min((int)Math.Ceiling(Width * dpi), r); b = Math.Min((int)Math.Ceiling(Height * dpi), b);
         if (r <= l || b <= t) return;                                     // região inválida (meio do overshoot): mantém a anterior
         bool rail = RailOn;
-        if (l == _rgnL && t == _rgnT && r == _rgnR && b == _rgnB && rad == _rgnRad && rail == _rgnRail) return;   // nada mudou: não recria a região
-        _rgnL = l; _rgnT = t; _rgnR = r; _rgnB = b; _rgnRad = rad; _rgnRail = rail;
+        int railH = rail ? (int)Math.Round(Math.Min(h, RailDip) * dpi) : 0;
+        if (l == _rgnL && t == _rgnT && r == _rgnR && b == _rgnB && rad == _rgnRad && rail == _rgnRail && railH == _rgnRailH) return;   // nada mudou: não recria a região
+        _rgnL = l; _rgnT = t; _rgnR = r; _rgnB = b; _rgnRad = rad; _rgnRail = rail; _rgnRailH = railH;
         Native.SetWindowRgn(_hwnd, BuildHitRgn(dpi, w, h, left, top), true);   // o sistema passa a ser dono da região
         SuppressFrame();
         // O SetWindowRgn não apaga o que saiu da região: a área antiga continua com os pixels de antes até a
@@ -1249,8 +1297,12 @@ public sealed class IslandWindow : Window
         // ícones receberem clique e o vão entre as duas continuar atravessando para o app de baixo).
         if (RailOn)
         {
-            int px = (int)Math.Round((left + w + RailGap) * dpi), py = (int)Math.Round(top * dpi);
-            int pw = Math.Max(1, (int)Math.Round(RailW * dpi)), ph = Math.Max(1, (int)Math.Round(h * dpi));
+            // A cápsula é uma segunda forma: entra na região com o próprio topo e altura (ver PlaceRail).
+            double railH = RailHeightFor(_nav.Children.Count, h);
+            int px = (int)Math.Round((left + w + RailGap) * dpi);
+            int py = (int)Math.Round((top + (h - railH) / 2) * dpi);
+            int pw = Math.Max(1, (int)Math.Round(RailW * dpi));
+            int ph = Math.Max(1, (int)Math.Round(railH * dpi));
             rects.AddRange(HitRegion.Grow(HitRegion.Rectangles(px, py, pw, ph, (int)Math.Round(RailRadius * dpi)), 2));
         }
         // Uma chamada ao GDI para a região inteira. Antes era um CreateRectRgn+CombineRgn+DeleteObject por faixa —
@@ -1377,6 +1429,7 @@ public sealed class IslandWindow : Window
             var pid = id;
             _palCmds.Add(new("Ir para " + Modules.Title(pid), "Página", () => ShowPage(pid)));
         }
+        _palCmds.Add(new("Nova nota (captura rápida)", "Produtividade", QuickCapture));
         _palCmds.Add(new(Svc.Focus.Pomo.Running ? "Pausar Pomodoro" : "Iniciar Pomodoro", "Foco", () => { Svc.Focus.PomoToggle(); ShowPage("focus"); }));
         _palCmds.Add(new("Reiniciar Pomodoro", "Foco", () => Svc.Focus.PomoReset()));
         _palCmds.Add(new("Iniciar temporizador de 25 min", "Foco", () => { Svc.Focus.TimerSet(25); Svc.Focus.Timer.Start(); ShowPage("focus"); }));
@@ -1396,6 +1449,8 @@ public sealed class IslandWindow : Window
             if (it == null) return;
             if (Svc.Clipboard.Copy(it)) Hub.Notify("Área de transferência", "Copiado", it.Preview.Length > 60 ? it.Preview[..60] + "…" : it.Preview);
         }));
+        // Rotinas salvas (Configurações → Atalhos): cada uma é um comando na paleta.
+        foreach (var r in Routine.Saved(Settings.Current.Routines)) _palCmds.Add(new("Rotina: " + r.Name, "Rotina", () => Hub.RunRoutine(r.Name)));
         _palCmds.Add(new("Editar cartões", "App", () => EnterEdit()));
         _palCmds.Add(new("Verificar atualizações", "App", () => _ = Svc.Updates.CheckAsync(true)));
         _palCmds.Add(new("Abrir Configurações", "App", OpenSettings));
@@ -1656,7 +1711,7 @@ public sealed class IslandWindow : Window
         double bannerW = BannerWidth, bannerH = BannerHeight;
         // O corpo continua CENTRADO na tela (a pílula recolhida e a posição de sempre não mudam); a cápsula da barra
         // é que se pendura à direita, no espaço que o canvas já reserva para ela (ver CanvasWidth).
-        _island.Margin = new Thickness(0, Floating ? 10 : 0, 0, 0);
+        _island.Margin = new Thickness(0, BodyTop, 0, 0);
         // Clássico: os "ombros" côncavos comem ~11 px de cada lado do corpo da ilha; o conteúdo precisa respeitar isso
         // (antes os ícones ficavam colados na borda). No modo flutuante nada muda.
         _exp.Width = S.ExpandedWidth - 2 * Ear; _exp.Height = S.ExpandedHeight;
@@ -1668,8 +1723,7 @@ public sealed class IslandWindow : Window
         _pageHost.Margin = new Thickness(10, 6, 10, 10);
         _navHost.Margin = new Thickness(0, 10, 0, 10);
         _navPanel.Margin = new Thickness(0);
-        _railHost.Margin = new Thickness(RailLeft, Floating ? 10 : 0, 0, 0);
-        _railHost.Height = S.ExpandedHeight;
+        PlaceRail();
         _backdrop.Width = S.ExpandedWidth + S.BlurAmount * 2; _backdrop.Height = S.ExpandedHeight + S.BlurAmount; _backdrop.Margin = new Thickness(0, 0, 0, 0);
         ApplyLook();
         if (S.Fullscreen != FullscreenMode.Hide) Visibility = Visibility.Visible;
@@ -1824,6 +1878,10 @@ public sealed class IslandWindow : Window
         // A engrenagem fica fixa embaixo, em cinza: o lime é só do item ativo.
         gear.Content = Ico.Make("settings", 16, K.Faint, 1.6);
         _navFoot.Children.Add(gear);
+        // A altura da cápsula segue a lista montada (poucos módulos = barra curta) e ela fica centrada na ilha.
+        // A região do mouse acompanha: sem isso, a área da barra antiga continuava engolindo cliques abaixo dela.
+        PlaceRail();
+        UpdateRegion();
         if (_pageId == null || !_navBtns.ContainsKey(_pageId)) _pageId = _navBtns.Keys.FirstOrDefault();
         UpdateBadge();
         Dispatcher.InvokeAsync(MoveDot, DispatcherPriority.Loaded);
@@ -2103,8 +2161,8 @@ public sealed class IslandWindow : Window
         // Recolhida também é vidro: sem uma foto nova, a pílula mostrava o conteúdo de quando ela abriu (o nome de um
         // app ao fundo ficava congelado atrás do vidro). A captura roda fora do caminho da animação.
         if (!exp && !RenderOnly) Dispatcher.InvokeAsync(CaptureBackdrop, DispatcherPriority.Background);
-        if (!exp && prev == St.Expanded) { if (_edit) ExitEdit(); HideGuests(); }
         if (!exp && prev == St.Expanded && _pageActive) { _pageActive = false; CurrentPage()?.Hidden(); }
+        if (!exp && prev == St.Expanded) { DropHiddenPages(); if (_edit) ExitEdit(); HideGuests(); }
         if (exp && prev != St.Expanded)
         {
             if (_pageId == null) _pageId = _navBtns.Keys.FirstOrDefault();
@@ -2324,6 +2382,19 @@ public sealed class IslandWindow : Window
         foreach (var id in _guestOn.ToList())
             if (_pages.TryGetValue(id, out var gp)) gp.Hidden();
         _guestOn.Clear();
+    }
+
+    /// <summary>
+    /// Ao recolher, solta as páginas que não estão à vista: cada uma segurava a própria árvore visual até o app
+    /// fechar. Precisa rodar antes de <see cref="HideGuests"/> (é <c>_guestOn</c> quem diz quem serve cartão) e
+    /// nunca solta uma página que ainda está no palco, porque o retorno do animate de saída mexe nela.
+    /// </summary>
+    void DropHiddenPages()
+    {
+        var drop = PageCache.DropOnCollapse(
+            _pages.Where(kv => !_pageHost.Children.Contains(kv.Value.View)).Select(kv => kv.Key),
+            _pageId, _guestOn, _pages.Where(kv => kv.Value is ICardPage).Select(kv => kv.Key));
+        foreach (var id in drop) _pages.Remove(id);
     }
 
     void RelayoutAllBoards()
@@ -2702,11 +2773,8 @@ public sealed class IslandWindow : Window
             // O fundo é borrado e fica a 48–82% de opacidade: meia resolução é indistinguível em tela (ver GrabHalf).
             int cw = Math.Max(1, wpx), ch = Math.Max(1, hpx);
             var src = await Task.Run(() => GrabHalf(x, y, cw, ch));
-            _glassSrc = src; _glassId++;   // cru: o desfoque é aplicado uma vez em ApplyGlassBlur
-            ApplyGlassBlur();
-            // Recolhida, a foto crua não serve para mais nada: o desfoque já foi montado e o bitmap grande só
-            // ocuparia memória até a próxima captura.
-            if (_st != St.Expanded) _glassSrc = null;
+            _glassId++;
+            ApplyGlassBlur(src);         // o cru vai por parâmetro: o desfoque é a única coisa que o usa
         }
         catch (Exception e) { Log.Write(e); }
         finally
@@ -2740,7 +2808,7 @@ public sealed class IslandWindow : Window
     /// quadro, o WPF refazia o desfoque inteiro por quadro. Termina sempre em UpdateHeaderFrost (a faixa depende de
     /// _backdrop.Source).
     /// </summary>
-    async void ApplyGlassBlur()
+    async void ApplyGlassBlur(BitmapSource? fresh = null)
     {
         bool glass = S.Look != IslandLook.SolidBlack && S.BlurAmount > 0;
         // Liquid é vidro mais fino = borrão mais largo; Dark é fumê = borrão mais curto.
@@ -2755,16 +2823,15 @@ public sealed class IslandWindow : Window
             UpdateHeaderFrost();
             return;
         }
-        if (_glassSrc is not { } src)
+        if (fresh is not { } src)
         {
-            // A captura crua foi liberada ao recolher: se os raios continuam os mesmos, o desfoque atual ainda serve.
+            // Sem captura nova (troca de tema/raio): se os raios continuam os mesmos, o desfoque atual ainda serve.
             if (_glassKey is { } kept && kept.back == back && kept.head == head && kept.dpi == dpi) { UpdateHeaderFrost(); return; }
             if (!RenderOnly) _ = Dispatcher.InvokeAsync(CaptureBackdrop, DispatcherPriority.Background);
             UpdateHeaderFrost();
             return;
         }
-        // A chave guarda o ID da captura, não o bitmap: guardar a referência manteria o cru vivo para sempre e
-        // anularia o "_glassSrc = null" de CaptureBackdrop (a economia de memória ao recolher).
+        // A chave guarda o ID da captura, não o bitmap: assim ela não segura a foto crua viva.
         var key = (_glassId, back, head, dpi);
         if (_glassKey != key)                       // mesma foto, mesmos raios: não refaz
         {
@@ -2969,15 +3036,15 @@ public sealed class IslandWindow : Window
         bool inside = Floating
             ? InsideSilhouette(p.X - left, p.Y - top, w, h, rb)
             : InsideNotch(p.X - left, p.Y - top, w, h, Math.Min(11, Math.Max(0, h * 0.3)), rb);
-        if (inside) return true;
-        // A cápsula da barra também é "ilha" para o ponteiro: entrar nela não pode armar o recolhimento.
-        if (RailOn)
-        {
-            double lw = Math.Max(1, _layW), lh = Math.Max(1, _layH);
-            return InsideSilhouette(p.X - (BodyLeft(lw) + lw + RailGap), p.Y - top, RailW, lh, RailRadius);
-        }
-        return false;
+        return inside || OnRail(p);            // a barra também é "ilha" para o ponteiro
     }
+
+    /// <summary>
+    /// O ponteiro está sobre a cápsula da barra? Mesmo retângulo para o teste de clique (WM_NCHITTEST) e para o
+    /// vigia do cursor, no lugar onde a cápsula é desenhada (<see cref="RailLeft"/>, <see cref="RailTop"/>).
+    /// </summary>
+    bool OnRail(Point p)
+        => RailOn && InsideSilhouette(p.X - RailLeft, p.Y - RailTop, RailW, RailDip, RailRadius);
 
     /// <summary>
     /// Vigia do recolhimento: roda a cada 200 ms ENQUANTO a ilha está aberta e olha o cursor de verdade. Assim o
@@ -3420,7 +3487,7 @@ public sealed class IslandWindow : Window
         if (_fgHook != IntPtr.Zero) { try { Native.UnhookWinEvent(_fgHook); } catch { } _fgHook = IntPtr.Zero; _fgProc = null; }
         if (_hwnd != IntPtr.Zero)
         {
-            for (int id = 1; id <= 4; id++) Native.UnregisterHotKey(_hwnd, id);   // 1/2 atalhos, 3 medidor, 4 paleta
+            for (int id = 1; id <= 6; id++) Native.UnregisterHotKey(_hwnd, id);   // 1/2 atalhos, 3 medidor, 4 paleta, 5 centralizar, 6 captura
             try { Native.RemoveClipboardFormatListener(_hwnd); } catch { }
         }
         try { _shadowWin?.Close(); } catch { }

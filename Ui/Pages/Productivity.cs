@@ -41,6 +41,16 @@ public sealed class ProductivityPage : PageBase
         Select("notes", false);
     }
 
+    /// <summary>
+    /// Captura rápida: abre a aba Notas (se preciso) numa nota nova, pronta para digitar. Chamada pelo atalho
+    /// global e pela paleta — antes, anotar algo custava abrir a ilha, achar Produtividade, achar Notas e clicar.
+    /// </summary>
+    public void Capture()
+    {
+        if (_sub is not NotesView) Select("notes", false);
+        (_sub as NotesView)?.NewNote();
+    }
+
     public override bool KeepOpen => _sub?.KeepOpen ?? false;
 
     public override IEnumerable<FrameworkElement> RevealTargets =>

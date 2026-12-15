@@ -1186,6 +1186,7 @@ public sealed class SettingsWindow : Window
 
         Section(p, "Efeitos e Fluidez");
         Check(p, "Animações físicas baseadas em molas", () => S.Animations, v => S.Animations = v);
+        Note(p, "Com o \"reduzir movimento\" (efeitos de animação) desligado no Windows, as animações do TzIsland também ficam desligadas.");
         Combo(p, "Estilo da animação ao abrir e fechar", AnimProfiles.All, () => S.IslandAnim, v => S.IslandAnim = v);
         Combo(p, "Intensidade do movimento", AnimProfiles.AllIntensity, () => S.MotionIntensity, v => { S.MotionIntensity = v; Settings.Apply(SettingsChange.Motion); });
         Note(p, "Fluida: padrão, em morph.  Elástica: passa do ponto e volta, estilo Alcove.  Cristal: lenta e sem quicar.  Precisa: rápida e seca.  Bolha: cresce do centro, cartão por cartão. Ao trocar, a ilha faz uma prévia sozinha.");
@@ -1381,7 +1382,8 @@ public sealed class SettingsWindow : Window
         Check(p, "Verificar atualizações automaticamente (Velopack + GitHub Releases)", () => S.UpdateCheckEnabled, v => { S.UpdateCheckEnabled = v; Svc.Updates.ApplyInterval(); });
         Slide(p, "Verificar a cada (horas)", 1, 24, () => S.UpdateHours, v => { S.UpdateHours = (int)v; Svc.Updates.ApplyInterval(); });
         var upNote = Note(p, "");
-        void RefreshUp() => upNote.Text = "Versão instalada: " + UpdateService.CurrentText + (Svc.Updates.Status.Length > 0 ? " — " + Svc.Updates.Status : "");
+        void RefreshUp() => upNote.Text = UpdatePlan.DescribeLine(
+            UpdateService.CurrentText, UpdateService.BuildDate, Svc.Updates.LastCheck, Svc.Updates.Status);
         RefreshUp();
         Btn(p, "Verificar agora", async () => { await Svc.Updates.CheckAsync(true); RefreshUp(); });
         Btn(p, "Atualizar agora (baixa e reinicia)", () => _ = Svc.Updates.InstallAsync());
@@ -1838,6 +1840,12 @@ public sealed class SettingsWindow : Window
         Text(p, "Abrir a ilha / modo de edição dos cartões", () => S.ToggleHotkey, v => S.ToggleHotkey = v);
         Note(p, "Com a ilha fechada, este atalho abre a ilha. Com ela aberta, liga e desliga o modo de edição: os cartões tremem e você pode arrastá-los entre as seções (segure sobre um ícone da barra lateral para trocar de seção com o cartão na mão). Também dá para entrar pelo botão direito na ilha > Editar cartões.");
         Text(p, "Ativar / pausar ditado por voz", () => S.DictationHotkey, v => S.DictationHotkey = v);
+        Text(p, "Captura rápida: nova nota de qualquer app", () => S.CaptureHotkey, v => S.CaptureHotkey = v);
+        Note(p, "Abre a ilha em Produtividade, numa nota nova, com o cursor pronto. Deixe vazio para desligar. Como os outros atalhos, passa a valer ao reiniciar o app.");
+
+        Section(p, "Rotinas: vários comandos numa ordem só");
+        Note(p, "Uma rotina por linha, no formato Nome = passos. Os passos são os mesmos comandos da linha de comando, separados por \";\": dnd on, timer 25m start, page focus, volume 40, mute on, media play. Cada rotina aparece na paleta (Ctrl+K) como \"Rotina: Nome\".");
+        Text(p, "Rotinas salvas", () => S.Routines, v => S.Routines = v, true);
         return p;
     }
 
@@ -1847,6 +1855,8 @@ public sealed class SettingsWindow : Window
         Section(p, "Sensores de Privacidade");
         Note(p, "Acesso à câmera e microfone é estritamente pontual. Nenhum fluxo é transmitido para a internet.");
         Check(p, "Monitorar uso do microfone por aplicativos", () => S.MonitorMicrophone, v => S.MonitorMicrophone = v);
+        Check(p, "Não perturbar enquanto o microfone estiver em uso", () => S.MicDnd, v => S.MicDnd = v);
+        Note(p, "Em chamadas e reuniões os banners ficam retidos, como no foco do Pomodoro. Quando o app solta o microfone, um resumo aparece com o que chegou. Depende do monitoramento acima.");
         Check(p, "Habilitar módulo de Câmera (Mirror)", () => S.IsOn("mirror"), v => S.Modules["mirror"] = v);
         Check(p, "Habilitar módulo de Ditado de Voz", () => S.IsOn("dictation"), v => S.Modules["dictation"] = v);
 

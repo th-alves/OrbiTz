@@ -29,6 +29,26 @@ public sealed class UpdateService
     public static Version Current => Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0);
     public static string CurrentText => $"{Current.Major}.{Current.Minor}.{Math.Max(0, Current.Build)}";
 
+    /// <summary>
+    /// Data do executável em execução. É o que distingue duas builds publicadas com o mesmo número — o caso
+    /// que deixou a tela dizendo "3.8.2" sem as correções da 3.8.2.
+    /// </summary>
+    public static DateTime? BuildDate
+    {
+        get
+        {
+            try
+            {
+                var path = Environment.ProcessPath;
+                return string.IsNullOrEmpty(path) ? null : File.GetLastWriteTime(path);
+            }
+            catch { return null; }
+        }
+    }
+
+    /// <summary>Quando foi a última verificação de atualização nesta sessão (null = ainda não verificou).</summary>
+    public DateTime? LastCheck { get; private set; }
+
     /// <summary>False em `dotnet run` (sem instalação Velopack).</summary>
     public bool IsInstalled { get; private set; }
     public bool Available { get; private set; }
@@ -139,7 +159,7 @@ public sealed class UpdateService
             }
         }
         catch (Exception e) { Log.Write("update: " + e.Message); SetStatus("Não foi possível verificar (sem conexão?)."); }
-        finally { _busy = false; }
+        finally { _busy = false; LastCheck = DateTime.Now; Changed?.Invoke(); }
     }
 
     void SetStatus(string s) { Status = s; Changed?.Invoke(); }
