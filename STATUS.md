@@ -498,6 +498,12 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Uma conta só para os três usos:** `PlaceRail` monta altura e posição; o halo e a região partem do mesmo valor. O halo também deixou de usar a altura do corpo em animação (recriava o bitmap por quadro).
 - ⚠️ **Verificado:** `dotnet build` 0 erros, **262/262** testes (3 novos da centralização), renders com 4 e 9 módulos. A área de clique e o halo não foram exercitados com mouse real.
 
+## Etapa 69 — Versão 3.9.1 (mídia de volta, ajustes efêmeros e espectro por app)
+
+- ✅ **Versão 3.9.1 no `TzIsland.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
+- ✅ Entram nesta versão as Etapas 67–68: as ferramentas (`--bench`, `--doctor`, `--shot`, `--smoke`) não gravam ajustes no `settings.json` — o `--no-media` da medição tinha desligado o módulo Mídia da máquina do usuário — e o espectro captura só o áudio do app da sessão de mídia (loopback por processo), sem a voz do Discord, com queda para o loopback do dispositivo.
+- ⚠️ Segue sem prova em execução: o espectro no app aberto com vídeo e Discord ao vivo e o loopback de processo em outra máquina; a captura isolada com a `TzIsland.dll` foi conferida (AUMID → PID e bytes recebidos).
+
 ## Etapa 68 — Espectro segue o app da mídia, sem a voz do Discord
 
 - ✅ **Causa:** o `SpectrumService` usava o loopback do dispositivo padrão (`WasapiLoopbackCapture`), que captura todo o som que sai no PC. Com vídeo e Discord tocando juntos, a voz do Discord entrava no espectro.
