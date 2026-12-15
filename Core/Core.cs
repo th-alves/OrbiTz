@@ -317,9 +317,16 @@ public static class Settings
         Save();
     }
 
+    /// <summary>
+    /// Sessão de ferramenta (--bench, --doctor, --shot): os ajustes valem só em memória e nunca vão para o disco.
+    /// Sem isso, um --no-media ou --size de medição ficava gravado e desligava a mídia do usuário.
+    /// </summary>
+    public static bool Ephemeral { get; set; }
+
     /// <summary>Só grava em disco (com debounce), sem avisar a interface — para ajustes que não mudam o layout.</summary>
     public static void Save()
     {
+        if (Ephemeral) return;
         _timer?.Dispose();
         _timer = new System.Threading.Timer(_ =>
         {
@@ -335,6 +342,7 @@ public static class Settings
     /// </summary>
     public static void Flush()
     {
+        if (Ephemeral) return;
         _timer?.Dispose(); _timer = null;
         try { lock (WriteGate) File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, JsonOpt)); }
         catch (Exception e) { Log.Write(e); }

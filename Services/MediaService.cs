@@ -25,6 +25,8 @@ public sealed class MediaService
     }
 
     public string Title = "", Artist = "", Album = "", App = "";
+    /// <summary>AUMID do app da sessão escolhida (usado pelo espectro para capturar só esse processo).</summary>
+    public string AppId = "";
     public BitmapImage? Cover;
     /// <summary>Cor dominante da capa, já ajustada para ficar viva sobre fundo preto (branco quando não há capa ou a opção está desligada).</summary>
     public Color Accent = Colors.White;
@@ -212,7 +214,7 @@ public sealed class MediaService
         HasSession = s != null;
         if (s == null)
         {
-            Title = Artist = Album = App = ""; Cover = null; Playing = false; Accent = Colors.White;
+            Title = Artist = Album = App = AppId = ""; Cover = null; Playing = false; Accent = Colors.White;
             _sig = null; _coverKey = default; _dom = null;
             _okAt = DateTime.Now; Health.Ok("media");   // "sem sessão" é um estado válido, não uma falha
             Changed?.Invoke();
@@ -232,6 +234,7 @@ public sealed class MediaService
             if (cover != null) { _coverTries = 0; _coverTryAt = default; }   // chegou: zera o espaçamento da próxima espera
             Title = p.Title ?? ""; Artist = p.Artist ?? ""; Album = p.AlbumTitle ?? "";
             App = Friendly(s.SourceAppUserModelId);
+            AppId = s.SourceAppUserModelId ?? "";
             Cover = cover;
             if (!Settings.Current.DynamicCoverColor || cover == null) Accent = Colors.White;
             else { _dom ??= CoverColor.Dominant(cover); Accent = _dom.Value; }

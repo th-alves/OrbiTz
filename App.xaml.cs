@@ -74,6 +74,8 @@ public partial class App : Application
         int bootFails = BootGuard.RegisterAttempt(Settings.DataDir, UpdateService.CurrentText);
         bool safeMode = e.Args.Contains("--safe-mode") || bootFails >= BootGuard.Limit;
         if (safeMode) Log.Write($"abertura em modo seguro ({bootFails} tentativas seguidas sem fechar)");
+        // Ferramentas não gravam ajustes: --no-media/--size/--look valem só nesta execução.
+        Settings.Ephemeral = _bench > 0 || _doctor;
         Settings.Load(safeMode);
         // "Reduzir movimento" do Windows: lido na abertura e de novo quando a preferência muda.
         SystemMotion.RefreshFromWindows();
@@ -345,6 +347,7 @@ public partial class App : Application
     void RunShot(Shot.Args shot, string[] args)
     {
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        Settings.Ephemeral = true;   // flags como --look/--size/--nav/--welcome não vão para o settings.json
         Settings.Load();
         int si = Array.IndexOf(args, "--style");
         if (si >= 0 && si + 1 < args.Length)
@@ -648,6 +651,7 @@ public partial class App : Application
     async void RunSmoke()
     {
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        Settings.Ephemeral = true;
         Settings.Load();
         var lines = new List<string> { "smoke: a ilha abre (RenderOnly) em recolhido e expandido" };
         int failures = 0;

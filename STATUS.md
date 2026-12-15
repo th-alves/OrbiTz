@@ -498,6 +498,23 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Uma conta só para os três usos:** `PlaceRail` monta altura e posição; o halo e a região partem do mesmo valor. O halo também deixou de usar a altura do corpo em animação (recriava o bitmap por quadro).
 - ⚠️ **Verificado:** `dotnet build` 0 erros, **262/262** testes (3 novos da centralização), renders com 4 e 9 módulos. A área de clique e o halo não foram exercitados com mouse real.
 
+## Etapa 68 — Espectro segue o app da mídia, sem a voz do Discord
+
+- ✅ **Causa:** o `SpectrumService` usava o loopback do dispositivo padrão (`WasapiLoopbackCapture`), que captura todo o som que sai no PC. Com vídeo e Discord tocando juntos, a voz do Discord entrava no espectro.
+- ✅ **Loopback por processo:** novo `Services/ProcessLoopback.cs` ativa o dispositivo virtual `VAD\Process_Loopback` do Windows e captura só o processo da sessão de mídia e seus filhos (WASAPI de processo, build 20348+). O `AppProcess.FindByAppUserModelId` acha o PID do app pelo AUMID da janela (o Zen usa `F0DC299D809B9700`).
+- ✅ **Integração:** o `MediaService` expõe `AppId` (AUMID da sessão escolhida). O `SpectrumService` escolhe o loopback de processo quando há alvo, cai no loopback do dispositivo quando não acha o PID ou o Windows não suporta, e troca de captura quando o app da sessão muda (`Svc.Media.Changed`).
+- ⚠️ **Limites:** o loopback de processo exige Windows 10 build 20348+ ou Windows 11; sem alvo (app sem janela com AUMID), volta ao som misturado do sistema.
+- ✅ **Revisão (olhos novos):** o alvo passou a ser comparado pelo `AppId` (AUMID) e não por uma chave `app:pid`: trocar de faixa no mesmo app não enumera janelas nem reinicia captura. Saíram o retorno sempre verdadeiro de `StartProcLocked` e o `TargetKey` (o PID é resolvido só quando o app muda). Depois de falhar o loopback do processo e cair no dispositivo, `_appId` fica como está, para não refazer a tentativa falha a cada evento de mídia. O restart do dispositivo (`OnStopped`) volta direto ao dispositivo, e o loopback de processo não anuncia `Ready` depois de um pedido de parada.
+- ⚠️ **Verificado:** `dotnet build` 0 erros, **308/308** testes. Num teste isolado com a `TzIsland.dll` compilada: AUMID do Zen → PID 8204, captura do próprio processo com `ready=1`, 0 falhas e 276.480 bytes em 1,5 s. O espectro dentro do app aberto (vídeo + Discord ao vivo) **não** foi visto.
+
+## Etapa 67 — Mídia sumiu: ferramentas de medição gravavam `--no-media` nos ajustes
+
+- ✅ **Causa:** o `--bench` aplica `--no-media` em `Settings.Current.Modules["media"] = false`. O comentário dizia que valia só em memória, mas o app gravava os ajustes no disco ao sair (`Settings.Flush`) e os serviços chamavam `Settings.Save`. O `settings.json` da máquina ficou com `"media": false`; o módulo Mídia ficou desligado e, por isso, nem a pílula recolhida nem o cartão agregavam o player.
+- ✅ **Correção:** `Settings.Ephemeral` novo. Quando verdadeiro, `Settings.Save` e `Settings.Flush` não escrevem no disco. O `App` liga a flag em `--bench`, `--doctor` (antes de `Settings.Load`), `--shot` e `--smoke` (no início de `RunShot`/`RunSmoke`). Assim os flags de ferramenta (`--no-media`, `--size`, `--look`, `--nav`, `--welcome`) não mexem mais no arquivo do usuário.
+- ✅ **Revisão (olhos novos):** faltava `--smoke`, que também carrega os ajustes; e a flag do `--shot` estava solta num `if` de uma linha só do `OnStartup`. Cada ferramenta agora marca a sessão efêmera no próprio início, antes de `Settings.Load`.
+- ✅ **Máquina do usuário:** `Modules.media` voltou a `true` (backup em `%AppData%\TzIsland\settings.json.bak-media`).
+- ⚠️ **Verificado:** `dotnet build` 0 erros, **308/308** testes. Não rodei `--bench` de novo nem abri o app na tela para ver a mídia voltar; o arquivo de ajustes foi conferido e é JSON válido.
+
 ## Etapa 66 — Versão 3.9.0 (rotinas, Não perturbar por microfone, avisos e memória)
 
 - ✅ **Versão 3.9.0 no `TzIsland.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
