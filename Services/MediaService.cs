@@ -228,7 +228,14 @@ public sealed class MediaService
             var key = (s.SourceAppUserModelId ?? "", p.Title ?? "", p.Artist ?? "", p.AlbumTitle ?? "");
             var cover = _coverKey == key && Cover != null ? Cover : null;
             bool reload = cover == null;
-            if (reload) cover = await LoadAsync(p.Thumbnail);
+            if (reload)
+            {
+                cover = await LoadAsync(p.Thumbnail);
+                // Chrome manda o próprio logotipo no lugar da arte quando o site não publica uma (é o caso do
+                // YouTube): a URL da aba ativa dá o id e a miniatura vem de i.ytimg.com.
+                if (YouTubeArt.IsChrome(s.SourceAppUserModelId))
+                    cover = await YouTubeArt.CoverAsync(p.Title) ?? cover;
+            }
             if (gen != _gen) return;        // pedido mais novo já partiu: não mistura capa nova com título velho
             if (reload) { _coverKey = key; _dom = null; }
             if (cover != null) { _coverTries = 0; _coverTryAt = default; }   // chegou: zera o espaçamento da próxima espera
@@ -263,6 +270,15 @@ public sealed class MediaService
             using var ms = new MemoryStream();   // OnLoad já decodificou: o buffer pode ser liberado ao sair
             await st.CopyToAsync(ms);
             ms.Position = 0;
+            return Decode(ms);
+        }
+        catch { return null; }
+    }
+
+    internal static BitmapImage? Decode(Stream ms)
+    {
+        try
+        {
             var b = new BitmapImage();
             b.BeginInit();
             b.CacheOption = BitmapCacheOption.OnLoad;

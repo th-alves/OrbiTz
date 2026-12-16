@@ -62,6 +62,7 @@ static class Program
         RoutineTests();
         MicDndTests();
         PageCacheTests();
+        YouTubeTests();
         Console.WriteLine($"\n{_pass} passaram, {_fail} falharam");
         return _fail == 0 ? 0 : 1;
     }
@@ -1128,5 +1129,21 @@ static class Program
                 Check($"moldura {name} a {dpi}% sem corte", Math.Abs(fw / fh - ar) < 1e-9 && fw <= sw + 1e-9 && fh <= sh + 1e-9, $"{fw:0.##}x{fh:0.##}");
             }
         Check("aspecto de quadro degenerado cai em 16:9", Math.Abs(TzIsland.MediaFit.Aspect(0, 0) - 16.0 / 9) < 1e-9);
+    }
+
+    static void YouTubeTests()
+    {
+        Console.WriteLine("miniatura do YouTube no Chrome");
+        const string id = "dQw4w9WgXcQ";
+        Check("watch v=...", TzIsland.YouTubeArt.ParseVideoId($"https://www.youtube.com/watch?v={id}&t=10s") == id);
+        Check("youtu.be", TzIsland.YouTubeArt.ParseVideoId($"https://youtu.be/{id}?t=42") == id);
+        Check("shorts", TzIsland.YouTubeArt.ParseVideoId($"https://www.youtube.com/shorts/{id}") == id);
+        Check("live", TzIsland.YouTubeArt.ParseVideoId($"https://www.youtube.com/live/{id}") == id);
+        Check("móvel m.youtube.com", TzIsland.YouTubeArt.ParseVideoId($"https://m.youtube.com/watch?v={id}") == id);
+        Check("YouTube Music fica no SMTC", TzIsland.YouTubeArt.ParseVideoId($"https://music.youtube.com/watch?v={id}") == null);
+        Check("outro site não conta", TzIsland.YouTubeArt.ParseVideoId($"https://example.com/watch?v={id}") == null);
+        Check("id curto é rejeitado", TzIsland.YouTubeArt.ParseVideoId("https://www.youtube.com/watch?v=abc") == null);
+        Check("endereço do Chrome não conta", TzIsland.YouTubeArt.ParseVideoId("chrome://newtab") == null);
+        Check("só Chrome usa o fallback", TzIsland.YouTubeArt.IsChrome("Chrome") && !TzIsland.YouTubeArt.IsChrome("Spotify.exe"));
     }
 }
