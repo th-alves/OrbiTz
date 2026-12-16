@@ -498,6 +498,17 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Uma conta só para os três usos:** `PlaceRail` monta altura e posição; o halo e a região partem do mesmo valor. O halo também deixou de usar a altura do corpo em animação (recriava o bitmap por quadro).
 - ⚠️ **Verificado:** `dotnet build` 0 erros, **262/262** testes (3 novos da centralização), renders com 4 e 9 módulos. A área de clique e o halo não foram exercitados com mouse real.
 
+## Etapa 70 — Versão 3.9.2 (capa do YouTube no Chrome, barra lateral animada e contraste)
+
+- ✅ **Versão 3.9.2 no `TzIsland.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
+- ✅ **Capa do vídeo do YouTube no Chrome:** quando o site não publica arte, o Chrome manda o próprio logotipo; o fallback lê a URL da aba ativa (UI Automation) e baixa a miniatura `mqdefault` de `i.ytimg.com` (`Services/YouTubeArt.cs`). Só aceita janela do Chrome cujo título contém o título da sessão de mídia — outra janela do YouTube não troca a capa. 10 testes novos (`YouTubeTests`).
+- ✅ **Barra lateral da ilha com as mesmas molas:** a cápsula acompanha o conteúdo aberto em fade, escala e subida (`_railScale`, `_railShift`), replicando perfil, intensidade, `Animations` e Reduzir Movimento.
+- ✅ **Tela cheia sem troca de janela:** a varredura de 2 s fica ligada enquanto a ilha está acordada e para no sono; F11/jogo exclusivo esconde a ilha sem esperar o próximo Alt+Tab. Mudar o modo em Configurações reavalia na hora.
+- ✅ **Revisão visual:** textos de leitura em `K.Label` (#92949A) no lugar de `K.Muted`; estados vazios em Agentes de IA, Arquivos e clima do Início; IA com módulo desligado não sobrepõe o estado vazio; placeholder do campo de texto em `K.Label` e alinhado ao campo; faixa de aparelhos do Início centralizada em cada metade.
+- ✅ **Harness:** `--shot --all-modules` liga todos os módulos só na cópia em memória (não grava `settings.json`).
+- ✅ **Validado em uso real:** duas janelas do YouTube no Chrome (sessão do PSY com a janela de outro vídeo acima na ordem de empilhamento e uma janela sem YouTube na frente — a capa foi a da sessão); abertura/recolhimento da barra lateral em captura de quadros; as 9 páginas ligadas visitadas ao vivo. A sessão do Windows estava a 96 DPI; a 125% foi conferida pelos renders do harness nas 13 páginas.
+- ⚠️ O log registrou "supervisor: inbox sem resposta, reiniciando (tentativa 1/6)" três vezes durante o teste (o mesmo tipo de aviso já existia antes desta versão); não afetou telas nem mídia.
+
 ## Etapa 69 — Versão 3.9.1 (mídia de volta, ajustes efêmeros e espectro por app)
 
 - ✅ **Versão 3.9.1 no `TzIsland.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
