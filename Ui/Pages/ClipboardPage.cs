@@ -98,7 +98,7 @@ public sealed class ClipboardPage : PageBase
         var body = new StackPanel { Margin = new Thickness(11, 9, 11, 9) };
         var top = K.Cols("auto", "*");
         top.Children.Add(Ico.Make(kindIcon, 12, K.Label, 1.8).M(0, 0, 6, 0).Vc());
-        top.Children.Add(K.Cap(Ago(it.Time), 9, K.Muted).At(col: 1).Vc());
+        top.Children.Add(K.Cap(Ago(it.Time), 9, K.Label).At(col: 1).Vc());
         body.Children.Add(top);
 
         if (it.Kind == ClipKind.Image && it.Image != null)

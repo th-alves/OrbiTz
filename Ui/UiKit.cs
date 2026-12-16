@@ -171,13 +171,14 @@ public static class K
   <Setter Property="Background" Value="#FF0E0E10"/>
   <Setter Property="Padding" Value="12,8"/>
   <Setter Property="FontSize" Value="12"/>
+  <Setter Property="VerticalContentAlignment" Value="Center"/>
   <Setter Property="Template">
     <Setter.Value>
       <ControlTemplate TargetType="TextBox">
         <Grid>
           <Border Background="{TemplateBinding Background}" CornerRadius="12" BorderBrush="#FF1D1D20" BorderThickness="1"/>
           <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Hidden"/>
-          <TextBlock x:Name="hint" Text="{TemplateBinding Tag}" Foreground="#4DFFFFFF" Margin="{TemplateBinding Padding}" IsHitTestVisible="False" Visibility="Collapsed" FontSize="{TemplateBinding FontSize}" VerticalAlignment="Center"/>
+          <TextBlock x:Name="hint" Text="{TemplateBinding Tag}" Foreground="#FF92949A" Margin="{TemplateBinding Padding}" IsHitTestVisible="False" Visibility="Collapsed" FontSize="{TemplateBinding FontSize}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
         </Grid>
         <ControlTemplate.Triggers>
           <Trigger Property="Text" Value=""><Setter TargetName="hint" Property="Visibility" Value="Visible"/></Trigger>

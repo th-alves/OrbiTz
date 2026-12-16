@@ -16,25 +16,25 @@ public sealed class SystemPage : PageBase, ICardPage
         Root.Children.OfType<StackPanel>().Cast<FrameworkElement>().Concat(Board.Cards.Select(c => (FrameworkElement)c.Holder));
     // Bateria
     readonly BatteryGlyph _batGlyph = new() { Width = 30, Height = 16 };
-    readonly TextBlock _batPct = K.Num("", 15), _batSub = K.T("", 10.5, K.Muted);
+    readonly TextBlock _batPct = K.Num("", 15), _batSub = K.T("", 10.5, K.Label);
     // Wi-Fi
     readonly Border _wifiIcon = new() { Width = 20, Height = 20 };
-    readonly TextBlock _wifiSub = K.T("", 10.5, K.Muted);
+    readonly TextBlock _wifiSub = K.T("", 10.5, K.Label);
     readonly SwitchToggle _wifiSw = new SwitchToggle().Named("Wi-Fi");
     // Bluetooth
     readonly Border _btIcon = new() { Width = 20, Height = 20 };
-    readonly TextBlock _btSub = K.T("", 10.5, K.Muted);
+    readonly TextBlock _btSub = K.T("", 10.5, K.Label);
     readonly SwitchToggle _btSw = new SwitchToggle().Named("Bluetooth");
     // Microfone
     readonly Border _micIcon = new() { Width = 20, Height = 20 };
-    readonly TextBlock _micSub = K.T("", 10.5, K.Muted), _micState = K.T("", 11, K.Label, true);
+    readonly TextBlock _micSub = K.T("", 10.5, K.Label), _micState = K.T("", 11, K.Label, true);
     // Controles
     readonly PillSlider _vol = new() { Fill = K.AccentGradient, Height = 16 };
     readonly TextBlock _volNum = K.Num("", 11.5, K.Fg);
     readonly Button _mute;
     readonly StackPanel _bri = new();
     readonly StackPanel _devices = new() { Orientation = Orientation.Horizontal };
-    readonly TextBlock _devEmpty = K.T("", 11, K.Muted);
+    readonly TextBlock _devEmpty = K.T("", 11, K.Label);
     ScrollViewer? _devScroll;
     bool _devFresh = true;     // próxima montagem é uma "entrada" (varredura dos LEDs desde 0)
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromSeconds(20) };
@@ -295,7 +295,7 @@ public sealed class SystemPage : PageBase, ICardPage
         var devs = Svc.Brightness.Devices;
         if (devs.Count == 0)
         {
-            var t = K.T("Brilho indisponível: nenhum monitor com controle por software (DDC/CI).", 10.5, K.Muted);
+            var t = K.T("Brilho indisponível: nenhum monitor com controle por software (DDC/CI).", 10.5, K.Label);
             t.TextWrapping = TextWrapping.Wrap;
             _bri.Children.Add(t);
             return;
@@ -308,7 +308,7 @@ public sealed class SystemPage : PageBase, ICardPage
             if (i > 0) _bri.Children.Add(new Border { Height = 10, Background = Brushes.Transparent, IsHitTestVisible = false });
             if (devs.Count > 1)
             {
-                var n = K.Cap(d.Name, 8.5, K.Muted);
+                var n = K.Cap(d.Name, 8.5, K.Label);
                 n.Margin = new Thickness(28, i == 0 ? 0 : 2, 0, 2); n.ToolTip = d.Name;
                 _bri.Children.Add(n);
             }
@@ -379,7 +379,9 @@ public sealed class FilesPage : PageBase
 {
     readonly WrapPanel _tiles = new();
     readonly Button _dl, _ss;
-    readonly TextBlock _hint = K.T("Arraste e solte arquivos aqui para guardá-los na bandeja", 12, K.Faint);
+    readonly TextBlock _hint = K.T("Arraste e solte arquivos aqui para guardá-los na bandeja", 11.5, K.Faint);
+    // Estado vazio centralizado como o do Inbox: ícone, título e a dica de arrastar.
+    readonly StackPanel _empty = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
 
     public FilesPage()
     {
@@ -393,11 +395,15 @@ public sealed class FilesPage : PageBase
         top.Children.Add(K.TextBtn("Esvaziar", () => Svc.Files.Clear()).M(6, 0, 0, 0));
         Root.Children.Add(top);
 
+        _empty.Children.Add(Ico.Make("folder", 28, K.Dim, 1.4));
+        var title = K.T("Bandeja vazia.", 14, K.Fg, true);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        _empty.Children.Add(title.M(0, 8, 0, 2));
+        _hint.HorizontalAlignment = HorizontalAlignment.Center;
+        _empty.Children.Add(_hint);
         var host = new Grid();
         host.Children.Add(K.Scroll(_tiles));
-        _hint.HorizontalAlignment = HorizontalAlignment.Center; _hint.VerticalAlignment = VerticalAlignment.Center;
-        _hint.IsHitTestVisible = false;
-        host.Children.Add(_hint);
+        host.Children.Add(_empty);
         Root.Children.Add(host.At(row: 1));
         SyncToggles();
     }
@@ -430,7 +436,7 @@ public sealed class FilesPage : PageBase
     void Rebuild()
     {
         _tiles.Children.Clear();
-        _hint.Visibility = Svc.Files.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _empty.Visibility = Svc.Files.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         int i = 0;
         foreach (var f in Svc.Files.Items)
         {
@@ -496,15 +502,33 @@ public sealed class FilesPage : PageBase
 public sealed class AiPage : PageBase
 {
     readonly StackPanel _list = new();
+    // Estado vazio como o do Inbox: sem agente aberto a página ficava em branco.
+    readonly StackPanel _empty = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
     readonly TextBlock _foot = K.T("Métricas de uso de IA refletem estritamente os dados reportados pela infraestrutura.", 10, K.Faint);
 
     public AiPage()
     {
+        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Root.Children.Add(K.Scroll(_list));
+        // Cabeçalho das outras páginas, com a faísca do módulo no lugar do ícone de linha.
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 4, 10) };
+        head.Children.Add(Brand.Sparkle(15, K.Fg).Vc());
+        head.Children.Add(K.T("Agentes de IA", 13, K.Fg, true).M(8, 0, 0, 0).Vc());
+        Root.Children.Add(head);
+        _empty.Children.Add(Brand.Sparkle(28, K.Dim));
+        var title = K.T("Nenhum agente detectado.", 14, K.Fg, true);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        _empty.Children.Add(title.M(0, 8, 0, 2));
+        var hint = K.T("Abra um agente de IA (Claude, Codex, Cursor…) para ver o estado aqui.", 11.5, K.Faint);
+        hint.HorizontalAlignment = HorizontalAlignment.Center;
+        _empty.Children.Add(hint);
+        var host = new Grid();
+        host.Children.Add(K.Scroll(_list));
+        host.Children.Add(_empty);
+        Root.Children.Add(host.At(row: 1));
         _foot.TextWrapping = TextWrapping.Wrap; _foot.Margin = new Thickness(4, 6, 4, 0);
-        Root.Children.Add(_foot.At(row: 1));
+        Root.Children.Add(_foot.At(row: 2));
     }
 
     public override void Shown() { Svc.Agents.Changed += Rebuild; Rebuild(); }
@@ -523,7 +547,9 @@ public sealed class AiPage : PageBase
     void Rebuild()
     {
         _list.Children.Clear();
-        if (!Settings.Current.IsOn("ai")) { _list.Children.Add(K.T("Módulo de Agentes de IA desativado nas Configurações.", 12, K.Dim)); return; }
+        bool on = Settings.Current.IsOn("ai");
+        _empty.Visibility = on && Svc.Agents.Statuses.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (!on) { _list.Children.Add(K.T("Módulo de Agentes de IA desativado nas Configurações.", 12, K.Dim)); return; }
         foreach (var a in Svc.Agents.Statuses)
         {
             var g = K.Cols("40", "*", "auto");

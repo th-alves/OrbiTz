@@ -18,7 +18,7 @@ sealed class NotesView : PageBase
 
     readonly RichTextBox _edit = new();
     readonly Border _editorCard;
-    readonly TextBlock _hint = K.T("Escreva sua anotação…", BodySize, K.Muted);
+    readonly TextBlock _hint = K.T("Escreva sua anotação…", BodySize, K.Faint);
     readonly Grid _layout = K.Cols("auto", "auto", "*");
     // Respiro em vez de traço: a separação entre a lista e o editor é espaço, não linha.
     // 252 (era 236): com 4 colunas de 59 px o rótulo "Numerada" não cabia e saía cortado.
@@ -27,7 +27,7 @@ sealed class NotesView : PageBase
     readonly StackPanel _list = new();
     readonly Dictionary<string, Button> _fmtBtns = new();
     readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(600) };
-    readonly TextBlock _count = K.T("", 12, K.Muted, true);
+    readonly TextBlock _count = K.T("", 12, K.Label, true);
     readonly Border _segHl = new() { Width = 30, Height = 24, CornerRadius = new CornerRadius(12), Background = K.Knob, HorizontalAlignment = HorizontalAlignment.Left, RenderTransform = new TranslateTransform() };
     readonly Border _savedDot = new() { Width = 26, Height = 26, CornerRadius = new CornerRadius(13) };
     readonly Button _maxBtn;
@@ -334,7 +334,7 @@ sealed class NotesView : PageBase
             var s = new StackPanel();
             var title = K.T(note.Title, 12, sel ? K.Fg : K.Dim, true); title.TextTrimming = TextTrimming.CharacterEllipsis;
             s.Children.Add(title);
-            s.Children.Add(K.T(note.Updated.ToString("d MMM 'às' HH:mm", Pt), 10, K.Muted).M(0, 2, 0, 0));
+            s.Children.Add(K.T(note.Updated.ToString("d MMM 'às' HH:mm", Pt), 10, K.Label).M(0, 2, 0, 0));
             var b = new Button
             {
                 Style = K.Ghost, Content = s, Background = sel ? K.Raised : Brushes.Transparent, Tag = new CornerRadius(12),

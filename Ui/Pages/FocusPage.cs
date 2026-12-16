@@ -26,7 +26,7 @@ public sealed class FocusPage : PageBase, IFrameSink
     // ---- Pomodoro
     readonly RingProgress _ring = new() { Width = 150, Height = 150, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     public override FrameworkElement? Hero => _ring;   // recebe o portador que vem do tempo recolhido
-    readonly TextBlock _pTime = K.Num("25:00", 34), _pPhase = K.T("Foco", 12.5, K.Label), _pFoot = K.T("", 11.5, K.Muted);
+    readonly TextBlock _pTime = K.Num("25:00", 34), _pPhase = K.T("Foco", 12.5, K.Label), _pFoot = K.T("", 11.5, K.Label);
     // Histórico do dia no pé do cartão: hoje, semana e sequência (ver FocusLog.Describe).
     readonly TextBlock _pHist = K.T("", 10.5, K.Dim);
     // Selo e ação do Pomodoro na cor da referência: contorno lime sobre vidro lime, nunca preenchimento cheio.
@@ -40,7 +40,7 @@ public sealed class FocusPage : PageBase, IFrameSink
     // como ela — a versão leve ficava fina demais na comparação lado a lado.
     readonly TextBlock _tTime = K.Num("10:00", 58);
     // 10: a dica precisa caber numa linha no cartão estreito (com 11 ela quebrava em duas).
-    readonly TextBlock _tHint = K.T("Role o mouse nos minutos ou segundos", 10, K.Muted);
+    readonly TextBlock _tHint = K.T("Role o mouse nos minutos ou segundos", 10, K.Label);
     readonly ChipRow _chips = new(new[] { "5m", "10m", "25m" });
     readonly Button _tStart, _tReset;
 
@@ -54,7 +54,7 @@ public sealed class FocusPage : PageBase, IFrameSink
 
     // ---- Água
     readonly SwitchToggle _sw = new SwitchToggle().Named("Lembretes de beber água");
-    readonly TextBlock _wCount = K.Num("0 de 8", 17), _wLabel = K.T("copos hoje", 14, K.Label), _wHint = K.T("", 11, K.Muted);
+    readonly TextBlock _wCount = K.Num("0 de 8", 17), _wLabel = K.T("copos hoje", 14, K.Label), _wHint = K.T("", 11, K.Label);
     // Fileira de gotas com altura própria: contador em cima, o respiro livre no meio e o grupo gotas + fio + dica
     // ancorado na base do cartão (a composição da referência).
     readonly System.Windows.Controls.Primitives.UniformGrid _dropsHost = new() { Rows = 1, Height = 40, Margin = new Thickness(0, 0, 0, 0) };
@@ -437,7 +437,7 @@ public sealed class FocusPage : PageBase, IFrameSink
         _lapList.Children.Clear();
         if (sw.Laps.Count == 0)
         {
-            _lapList.Children.Add(K.T("As voltas aparecem aqui", 10.5, K.Muted).M(0, 4, 0, 0));
+            _lapList.Children.Add(K.T("As voltas aparecem aqui", 10.5, K.Label).M(0, 4, 0, 0));
             return;
         }
         for (int i = sw.Laps.Count - 1; i >= 0; i--)

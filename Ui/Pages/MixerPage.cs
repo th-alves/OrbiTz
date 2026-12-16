@@ -120,7 +120,7 @@ public sealed class MixerPage : PageBase
 
     readonly StackPanel _list = new(), _devices = new();
     readonly Dictionary<string, MixerRow> _rows = new();
-    readonly TextBlock _count = K.T("", 11.5, K.Muted), _devName = K.T("", 11, K.Muted);
+    readonly TextBlock _count = K.T("", 11.5, K.Label), _devName = K.T("", 11, K.Label);
     readonly PillSlider _master = new PillSlider { Fill = K.AccentGradient, Height = 16 }.Named("Volume geral");
     readonly TextBlock _masterNum = K.Num("", 28, K.Fg);
     readonly PeakBar _masterPeak = new() { Height = 4, Margin = new Thickness(0, 6, 0, 0) };
@@ -229,7 +229,6 @@ public sealed class MixerPage : PageBase
         }
         int n = apps.Count(a => !a.IsSystem);
         _count.Text = !M.HasDevice ? "" : n == 0 ? "" : n == 1 ? "1 app" : $"{n} apps";
-        _count.Foreground = K.Muted;
         _empty.Visibility = apps.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -246,7 +245,7 @@ public sealed class MixerPage : PageBase
     void BuildDevices()
     {
         _devices.Children.Clear();
-        if (M.Devices.Count == 0) { _devices.Children.Add(K.T("Nenhuma saída encontrada", 11, K.Muted)); return; }
+        if (M.Devices.Count == 0) { _devices.Children.Add(K.T("Nenhuma saída encontrada", 11, K.Label)); return; }
         foreach (var d in M.Devices)
         {
             var dev = d;

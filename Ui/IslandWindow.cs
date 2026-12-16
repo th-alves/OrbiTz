@@ -149,7 +149,7 @@ public sealed class IslandWindow : Window
     object? _liveArt;   // o que está no slot da mídia: a capa (referência) ou o id do ícone ("music"/"video")
     readonly Border _tIcon = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly EqBars _miniEq = new(5) { Fill = Brushes.White, BarWidth = 2.6, Gap = 2.2, Height = 15, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock _tText = K.Num("", 12.5, Brushes.White), _tExtra = K.T("", 10, K.Muted);
+    readonly TextBlock _tText = K.Num("", 12.5, Brushes.White), _tExtra = K.T("", 10, K.Label);
     Live _live = Live.None; bool _liveBreak; LiveKind _liveKind;
     double _liveExtra;   // largura que a faixa ao vivo pede além de S.CollapsedWidth (ver MeasureLiveWidth)
     bool _liveReady;   // já houve uma primeira troca de faixa? (só ela "salta" sem animar)
@@ -1479,7 +1479,7 @@ public sealed class IslandWindow : Window
         _palRows.Children.Clear();
         if (_palShown.Count == 0)
         {
-            _palRows.Children.Add(K.T("Nenhum comando encontrado", 11.5, K.Muted).M(10, 8, 10, 8));
+            _palRows.Children.Add(K.T("Nenhum comando encontrado", 11.5, K.Label).M(10, 8, 10, 8));
             return;
         }
         for (int i = 0; i < _palShown.Count; i++)
@@ -1489,7 +1489,7 @@ public sealed class IslandWindow : Window
             var grid = K.Cols("*", "auto");
             var title = K.T(cmd.Title, 12.5, K.Fg); title.VerticalAlignment = VerticalAlignment.Center;
             grid.Children.Add(title);
-            var hint = K.T(cmd.Hint, 10.5, i == _palSel ? K.Accent : K.Muted); hint.VerticalAlignment = VerticalAlignment.Center;
+            var hint = K.T(cmd.Hint, 10.5, i == _palSel ? K.Accent : K.Label); hint.VerticalAlignment = VerticalAlignment.Center;
             hint.Margin = new Thickness(10, 0, 2, 0);
             grid.Children.Add(hint.At(col: 1));
             var b = new Button

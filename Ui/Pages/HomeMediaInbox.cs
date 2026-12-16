@@ -37,12 +37,12 @@ public sealed class HomePage : PageBase, ICardPage
     const double TitleLine = 17, TitleLines = 2;
     // Largura da capa do player. A altura vem da proporção da arte (ver OnMedia), nunca do card.
     const double ArtW = 168;
-    readonly TextBlock _time = K.Num("", ClockSize).Weight(FontWeights.Normal), _when = K.T("", DateSize, K.Muted);
+    readonly TextBlock _time = K.Num("", ClockSize).Weight(FontWeights.Normal), _when = K.T("", DateSize, K.Label);
     // Tocando agora
     readonly Image _cover = new() { Stretch = Stretch.UniformToFill };
     readonly Grid _artHost = new();
     readonly Border _artIcon = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-    readonly TextBlock _title = K.T("Nada tocando", 16, K.Fg, true), _artist = K.T("", 12, K.Faint), _cur = K.T("0:00", 10.5, K.Dim), _durT = K.T("", 10.5, K.Muted);
+    readonly TextBlock _title = K.T("Nada tocando", 16, K.Fg, true), _artist = K.T("", 12, K.Faint), _cur = K.T("0:00", 10.5, K.Dim), _durT = K.T("", 10.5, K.Label);
     // Espectro do cartão: as mesmas barras da pílula recolhida (lime, grossas e sem esmaecer), no comprimento que a
     // linha do cartão pede.
     readonly EqBars _npEq = new(40) { BarWidth = 2.6, Gap = 2.4, Height = 16, Fill = K.Accent };
@@ -77,8 +77,8 @@ public sealed class HomePage : PageBase, ICardPage
     readonly Grid _briRow;
     readonly StackPanel _ctlBlock;
     // Clima / Agenda
-    readonly TextBlock _temp = K.Num("", 50), _wLabel = K.T("", 11.5, K.Muted), _wDays = K.T("", 11, K.Muted);
-    readonly TextBlock _next = K.T("", 12.5, K.Fg, true), _nextSub = K.T("", 11, K.Muted);
+    readonly TextBlock _temp = K.Num("", 50), _wLabel = K.T("", 11.5, K.Label), _wDays = K.T("", 11, K.Label);
+    readonly TextBlock _next = K.T("", 12.5, K.Fg, true), _nextSub = K.T("", 11, K.Label);
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromSeconds(1) };
     int _tick;
 
@@ -536,11 +536,9 @@ public sealed class HomePage : PageBase, ICardPage
     /// curto (a referência troca as duas pílulas por esta faixa). Cada metade abre a página Sistema.</summary>
     Border DeviceBar()
     {
-        // Duas metades iguais, cada célula encostada no próprio lado com o MESMO respiro (12 DIP da borda do
-        // bloco até o ícone, 8 do ícone ao texto): antes as células ficavam centralizadas no próprio quinhão e o
-        // Bluetooth boiava com ~36 DIP de sobra à esquerda, enquanto "Alto-falantes" era cortado à direita.
-        // A coluna do fio tem 12 DIP (o traço fica centrado): sem essa folga, os realces das duas células se
-        // encontravam no meio e cobriam o divisor no estado de hover.
+        // Duas metades iguais, cada célula centralizada no próprio quinhão (ícone + texto formam um bloco só,
+        // com o mesmo respiro dos dois lados). A coluna do fio tem 12 DIP (o traço fica centrado): sem essa
+        // folga, os realces das duas células se encontravam no meio e cobriam o divisor no estado de hover.
         var g = K.Cols("1*", "12", "1*");
         g.Children.Add(DeviceCell("bluetooth", _btFoot, _btState, "Bluetooth · abrir Sistema"));
         g.Children.Add(new Border { Width = 1, Height = 26, Background = K.Hex("#14FFFFFF"), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }.At(col: 1));
@@ -558,7 +556,6 @@ public sealed class HomePage : PageBase, ICardPage
     static Grid DeviceCell(string icon, TextBlock name, TextBlock state, string tip)
     {
         var g = K.Cols("auto", "*");
-        g.HorizontalAlignment = HorizontalAlignment.Left;
         var ic = Ico.Make(icon, 15, K.Dim, 1.7);
         ic.VerticalAlignment = VerticalAlignment.Center;
         g.Children.Add(new Border
@@ -578,22 +575,24 @@ public sealed class HomePage : PageBase, ICardPage
         g.Children.Add(sp.At(col: 1));
         var b = new Button
         {
-            // O realce não é mais o fundo do próprio botão (ele encostava no ícone e no texto): é uma camada
-            // atrás, que cresce 6 DIP de cada lado SEM mexer no conteúdo.
+            // O realce não é o fundo do próprio botão: é a camada de trás (hl), que cresce 3 DIP de cada lado
+            // SEM mexer no conteúdo.
             Style = K.Fill, Content = g, Padding = new Thickness(0), Tag = new CornerRadius(12),
-            Background = Brushes.Transparent, ToolTip = tip, Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Left
+            Background = Brushes.Transparent, ToolTip = tip, Cursor = Cursors.Hand,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
         AutomationProperties.SetName(b, tip);
         Interaction.Press(b);
         b.Click += (_, _) => IslandWindow.Instance?.OpenPage("system");
+        // O realce embrulha o botão e fica centralizado na metade: o conjunto não estica até o divisor.
         var hl = new Border
         {
             Background = Brushes.Transparent, CornerRadius = new CornerRadius(12),
-            Margin = HoverInset, IsHitTestVisible = false
+            Margin = HoverInset, Child = b,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         };
         var cell = new Grid { Background = Brushes.Transparent };
         cell.Children.Add(hl);
-        cell.Children.Add(b);
         cell.MouseEnter += (_, _) => hl.Background = K.RowHover;
         cell.MouseLeave += (_, _) => hl.Background = Brushes.Transparent;
         if (Shot.ForcedHover) hl.Background = K.RowHover;   // --shot --hover: estado de mouse no PNG
@@ -928,12 +927,13 @@ public sealed class HomePage : PageBase, ICardPage
         var w = Svc.Weather;
         if (!w.Ok)
         {
-            _temp.Text = "—"; _wLabel.Text = "Clima indisponível"; _wDays.Text = "";
+            // Sem dado, o traço fica apagado para o vazio não competir com a hora; o texto explica em K.Label.
+            _temp.Text = "—"; _temp.Foreground = K.Muted; _wLabel.Text = "Clima indisponível"; _wDays.Text = "";
             _wxCol.ToolTip = null;
             FitClock();
             return;
         }
-        _temp.Text = $"{Math.Round(w.Temp)}°";
+        _temp.Text = $"{Math.Round(w.Temp)}°"; _temp.Foreground = K.Fg;
         _wLabel.Text = WeatherService.Label(w.Code);
         _iconCanvas.Children.Clear();
         _iconCanvas.Children.Add(_wxIcon = Ico.Make(WeatherService.Icon(w.Code), 38, K.Faint, 1.5));
@@ -977,7 +977,7 @@ public sealed class MediaPage : PageBase
     readonly Border _coverBox;
     readonly Border _coverIcon = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
     readonly Image _bg = new() { Stretch = Stretch.UniformToFill, Opacity = 0.16 };
-    readonly TextBlock _title = K.T("Nada tocando", 18, K.Fg, true), _artist = K.Cap("", 10.5, K.Label), _app = K.Cap("", 9, K.Label), _cur = K.T("0:00", 10.5, K.Muted), _dur = K.T("0:00", 10.5, K.Muted);
+    readonly TextBlock _title = K.T("Nada tocando", 18, K.Fg, true), _artist = K.Cap("", 10.5, K.Label), _app = K.Cap("", 9, K.Label), _cur = K.T("0:00", 10.5, K.Label), _dur = K.T("0:00", 10.5, K.Label);
     // Cor dinâmica da capa: tudo que era violeta agora segue a cor dominante do álbum (com transição suave)
     // Sem capa (ou cor dinâmica desligada): lime da identidade. Com capa, a cor dominante da arte manda.
     readonly SolidColorBrush _acc = new(((SolidColorBrush)K.Accent).Color);
