@@ -119,6 +119,9 @@ public sealed class IslandWindow : Window
     };
     readonly ScaleTransform _expScale = new(1, 1);
     readonly TranslateTransform _expShift = new();
+    // A cápsula da barra acompanha o conteúdo aberto nas mesmas molas (fade + escala + subida).
+    readonly ScaleTransform _railScale = new(1, 1);
+    readonly TranslateTransform _railShift = new();
     // Geometria reaproveitada no modo Flutuante: sem alocar um StreamGeometry novo por quadro.
     RectangleGeometry? _roundClip;
     NotchPath? _notch;                       // silhueta do Clássico reaproveitada entre quadros (ver ApplyShape)
@@ -541,6 +544,8 @@ public sealed class IslandWindow : Window
         _exp.HorizontalAlignment = HorizontalAlignment.Center; _exp.VerticalAlignment = VerticalAlignment.Top; _exp.Opacity = 0;
         _exp.RenderTransformOrigin = new Point(0.5, 0);
         _exp.RenderTransform = new TransformGroup { Children = { _expScale, _expShift } };
+        _railHost.RenderTransformOrigin = new Point(0.5, 0);
+        _railHost.RenderTransform = new TransformGroup { Children = { _railScale, _railShift } };
         _exp.ColumnDefinitions.Add(new ColumnDefinition { Width = K.GL("*") });
         _exp.Children.Add(_pageHost);
 
@@ -2666,8 +2671,11 @@ public sealed class IslandWindow : Window
         _mini.Opacity = Math.Clamp(_miniO.Value, 0, 1);
         _banner.Opacity = Math.Clamp(_bannerO.Value, 0, 1);
         _exp.Opacity = Math.Clamp(_expO.Value, 0, 1);
-        // A cápsula entra e sai junto com o conteúdo aberto: some no recolhido (ela não pertence à pílula).
+        // A cápsula entra e sai junto com o conteúdo aberto, nas mesmas molas (fade, escala e subida): some no recolhido
+        // (ela não pertence à pílula) e abre e recolhe igual à ilha.
         _railHost.Opacity = Math.Clamp(_expO.Value, 0, 1);
+        _railScale.ScaleX = _railScale.ScaleY = _expS.Value;
+        _railShift.Y = _expY.Value;
         _expScale.ScaleX = _expScale.ScaleY = _expS.Value;
         _expShift.Y = _expY.Value;
         double stretch = Math.Min(Math.Abs(_dotX.Velocity) * 0.014, 14);   // squash & stretch da lente (vertical)
