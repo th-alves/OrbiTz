@@ -356,6 +356,9 @@ public partial class App : Application
         if (LookOf(args) is { } look) Settings.Current.Look = look;
         // --welcome: fotografa a primeira execução (o aviso de boas-vindas) sem mexer no WelcomeDone do usuário.
         if (args.Contains("--welcome")) Settings.Current.WelcomeDone = false;
+        // --all-modules: fotografa com todos os módulos ligados (não grava nada no settings.json).
+        if (args.Contains("--all-modules"))
+            foreach (var m in Modules.All) Settings.Current.Modules[m.Id] = true;
         // --nav 4: fotografa a barra de seções com poucos módulos (desliga os demais só nesta cópia em memória,
         // como o --look e o --size: nada é gravado no settings.json).
         int ni = Array.IndexOf(args, "--nav");
