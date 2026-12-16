@@ -258,9 +258,8 @@ public sealed class IslandWindow : Window
     // Um único tique lento (1 s) alimenta relógio recolhido, medidor de quadro e a checagem de tela cheia:
     // eram três DispatcherTimers acordando a UI em instantes diferentes só para ler o relógio do sistema.
     readonly DispatcherTimer _hoverT = new(), _collapseT = new(), _bannerT = new(), _tickT = new() { Interval = TimeSpan.FromSeconds(1) };
-    // Varredura de tela cheia: só existe ENQUANTO a tela cheia dura (ver CheckFullscreen). Sair dela costuma não
-    // trocar a janela em primeiro plano (F11 num navegador, restaurar o player), e o hook de foreground sozinho
-    // deixaria a ilha escondida até o próximo Alt+Tab.
+    // Varredura de tela cheia: fica ligada enquanto a ilha está acordada (2 s). O hook de foreground detecta a
+    // troca de janela, mas entrar/sair de tela cheia sem trocar de janela (F11, jogo exclusivo) não dispara evento.
     readonly DispatcherTimer _fsWatch = new() { Interval = TimeSpan.FromSeconds(2) };
     // Vigia do cursor: com a janela recortada na silhueta o WM_MOUSELEAVE pode não chegar (o ponteiro segue dentro
     // do retângulo da janela), então o "o mouse saiu" é conferido no cursor de verdade. Roda enquanto a ilha está
@@ -655,6 +654,7 @@ public sealed class IslandWindow : Window
         if (RenderOnly) return;
         RegisterHotkeys();
         HookForeground();
+        if (S.Fullscreen != FullscreenMode.Keep) _fsWatch.Start();
         try { Native.AddClipboardFormatListener(_hwnd); } catch (Exception clipErr) { Log.Write(clipErr); }
         EnsureShadowWindow();
     }
@@ -1682,6 +1682,7 @@ public sealed class IslandWindow : Window
         }
         if ((kind & (SettingsChange.Layout | SettingsChange.Look | SettingsChange.Behavior)) != 0) ApplySettings();
         if ((kind & (SettingsChange.Layout | SettingsChange.Behavior)) != 0) Place();
+        if ((kind & SettingsChange.Behavior) != 0) CheckFullscreen();
         if ((kind & SettingsChange.Modules) != 0) BuildNav();
         if ((kind & SettingsChange.Behavior) != 0) RegisterHotkeys();
         SetState(_st);          // retarget, nunca snap
@@ -2252,7 +2253,7 @@ public sealed class IslandWindow : Window
         if (_asleep == asleep) return;
         _asleep = asleep;
         SyncMotionPause();
-        if (asleep) { _tickT.Stop(); _miniEq.Running = false; }
+        if (asleep) { _tickT.Stop(); _miniEq.Running = false; _fsWatch.Stop(); }
         else { ScheduleTick(); if (_st == St.Collapsed) RefreshMini(); CheckFullscreen(); }
     }
 
@@ -3429,8 +3430,8 @@ public sealed class IslandWindow : Window
     Native.WinEventProc? _fgProc;      // o delegado precisa viver enquanto o hook existir
 
     /// <summary>
-    /// Tela cheia só muda quando a janela em primeiro plano muda: um hook de EVENT_SYSTEM_FOREGROUND substitui a
-    /// varredura de 2 em 2 segundos (duas chamadas de Screen.FromHandle e um GetClassName, para sempre, sem nada mudar).
+    /// O hook de EVENT_SYSTEM_FOREGROUND dá a resposta imediata quando a janela em primeiro plano muda; a varredura
+    /// de 2 s cobre entrar/sair de tela cheia sem troca de janela (F11, jogo exclusivo).
     /// </summary>
     void HookForeground()
     {
@@ -3445,7 +3446,8 @@ public sealed class IslandWindow : Window
         // Antes: SHQueryUserNotificationState com o estado 2 (BUSY), que dispara com o foco na área de trabalho e em outras janelas
         // grandes, fazendo a ilha sumir. Agora só conta tela cheia de verdade: janela em primeiro plano cobrindo o monitor da ilha
         // (ignorando desktop e barra de tarefas) ou os estados D3D/apresentação do Windows.
-        // Modo "normal" em tela cheia: não há nada a detectar (economiza enumeração de processos a cada 2 s).
+        if (RenderOnly) return;
+        // Modo "normal" em tela cheia: não há nada a detectar.
         if (S.Fullscreen == FullscreenMode.Keep) { _noExpand = false; _fsWatch.Stop(); return; }
         bool fs = IsForegroundFullscreen();
         try { if (!fs && Native.SHQueryUserNotificationState(out int st) == 0) fs = st is 3 or 4; } catch { }
@@ -3463,11 +3465,10 @@ public sealed class IslandWindow : Window
                 _noExpand = fs; if (fs && _st == St.Expanded) Collapse(); break;
             default: _noExpand = false; break;
         }
-        // O hook de foreground detecta a ENTRADA na tela cheia; sair dela sem trocar de janela não dispara evento
-        // nenhum, então enquanto "fs" é verdadeiro a varredura continua (2 s, quando a ilha está escondida ou
-        // recolhida de qualquer forma). Fora da tela cheia ela fica parada, como o repouso pede.
-        if (fs) { if (!_fsWatch.IsEnabled) _fsWatch.Start(); }
-        else _fsWatch.Stop();
+        // A varredura fica ligada enquanto a ilha está acordada: entrar em tela cheia sem trocar de janela
+        // (F11, jogo em tela cheia exclusiva) não dispara o hook de foreground, e antes a ilha só sumia no
+        // próximo Alt+Tab. O hook continua dando a resposta imediata quando a janela em primeiro plano muda.
+        if (!_asleep && !_fsWatch.IsEnabled) _fsWatch.Start();
     }
 
     protected override void OnClosed(EventArgs e)
