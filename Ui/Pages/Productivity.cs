@@ -51,6 +51,9 @@ public sealed class ProductivityPage : PageBase
         (_sub as NotesView)?.NewNote();
     }
 
+    /// <summary>Seleciona uma aba ("notes", "tasks", "agenda", "shortcuts"). Usado pelo harness visual (--page productivity=tasks).</summary>
+    public void SelectTab(string id) { if (Array.Exists(Tabs, t => t.id == id)) Select(id, false); }
+
     public override bool KeepOpen => _sub?.KeepOpen ?? false;
 
     public override IEnumerable<FrameworkElement> RevealTargets =>
@@ -80,39 +83,241 @@ public sealed class ProductivityPage : PageBase
 sealed class TasksView : PageBase
 {
     readonly StackPanel _list = new();
-    readonly TextBox _input = K.Box("Nova tarefa corporativa… (Enter para adicionar)");
+    readonly TextBox _input = K.SlimBox("Nova tarefa… (Enter para adicionar)");
+    readonly TextBox _when = MakeWhenBox();
     readonly TextBlock _count = K.T("", 11, K.Dim);
-    int _prio = 1;
-    readonly Button _prioBtn;
+    readonly TextBlock _hint = K.T("", 11, K.Orange);
+    int _prio = 1, _repeat;
+    readonly Button _prioBtn, _repeatBtn;
     static readonly string[] PrioName = { "Alta", "Média", "Baixa" };
     static readonly Brush[] PrioColor = { K.Red, K.Orange, K.Cyan };
+    static readonly (string Label, TaskRepeat Value)[] RepeatOpts =
+    {
+        ("Não repete", TaskRepeat.None),
+        ("Diária", TaskRepeat.Daily),
+        ("Semanal", TaskRepeat.Weekly),
+        ("Mensal", TaskRepeat.Monthly)
+    };
+    static readonly CultureInfo PtBr = new("pt-BR");
+
+    static TextBox MakeWhenBox()
+    {
+        var b = K.SlimBox("HH:mm");
+        b.Width = 84;
+        b.ToolTip = "Hora do lembrete: HH:mm. Vazio = sem lembrete.";
+        return b;
+    }
+
+    /// <summary>Hora de um dígito: "3".."9" sozinho já é hora; "2" seguido de minuto 4..9 (25, 27...) também.</summary>
+    static bool OneHour(string dg) => dg.Length > 0 && (dg[0] > '2' || (dg[0] == '2' && dg.Length >= 2 && dg[1] > '3'));
+
+    /// <summary>Formata os dígitos como H:mm / HH:mm (ou parcial), sem inventar zero à esquerda durante a digitação:
+    /// "930" → "9:30", "93" → "9:3", "13" → "13:". O zero entra ao sair do campo ("09:30").</summary>
+    static string FmtDigits(string dg)
+    {
+        if (dg.Length <= 1) return dg;
+        return OneHour(dg) ? dg[..1] + ":" + dg[1..] : dg[..2] + ":" + dg[2..];
+    }
+
+    /// <summary>
+    /// Máscara automática HH:mm: só dígitos; aceita hora de um dígito ("9" + "30" → "09:30");
+    /// ':' entra sozinho; ao digitar no meio o dígito sob o cursor é substituído e o cursor avança um dígito.
+    /// </summary>
+    static void MaskWhen(TextBox b)
+    {
+        bool busy = false;
+
+        static int DigitIdx(string s, int pos)
+        {
+            int n = 0;
+            for (int i = 0; i < pos && i < s.Length; i++) if (char.IsDigit(s[i])) n++;
+            return n;
+        }
+        static string DigitsOf(string s)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var c in s)
+                if (char.IsDigit(c) && sb.Length < 4) sb.Append(c);
+            return sb.ToString();
+        }
+        // Máximo de dígitos: hora de um dígito usa 3 (h + 2 min); hora de dois dígitos usa 4.
+        static string Clamp(string dg) => OneHour(dg) ? (dg.Length > 3 ? dg[..3] : dg) : (dg.Length > 4 ? dg[..4] : dg);
+
+        // Aplica o texto formatado e põe o cursor logo depois do n-ésimo dígito (pulando o ':' seguinte).
+        void Set(string dg, int afterDigit)
+        {
+            busy = true;
+            try
+            {
+                var fmt = FmtDigits(dg);
+                if (b.Text != fmt) b.Text = fmt;
+                int pos;
+                if (afterDigit <= 0) pos = 0;
+                else
+                {
+                    int seen = 0; pos = fmt.Length;
+                    for (int i = 0; i < fmt.Length; i++)
+                        if (char.IsDigit(fmt[i]) && ++seen == afterDigit)
+                        {
+                            pos = i + 1;
+                            if (pos < fmt.Length && fmt[pos] == ':') pos++;
+                            break;
+                        }
+                }
+                b.CaretIndex = pos;
+                b.SelectionLength = 0;
+            }
+            finally { busy = false; }
+        }
+
+        b.PreviewTextInput += (_, e) =>
+        {
+            if (e.Text.Length == 0 || e.Text.Any(c => !char.IsDigit(c))) { e.Handled = true; return; }
+            e.Handled = true;
+            char c0 = e.Text[0];
+            var cur = b.Text;
+            var all = DigitsOf(cur);
+            int ss = b.SelectionStart, se = ss + b.SelectionLength;
+            int d0 = Math.Min(DigitIdx(cur, ss), all.Length);
+            int d1 = b.SelectionLength > 0 ? Math.Min(DigitIdx(cur, se), all.Length) : d0;
+            var sb = new System.Text.StringBuilder(all);
+            if (b.SelectionLength > 0)
+            {
+                if (d1 > d0) sb.Remove(d0, d1 - d0);
+                sb.Insert(d0, c0);
+                var nd = Clamp(sb.ToString());
+                Set(nd, Math.Min(d0 + 1, nd.Length));
+            }
+            else if (d0 < sb.Length)
+            {
+                sb[d0] = c0;                                   // sobrescreve o dígito sob o cursor
+                Set(sb.ToString(), d0 + 1);
+            }
+            else
+            {
+                sb.Append(c0);
+                var nd = Clamp(sb.ToString());
+                Set(nd, nd.Length);
+            }
+        };
+
+        // Backspace logo após o ':' apaga o dígito da hora; Delete antes do ':' apaga o primeiro minuto.
+        b.PreviewKeyDown += (_, e) =>
+        {
+            if (b.SelectionLength > 0) return;
+            if (e.Key == Key.Back && b.CaretIndex > 0 && b.Text[b.CaretIndex - 1] == ':') b.CaretIndex--;
+            else if (e.Key == Key.Delete && b.CaretIndex < b.Text.Length && b.Text[b.CaretIndex] == ':') b.CaretIndex++;
+        };
+
+        // Caminho genérico (colar, recortar, apagar): refaz a máscara mantendo o cursor no mesmo dígito.
+        b.TextChanged += (_, _) =>
+        {
+            if (busy) return;
+            var cur = b.Text;
+            var dg = Clamp(DigitsOf(cur));
+            int k = Math.Min(DigitIdx(cur, Math.Clamp(b.CaretIndex, 0, cur.Length)), dg.Length);
+            Set(dg, k);
+        };
+
+        b.LostKeyboardFocus += (_, _) =>
+        {
+            var dg = DigitsOf(b.Text);
+            if (dg.Length == 0) return;
+            string hh, mm;
+            if (OneHour(dg)) { hh = "0" + dg[..1]; mm = dg.Length > 1 ? dg[1..] : ""; }
+            else { hh = dg.Length >= 2 ? dg[..2] : "0" + dg; mm = dg.Length > 2 ? dg[2..] : ""; }
+            var norm = hh + ":" + mm.PadRight(2, '0');
+            if (b.Text != norm) { b.Text = norm; b.CaretIndex = norm.Length; }
+        };
+    }
 
     public TasksView()
     {
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
-        var top = K.Cols("*", "auto", "auto", "auto");
+        var head = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var top = K.Cols("*", "auto", "auto");
         top.Children.Add(_input);
+        top.Children.Add(K.IconBtn("\uE710", "Adicionar tarefa", Add, 14, 36, 30).At(col: 1).M(4, 0, 0, 0));
+        top.Children.Add(_count.At(col: 2).Vc().M(10, 0, 4, 0));
+        head.Children.Add(top);
+        var opts = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
         _prioBtn = K.TextBtn("Média", () => { _prio = (_prio + 2) % 3; SyncPrio(); });
-        top.Children.Add(_prioBtn.At(col: 1).M(6, 0, 0, 0));
-        top.Children.Add(K.IconBtn("\uE710", "Adicionar tarefa", Add, 14, 36, 30).At(col: 2).M(4, 0, 0, 0));
-        top.Children.Add(_count.At(col: 3).Vc().M(10, 0, 4, 0));
-        top.Margin = new Thickness(0, 0, 0, 8);
-        Root.Children.Add(top);
+        _prioBtn.VerticalAlignment = VerticalAlignment.Center;
+        opts.Children.Add(_prioBtn);
+        _repeatBtn = K.TextBtn(RepeatOpts[0].Label, () => { _repeat = (_repeat + 1) % RepeatOpts.Length; SyncRepeat(); });
+        _repeatBtn.VerticalAlignment = VerticalAlignment.Center;
+        opts.Children.Add(_repeatBtn.M(6, 0, 0, 0));
+        opts.Children.Add(K.T("Lembrete", 11, K.Faint).Vc().M(8, 0, 4, 0));
+        MaskWhen(_when);
+        _when.VerticalAlignment = VerticalAlignment.Center;
+        opts.Children.Add(_when);
+        opts.Children.Add(_hint.Vc().M(8, 0, 0, 0));
+        head.Children.Add(opts);
+        Root.Children.Add(head);
         Root.Children.Add(K.Scroll(_list).At(row: 1));
         _input.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Add(); e.Handled = true; } };
-        SyncPrio(); Refresh();
+        _when.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Add(); e.Handled = true; } };
+        SyncPrio(); SyncRepeat(); Refresh();
     }
 
-    public override bool KeepOpen => _input.IsKeyboardFocusWithin || _list.Children.OfType<Grid>().Any(g => g.Children.OfType<TextBox>().Any());
+    public override bool KeepOpen => _input.IsKeyboardFocusWithin || _when.IsKeyboardFocusWithin || _list.Children.OfType<Grid>().Any(g => g.Children.OfType<TextBox>().Any());
 
     void SyncPrio() { _prioBtn.Content = K.T(PrioName[_prio], 12, PrioColor[_prio], true); }
+    void SyncRepeat() { _repeatBtn.Content = K.T(RepeatOpts[_repeat].Label, 12, _repeat == 0 ? K.Dim : K.Fg, true); }
 
     void Add()
     {
         var t = _input.Text.Trim();
         if (t.Length == 0) return;
-        Svc.Tasks.Add(t, _prio); _input.Text = ""; Refresh();
+        var repeat = RepeatOpts[_repeat].Value;
+        DateTime? remind = null;
+        var whenText = _when.Text.Trim();
+        if (whenText.Length > 0)
+        {
+            if (!TryParseWhen(whenText, out var d))
+            {
+                _hint.Text = "Hora inválida (use HH:mm)"; _when.Focus(); return;
+            }
+            var now = DateTime.Now;
+            if (d <= now)
+            {
+                if (repeat == TaskRepeat.None) d = d.AddDays(1);   // hora já passou hoje: agenda para amanhã
+                else do { d = TasksStore.NextRepeat(d, repeat); } while (d <= now);
+            }
+            remind = d;
+        }
+        else if (repeat != TaskRepeat.None)
+        {
+            _hint.Text = "Informe a hora do lembrete"; _when.Focus(); return;
+        }
+        Svc.Tasks.Add(t, _prio, repeat, remind);
+        _input.Text = ""; _when.Text = ""; _hint.Text = "";
+        Refresh();
+    }
+
+    static bool TryParseWhen(string s, out DateTime d)
+    {
+        if (DateTime.TryParseExact(s, new[] { "HH:mm", "H:mm" }, PtBr, DateTimeStyles.None, out d))
+        {
+            d = DateTime.Today.Add(d.TimeOfDay);
+            return true;
+        }
+        d = default;
+        return false;
+    }
+
+    static string Meta(TaskItem t)
+    {
+        if (t.RemindAt is not { } r) return "";
+        var time = r.ToString("HH:mm", PtBr);
+        return t.Repeat switch
+        {
+            TaskRepeat.Daily => $"Diária · {time}",
+            TaskRepeat.Weekly => $"Semanal · {r.ToString("ddd", PtBr)} {time}",
+            TaskRepeat.Monthly => $"Mensal · dia {r.Day} {time}",
+            _ => $"Lembrete · {r.ToString("dd/MM", PtBr)} {time}"
+        };
     }
 
     void Refresh()
@@ -126,13 +331,17 @@ sealed class TasksView : PageBase
     UIElement Row(TaskItem t)
     {
         var g = K.Cols("32", "*", "auto", "auto");
-        var check = K.IconBtn(t.Done ? "\uE73E" : "\uEA3A", "Concluir", () => { t.Done = !t.Done; Svc.Tasks.Save(); Refresh(); }, 15, 28, 28, t.Done ? K.Green : K.Dim);
+        var check = K.IconBtn(t.Done ? "\uE73E" : "\uEA3A", "Concluir", () => { Svc.Tasks.ToggleDone(t); Refresh(); }, 15, 28, 28, t.Done ? K.Green : K.Dim);
         g.Children.Add(check);
+        var col = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var txt = K.T(t.Text, 13, t.Done ? K.Faint : K.Fg);
         if (t.Done) txt.TextDecorations = TextDecorations.Strikethrough;
-        txt.Vc(); txt.Cursor = Cursors.IBeam; txt.ToolTip = "Duplo clique para editar";
+        txt.Cursor = Cursors.IBeam; txt.ToolTip = "Duplo clique para editar";
         txt.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2) { e.Handled = true; Edit(g, t); } };
-        g.Children.Add(txt.At(col: 1));
+        col.Children.Add(txt);
+        var meta = Meta(t);
+        if (meta.Length > 0) col.Children.Add(K.T(meta, 10, K.Faint));
+        g.Children.Add(col.At(col: 1));
         var pb = K.IconBtn("\uE91F", "Prioridade: " + PrioName[t.Priority] + " (clique para alterar)", () => { t.Priority = (t.Priority + 2) % 3; Svc.Tasks.Save(); Refresh(); }, 10, 24, 28, PrioColor[t.Priority]);
         g.Children.Add(pb.At(col: 2));
         g.Children.Add(K.IconBtn("\uE74D", "Excluir", () => { Svc.Tasks.Remove(t); Refresh(); }, 12, 28, 28, K.Dim).At(col: 3));

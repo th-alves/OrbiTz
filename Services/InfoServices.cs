@@ -480,6 +480,8 @@ public class Note
     }
 }
 
+public enum TaskRepeat { None, Daily, Weekly, Monthly }
+
 public class TaskItem
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -487,6 +489,12 @@ public class TaskItem
     public bool Done { get; set; }
     public int Priority { get; set; } = 1;   // 0 alta, 1 média, 2 baixa
     public DateTime Created { get; set; } = DateTime.Now;
+    /// <summary>None = uma vez · Daily/Semanal/Mensal = repete no mesmo horário.</summary>
+    public TaskRepeat Repeat { get; set; }
+    /// <summary>Próximo dia/hora do lembrete (local). Null = sem lembrete.</summary>
+    public DateTime? RemindAt { get; set; }
+    /// <summary>Lembrete de tarefa única já avisado (não toca de novo).</summary>
+    public bool Alerted { get; set; }
 }
 
 public sealed class NotesStore
@@ -504,8 +512,91 @@ public sealed class TasksStore
     public List<TaskItem> Items => _s.Data;
     public int Pending => Items.Count(t => !t.Done);
     public event Action? Changed;
-    public void Add(string text, int prio) { Items.Add(new TaskItem { Text = text, Priority = prio }); Save(); }
+    DispatcherTimer? _timer;
+
+    public void Add(string text, int prio, TaskRepeat repeat = TaskRepeat.None, DateTime? remindAt = null)
+    {
+        Items.Add(new TaskItem { Text = text, Priority = prio, Repeat = repeat, RemindAt = remindAt });
+        Save();
+    }
     public void Remove(TaskItem t) { Items.Remove(t); Save(); }
+
+    /// <summary>
+    /// Concluir uma tarefa que repete adianta o lembrete para o próximo ciclo: ela fica riscada até o dia/hora
+    /// seguinte, quando volta sozinha com o alarme.
+    /// </summary>
+    public void ToggleDone(TaskItem t)
+    {
+        t.Done = !t.Done;
+        if (t.Done && t.Repeat != TaskRepeat.None && t.RemindAt is { } due)
+        {
+            var next = due;
+            var now = DateTime.Now;
+            do { next = NextRepeat(next, t.Repeat); } while (next <= now);
+            t.RemindAt = next;
+        }
+        Save();
+    }
+
+    /// <summary>Próxima ocorrência do ciclo: +1 dia, +7 dias ou +1 mês (AddMonths ajusta o fim do mês).</summary>
+    public static DateTime NextRepeat(DateTime from, TaskRepeat repeat) => repeat switch
+    {
+        TaskRepeat.Daily => from.AddDays(1),
+        TaskRepeat.Weekly => from.AddDays(7),
+        TaskRepeat.Monthly => from.AddMonths(1),
+        _ => from
+    };
+
+    /// <summary>Tique de 15 s para os lembretes; só dispara com o módulo Produtividade ligado.</summary>
+    public void Start()
+    {
+        if (_timer != null) return;
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        _timer.Tick += (_, _) => { if (Settings.Current.IsOn("productivity")) CheckDue(DateTime.Now); };
+        _timer.Start();
+    }
+
+    /// <summary>
+    /// Dispara os lembretes vencidos. Tarefa que repete passa direto para a próxima ocorrência futura (sem disparar
+    /// vários alarmes de uma vez quando o PC estava desligado); tarefa única fica marcada como avisada. Atraso maior
+    /// que 1 h é silencioso, para não tocar um alarme antigo ao abrir o app dias depois.
+    /// </summary>
+    public void CheckDue(DateTime now)
+    {
+        bool changed = false;
+        foreach (var t in Items.ToList())
+        {
+            if (t.RemindAt is not { } due || due > now) continue;
+            if (t.Repeat == TaskRepeat.None)
+            {
+                if (t.Done || t.Alerted) continue;
+                t.Alerted = true;
+            }
+            else
+            {
+                t.Done = false;                 // chegou o ciclo seguinte
+                var next = due;
+                do { next = NextRepeat(next, t.Repeat); } while (next <= now);
+                t.RemindAt = next;
+            }
+            changed = true;
+            if (now - due <= TimeSpan.FromHours(1)) Fire(t);
+        }
+        if (changed) Save();
+    }
+
+    static void Fire(TaskItem t)
+    {
+        string title = t.Repeat switch
+        {
+            TaskRepeat.Daily => "Tarefa diária",
+            TaskRepeat.Weekly => "Tarefa semanal",
+            TaskRepeat.Monthly => "Tarefa mensal",
+            _ => "Lembrete de tarefa"
+        };
+        Hub.Notify("Tarefas", title, t.Text, important: true, bypassDnd: true);   // alarme que o próprio usuário armou
+    }
+
     public void Save() { _s.Save(); Changed?.Invoke(); }
     public IEnumerable<TaskItem> Sorted() => Items.OrderBy(t => t.Done).ThenBy(t => t.Priority).ThenBy(t => t.Created);
 }

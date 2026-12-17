@@ -1197,10 +1197,9 @@ public sealed class SettingsWindow : Window
         Check(p, "Cor dinâmica da capa (espectro e barra de progresso)", () => S.DynamicCoverColor, v => S.DynamicCoverColor = v);
 
         Section(p, "Sons");
-        Check(p, "Sons sutis ao abrir e fechar a ilha", () => S.SoundsEnabled, v => S.SoundsEnabled = v);
+        Check(p, "Sons das notificações", () => S.SoundsEnabled, v => S.SoundsEnabled = v);
         Slide(p, "Volume dos sons (%)", 5, 100, () => Math.Round(S.SoundVolume * 100), v => S.SoundVolume = v / 100);
-        Btn(p, "Testar som", () => { SoundFx.Open(); var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) }; t.Tick += (_, _) => { t.Stop(); SoundFx.Close(); }; t.Start(); });
-        Note(p, "Os sons são gerados pelo próprio app (sem arquivos). Só tocam se a opção acima estiver ligada.");
+        Btn(p, "Testar som", () => SoundFx.Alarm());
         return p;
     }
 

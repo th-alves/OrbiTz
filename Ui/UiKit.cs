@@ -177,7 +177,10 @@ public static class K
       <ControlTemplate TargetType="TextBox">
         <Grid>
           <Border Background="{TemplateBinding Background}" CornerRadius="12" BorderBrush="#FF1D1D20" BorderThickness="1"/>
-          <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Hidden"/>
+          <!-- Sem Margin=Padding aqui: o TextBoxView já aplica o Padding do TextBox. Ele ainda soma 2 DIP fixos à
+               esquerda do texto (medido: cursor em 14 com Padding 12 e dica em 12); o -2/ +2 devolve texto e cursor ao
+               mesmo eixo da dica. -->
+          <ScrollViewer x:Name="PART_ContentHost" Margin="-2,0,2,0" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Hidden"/>
           <TextBlock x:Name="hint" Text="{TemplateBinding Tag}" Foreground="#FF92949A" Margin="{TemplateBinding Padding}" IsHitTestVisible="False" Visibility="Collapsed" FontSize="{TemplateBinding FontSize}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
         </Grid>
         <ControlTemplate.Triggers>
@@ -188,6 +191,38 @@ public static class K
   </Setter>
 </Style>
 """);
+
+    // Campo de texto de uma linha mais fino (cápsula de 30 DIP, raio 15): usado nos formulários compactos como Tarefas.
+    // Mesmo visual do Box, só que mais baixo e mais arredondado para não parecer um bloco quadrado.
+    static readonly Style SlimBoxStyle = (Style)XamlReader.Parse($$"""
+<Style {{Ns}} TargetType="TextBox">
+  <Setter Property="Foreground" Value="White"/>
+  <Setter Property="CaretBrush" Value="White"/>
+  <Setter Property="SelectionBrush" Value="#55FFFFFF"/>
+  <Setter Property="Background" Value="#FF0E0E10"/>
+  <Setter Property="Padding" Value="12,0"/>
+  <Setter Property="FontSize" Value="12"/>
+  <Setter Property="Height" Value="30"/>
+  <Setter Property="VerticalContentAlignment" Value="Center"/>
+  <Setter Property="Template">
+    <Setter.Value>
+      <ControlTemplate TargetType="TextBox">
+        <Grid>
+          <Border Background="{TemplateBinding Background}" CornerRadius="15" BorderBrush="#FF1D1D20" BorderThickness="1"/>
+          <!-- Mesmo ajuste de -2/ +2 do BoxStyle: alinha o cursor à dica. -->
+          <ScrollViewer x:Name="PART_ContentHost" Margin="-2,0,2,0" VerticalAlignment="Center" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Hidden"/>
+          <TextBlock x:Name="hint" Text="{TemplateBinding Tag}" Foreground="#FF92949A" Margin="{TemplateBinding Padding}" IsHitTestVisible="False" Visibility="Collapsed" FontSize="{TemplateBinding FontSize}" VerticalAlignment="Center"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property="Text" Value=""><Setter TargetName="hint" Property="Visibility" Value="Visible"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>
+    </Setter.Value>
+  </Setter>
+</Style>
+""");
+
+    public static TextBox SlimBox(string hint = "") => MakeBox(SlimBoxStyle, hint);
 
     // Campo numérico compacto (usado ao lado dos sliders das Configurações): o texto fica centralizado na vertical,
     // sem depender de padding, para nunca ser cortado nem desalinhado.
@@ -371,11 +406,17 @@ public static class K
         return b;
     }
 
-    public static TextBox Box(string hint = "", bool multiline = false)
+    static TextBox MakeBox(Style style, string hint)
     {
-        var t = new TextBox { Style = BoxStyle, Tag = hint, FontFamily = Font };
+        var t = new TextBox { Style = style, Tag = hint, FontFamily = Font };
         // O campo não tem rótulo visível: o nome acessível vem da dica que já está dentro dele.
         if (hint.Length > 0) System.Windows.Automation.AutomationProperties.SetName(t, hint);
+        return t;
+    }
+
+    public static TextBox Box(string hint = "", bool multiline = false)
+    {
+        var t = MakeBox(BoxStyle, hint);
         if (multiline) { t.AcceptsReturn = true; t.TextWrapping = TextWrapping.Wrap; t.VerticalContentAlignment = VerticalAlignment.Top; }
         return t;
     }

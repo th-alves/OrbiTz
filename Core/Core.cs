@@ -107,7 +107,7 @@ public class AppSettings
     public string UpdateHoldVersion { get; set; } = "";
 
     // Sons
-    public bool SoundsEnabled { get; set; }
+    public bool SoundsEnabled { get; set; } = true;
     public double SoundVolume { get; set; } = 0.35;
     public bool AllowDrag { get; set; }   // padrão: ilha travada; o usuário libera em Configurações > Posicionamento
     public int HoverDelayMs { get; set; } = 140;
@@ -640,6 +640,7 @@ public static class Hub
             if (!banner || !Settings.Current.BannerEnabled) return;
             if (!bypassDnd && source != "Bateria" && DndActive)   // bateria crítica nunca fica retida
              { _held.Add(it); _dndWas = true; HeldChanged?.Invoke(); return; }
+            SoundFx.Alarm();
             Banner?.Invoke(it);
         });
     }

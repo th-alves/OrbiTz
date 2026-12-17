@@ -54,7 +54,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Manrope (OFL): fonte moderna embutida, não depende de nada instalado no Windows -->
+    <!-- Inter estática (OFL): fonte embutida (Inter-Regular/Medium/SemiBold/Bold.ttf), não depende de nada instalado no Windows -->
     <Resource Include="Fonts\*.ttf" />
     <Resource Include="Assets\TzIsland.ico" />
     <!-- Logo real do app (a mesma arte do executável): barra de título, marca da sidebar e prévia da ilha. -->

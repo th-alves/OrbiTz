@@ -122,6 +122,7 @@ public static class Ico
         ["plus"] = "M12 5 v14 M5 12 h14",
         ["check-circle"] = "M12 22 a10 10 0 1 0 0 -20 a10 10 0 0 0 0 20 z M8 12.5 l2.7 2.7 L16 9.5",
         ["bell"] = "M6 8 a6 6 0 0 1 12 0 c0 7 3 9 3 9 H3 s3 -2 3 -9 M10.3 21 a1.94 1.94 0 0 0 3.4 0",
+        ["drop"] = "M12 22 a7 7 0 0 0 7 -7 c0 -2 -1 -3.9 -3 -5.5 s-3.5 -3.5 -4 -7.5 c-.5 4 -2 5.9 -4 7.5 S5 13 5 15 a7 7 0 0 0 7 7 z",
         // ---- Clima (traço único, no lugar dos emojis coloridos)
         ["partly"] = "M12 2 v2 M5.2 5.2 l1.4 1.4 M2 12 h2 M19 5.2 l-1.4 1.4 M17.5 19 H9 a7 7 0 1 1 6.71 -9 h1.79 a4.5 4.5 0 1 1 0 9 z",
         ["fog"] = "M4 14.9 A7 7 0 1 1 15.7 8 h1.8 a4.5 4.5 0 0 1 2.5 8.2 M16 17 H7 M17 21 H9",
@@ -139,7 +140,19 @@ public static class Ico
         ["clipboard"] = "clipboard", ["mixer"] = "sliders", ["mirror"] = "camera", ["dictation"] = "mic"
     };
 
+    // Origem da notificação -> ícone do banner. O que não estiver aqui (mensagens, Não perturbar, apps do sistema) usa o sino.
+    static readonly Dictionary<string, string> NotificationIcons = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Timer"] = "timer", ["Foco"] = "hourglass", ["Tarefas"] = "pen",
+        ["Água"] = "drop", ["Downloads"] = "download", ["Capturas"] = "image", ["Bateria"] = "battery",
+        ["Atualização"] = "download", ["Atalhos"] = "zap", ["Área de transferência"] = "clipboard",
+        ["Captura rápida"] = "pen", ["TzIsland"] = "info"
+    };
+
     public static string Path(string id) => D.TryGetValue(id, out var d) ? d : D["music"];
+
+    /// <summary>Ícone do banner de notificação pela origem (<c>InboxItem.Source</c>).</summary>
+    public static string Notification(string source) => NotificationIcons.GetValueOrDefault(source, "bell");
 
     public static IconHost Make(string id, double size = 16, Brush? stroke = null, double thickness = 1.7)
         => new(D.TryGetValue(id, out var d) ? d : D["music"], size, stroke ?? K.Fg, thickness);

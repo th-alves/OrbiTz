@@ -187,7 +187,7 @@ public sealed class IslandWindow : Window
     readonly TranslateTransform _miniShift = new();
 
     // Banner (notification pulse)
-    readonly TextBlock _bTitle = K.T("", 13, K.Fg, true), _bText = K.T("", 12, K.Dim), _bIcon = K.T("", 14, Brushes.White, true);
+    readonly TextBlock _bTitle = K.T("", 13, K.Fg, true), _bText = K.T("", 12, K.Dim);
     readonly Border _bBadge = new() { Width = 36, Height = 36, CornerRadius = new CornerRadius(18), Background = K.CardStrong };
 
     // Motion & spring dynamics
@@ -532,8 +532,7 @@ public sealed class IslandWindow : Window
         _banner.HorizontalAlignment = HorizontalAlignment.Center; _banner.VerticalAlignment = VerticalAlignment.Top; _banner.Opacity = 0;
         _banner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _banner.ColumnDefinitions.Add(new ColumnDefinition { Width = K.GL("*") });
-        _bIcon.HorizontalAlignment = HorizontalAlignment.Center; _bIcon.VerticalAlignment = VerticalAlignment.Center;
-        _bBadge.Child = _bIcon; _bBadge.Margin = new Thickness(16, 0, 0, 0); _bBadge.VerticalAlignment = VerticalAlignment.Center;
+        _bBadge.Margin = new Thickness(16, 0, 0, 0); _bBadge.VerticalAlignment = VerticalAlignment.Center;
         _banner.Children.Add(_bBadge);
         var bs = new StackPanel { Margin = new Thickness(12, 0, 20, 0), VerticalAlignment = VerticalAlignment.Center };
         bs.Children.Add(_bTitle); bs.Children.Add(_bText);
@@ -2151,7 +2150,6 @@ public sealed class IslandWindow : Window
         if (s != St.Expanded && _palette.Visibility == Visibility.Visible) ClosePalette();
         SyncPaletteHotkey();
         SyncMotionPause();                                      // janela oculta não precisa de quadros
-        if (!snap && prev != s) { if (s == St.Expanded) SoundFx.Open(); else if (prev == St.Expanded) SoundFx.Close(); }
         var (w, h, r) = Target(s);
         bool exp = s == St.Expanded;
         bool instantOut = s == St.Collapsed && prev == St.Expanded && S.CollapseSpeed == CollapseMode.Instant;
@@ -2267,7 +2265,13 @@ public sealed class IslandWindow : Window
     }
 
     /// <summary>Abre uma página sem animar (modo --shot).</summary>
-    public void ShotPage(string id) => ShowPage(id, false);
+    public void ShotPage(string id)
+    {
+        // --page productivity=tasks seleciona também a aba interna (usado para fotografar Tarefas).
+        var parts = id.Split('=', 2);
+        ShowPage(parts[0], false);
+        if (parts.Length == 2 && GetPage(parts[0]) is ProductivityPage pp) pp.SelectTab(parts[1]);
+    }
 
     /// <summary>Data fixa para o PNG do Início (modo --shot --clockdate).</summary>
     public void ShotDate(DateTime d)
@@ -3105,7 +3109,6 @@ public sealed class IslandWindow : Window
     {
         _bannerItem = it;
         _bTitle.Text = it.Title; _bText.Text = it.Text.Length > 0 ? it.Text : it.Source;
-        _bIcon.Text = it.Source.Length > 0 ? it.Source[..1].ToUpperInvariant() : "!";
         var brand = Brand.Match(it.Source);
         if (brand != null)
         {
@@ -3113,7 +3116,11 @@ public sealed class IslandWindow : Window
             _bBadge.Child = Brand.Logo(brand, 20, fg);
             _bBadge.Background = bg;
         }
-        else { _bBadge.Child = _bIcon; _bBadge.Background = it.Important ? K.Orange : K.CardStrong; }
+        else
+        {
+            _bBadge.Child = Ico.Make(Ico.Notification(it.Source), 18, Brushes.White, 1.9);
+            _bBadge.Background = it.Important ? K.Orange : K.CardStrong;
+        }
         if (_st == St.Expanded || Visibility != Visibility.Visible) return;
         SetState(St.Banner);
         double dur = it.Important ? S.BannerSeconds + 3 : S.BannerSeconds;

@@ -33,6 +33,9 @@ public sealed class HomePage : PageBase, ICardPage
     // Respiro da TINTA: baseline da hora/grau → topo da data/clima. 9 px a 125% (o mesmo vão que ele aprovou
     // no relógio expandido). A linha do grid entre as duas tintas tem exatamente este valor.
     public const double InkGap = 7.2;
+    // O bloco do relógio (hora + data) anda alguns DIP para a esquerda dentro do grupo centralizado; o clima e o
+    // divisor ficam onde estão. Em palco estreito o deslocamento encolhe para não encostar na borda.
+    const double ClockShift = 12;
     // Título do player: no máximo 2 linhas; a terceira sai com reticências em vez de empurrar o card.
     const double TitleLine = 17, TitleLines = 2;
     // Largura da capa do player. A altura vem da proporção da arte (ver OnMedia), nunca do card.
@@ -211,8 +214,12 @@ public sealed class HomePage : PageBase, ICardPage
 
         // Cada tinta ganha a mesma folga nos dois lados da célula dela (a célula tem a largura da tinta mais
         // larga do par): a hora e a data compartilham o mesmo eixo, o clima fica centrado no bloco dele.
-        Place(_timeCanvas, _time, _inkTime, (cw - _inkTime.Width) / 2);
-        Place(_dateCanvas, _when, _inkDate, (cw - _inkDate.Width) / 2);
+        // O bloco do relógio sai ClockShift para a esquerda; o divisor e o clima não se movem.
+        double shift = avail > 1
+            ? Math.Clamp((avail - 2 * OuterMin - cw - 2 * MinGap - 1 - wxW) / 2, 0, ClockShift)
+            : ClockShift;
+        Place(_timeCanvas, _time, _inkTime, (cw - _inkTime.Width) / 2 - shift);
+        Place(_dateCanvas, _when, _inkDate, (cw - _inkDate.Width) / 2 - shift);
         Place(_tempCanvas, _temp, _inkTemp); Place(_labelCanvas, _wLabel, _inkLabel, (wxW - _inkLabel.Width) / 2);
         _iconCanvas.Margin = new Thickness(0, (rowIcon - _inkIcon.Height) / 2, 0, 0);
         Place(_iconCanvas, _wxIcon, _inkIcon);

@@ -37,6 +37,7 @@ public static class Svc
         Weather.Start();
         Calendar.Start();
         Water.Start();
+        Tasks.Start();
         Clipboard.Start();
         Updates.Start();
         Eco.Start();

@@ -47,7 +47,8 @@ sealed class NotesView : PageBase
         _edit.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
         SpellCheck.SetIsEnabled(_edit, false);
         _edit.Document = NewDoc();
-        _hint.IsHitTestVisible = false; _hint.Margin = new Thickness(2, 0, 0, 0); _hint.VerticalAlignment = VerticalAlignment.Top;
+        // O editor põe o cursor em x=5 dentro do cartão (medido com GetCharacterRect); a dica fica no mesmo eixo.
+        _hint.IsHitTestVisible = false; _hint.Margin = new Thickness(5, 0, 0, 0); _hint.VerticalAlignment = VerticalAlignment.Top;
 
         var edGrid = new Grid();
         edGrid.Children.Add(_edit);

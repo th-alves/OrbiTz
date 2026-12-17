@@ -140,7 +140,6 @@ public sealed class FocusService
 
     void CompleteTimer()
     {
-        System.Media.SystemSounds.Asterisk.Play();
         Hub.Notify("Timer", "Timer finalizado", $"{Timer.TotalLabel} concluídos.", true, bypassDnd: true);   // é um alarme que o próprio usuário armou
         Timer.Clear();
         Changed();
@@ -163,7 +162,6 @@ public sealed class FocusService
         Pomo.Clear();
         if (notify)
         {
-            System.Media.SystemSounds.Asterisk.Play();
             // Fim do foco: o próprio aviso carrega o resumo do que chegou enquanto você estava concentrado.
             var held = wasFocus ? Hub.TakeHeld() : new List<InboxItem>();
             string txt = wasFocus ? $"Hora de descansar ({Pomo.PhaseLabel.ToLowerInvariant()})." : "Vamos voltar ao foco.";
