@@ -276,6 +276,18 @@ public static class Settings
             Current.SettingsVersion = 4;
             Save();
         }
+        if (Current.SettingsVersion < 5)
+        {
+            // v3.10: ferramentas de medição antigas gravaram "media": false nos ajustes. Repara uma vez,
+            // devolvendo a página Mídia a quem foi afetado; desligar de novo é em Configurações > Módulos.
+            if (Current.Modules.TryGetValue("media", out var media) && !media)
+            {
+                Current.Modules["media"] = true;
+                Log.Write("ajustes: módulo Mídia religado (reparo de versão)");
+            }
+            Current.SettingsVersion = 5;
+            Save();
+        }
         // Piso do controle proporcional (86% do padrão). Quem já tinha um tamanho menor salvo abria a ilha com o
         // conteúdo cortado e um slider marcando 86% enquanto a ilha continuava pequena.
         if (!Current.ManualSize)
