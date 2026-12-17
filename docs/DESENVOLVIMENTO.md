@@ -4,10 +4,10 @@ Dynamic Island para Windows 10/11 (x64). C# · WPF · .NET 8.
 
 ## Como compilar e instalar
     dotnet run                                  # testar
-    dotnet publish -c Release -o publish        # gera publish\TzIsland.exe (arquivo único)
+    dotnet publish -c Release -r win-x64 -o publish   # gera publish\TzIsland.exe (arquivo único)
     tools\vpk.exe pack -u TzIsland -v 2.7.0 -p publish -e TzIsland.exe -i Assets\TzIsland.ico -c win -o releases
 Rode `releases\TzIsland-win-Setup.exe` para instalar. Detalhes de empacotamento, publicação no
-GitHub Releases e atualização automática (Velopack): **docs/VELOPACK.md**. O `installer.iss` (Inno) ficou obsoleto.
+GitHub Releases e atualização automática (Velopack): **docs/VELOPACK.md**. O `installer.iss` é legado e não é usado pelo release.
 
 ## Arquitetura
     Core/       configurações (JSON), barramento de eventos (Hub), motor de mola (Motion), P/Invoke, IPC
@@ -25,7 +25,7 @@ enquanto algo se move (consumo ocioso ≈ 0). Botões têm "squish" ao clicar e 
 Para desligar tudo: Configurações > Aparência > Animações.
 
 ## Ambientação e fontes
-- Fonte Manrope embutida (`Fonts/Manrope.ttf`, variável, licença OFL em `Fonts/LICENSE-Manrope.txt`).
+- Fontes Inter estáticas embutidas (`Fonts/Inter-Regular.ttf`, `Inter-Medium.ttf`, `Inter-SemiBold.ttf`, `Inter-Bold.ttf`, licença OFL em `Fonts/LICENSE-Inter.txt`). `Fonts/Manrope.ttf` é resíduo da fonte variável antiga (o WPF não instancia os eixos e sintetizava o peso); não use.
 - Sons da Ambientação sintetizados em tempo real; para trocar por gravações, coloque `rain.mp3`, `forest.mp3`, `cafe.mp3`, `office.mp3`, `lofi.mp3`, `fire.mp3`, `stream.mp3` ou `waves.mp3` na pasta `Sounds\` ao lado do executável.
 
 ## Linha de comando (scripts e hooks)
@@ -56,7 +56,7 @@ O app mostra apenas o que consegue **de fato** saber:
 
 ### Exemplos de hooks (confira o formato atual na documentação de cada ferramenta)
 Claude Code (`~/.claude/settings.json`, eventos `UserPromptSubmit`, `Notification` e `Stop`), comando de cada hook:
-    "C:\Users\VOCE\AppData\Local\Programs\TzIsland\TzIsland.exe" --agent claude --state working
+    "%LocalAppData%\TzIsland\TzIsland.exe" --agent claude --state working
     "C:\...\TzIsland.exe" --agent claude --state needs_input --message "Precisa da sua ação"
     "C:\...\TzIsland.exe" --agent claude --state done
 Codex (`~/.codex/config.toml`):
@@ -104,7 +104,8 @@ PNG serve para conferir geometria, silhueta e contraste, não o desfoque.
 dotnet run --project Tests
 ```
 
-Runner próprio (sem pacote externo), 46 casos: molas, perfis de intensidade, geometria do notch, cascata
+Runner próprio (sem pacote externo); o total de casos é o número que o `Tests/` imprime no rodapé
+(`dotnet run --project Tests -c Release`, hoje `318 passaram, 0 falharam`): molas, perfis de intensidade, geometria do notch, cascata
 radial, backup (round-trip, zip malicioso, manifest e esquema mais novo), agenda (RRULE/COUNT/EXDATE/
 RECURRENCE-ID/TZID), rotação do log, durações da CLI e agrupamento do diagnóstico. Sai com código 0
 quando tudo passa. O workflow `.github/workflows/windows.yml` roda build + testes em `windows-latest`

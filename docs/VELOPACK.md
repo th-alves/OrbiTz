@@ -1,6 +1,6 @@
 # Velopack — empacotar, instalar e atualizar o TzIsland
 
-O app usa o **Velopack** para instalar e se atualizar (substitui o Inno Setup).
+O app usa o **Velopack** para instalar e se atualizar (substitui o Inno Setup). O `installer.iss` é legado e não é usado pelo release.
 
 ## O que já está no código
 - `App.xaml.cs`: `VelopackApp.Build().SetAutoApplyOnStartup(true).Run()` é a **primeira** linha do `OnStartup`.
@@ -16,7 +16,7 @@ O app usa o **Velopack** para instalar e se atualizar (substitui o Inno Setup).
 ## 2. Gerar um release
 A versão vem do `TzIsland.csproj` (`<Version>`). Publique e empacote:
 
-    dotnet publish -c Release -o publish
+    dotnet publish -c Release -r win-x64 -o publish
     tools\vpk.exe pack -u TzIsland -v 2.4.0 -p publish -e TzIsland.exe -c win -o releases
 
 Saída em `releases\`: `TzIsland-win-Setup.exe` (instalador), `TzIsland-2.4.0-full.nupkg`,
@@ -38,7 +38,7 @@ Precisa de `GH_TOKEN` (ou `GITHUB_TOKEN`) no ambiente, com permissão *Contents:
 
 ## 3. Instalar
 Rode `releases\TzIsland-win-Setup.exe`. Ele instala em `%LocalAppData%\TzIsland` (sem pedir admin),
-cria atalhos e registra a desinstalação. **Não use mais o `installer.iss`.**
+cria atalhos e registra a desinstalação. O `installer.iss` é legado e não é usado pelo release.
 
 ## 4. Publicar a atualização
 Envie para o Release do GitHub (tag `vX.Y.Z`) **todos** os arquivos de `releases\`:
@@ -82,6 +82,9 @@ atualização — o mesmo que já foi testado. É o caminho para todo mundo de u
 sair antes.
 
 O botão (a) não aparece em build de desenvolvimento nem quando não há versão anterior registrada.
+
+## Pendências conhecidas
+- Tags locais do Git param em `v3.8.2`, enquanto o `TzIsland.csproj` já está em `3.9.2`: as releases 3.9.x não têm tag local correspondente (não criar tag por conta própria; alinhar quando o usuário pedir).
 
 ## Desinstalar
 Configurações do Windows > Aplicativos > TzIsland (o Velopack remove a instalação; `%AppData%\TzIsland`

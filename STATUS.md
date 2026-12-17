@@ -30,7 +30,7 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ Notas (criar/editar/excluir, salvar automático, persistem)
 - ✅ Tarefas (prioridade, concluir, editar com duplo clique, excluir)
 - ✅ Foco: Pomodoro configurável, temporizador, cronômetro, notificação ao fim
-- 🟡 Agenda: eventos locais + calendários externos via link ICS; eventos recorrentes (RRULE) e fusos (TZID) ainda não tratados
+- ✅ Agenda: eventos locais + calendários externos via link ICS; eventos recorrentes (RRULE/COUNT/EXDATE/RECURRENCE-ID) e fusos (TZID) tratados (ver Etapa 30)
 - ✅ Atalhos personalizados (programas, pastas, sites, `ms-settings:` etc.)
 ## Etapa 4 — Avançado
 - 🟡 Agentes de IA: detecção por processo/HTTP; estado exato apenas via hooks (README); sem dados inventados
@@ -101,7 +101,7 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Hover corrigido:** o padrão agora é abrir só no **clique**. Configurações → Comportamento tem um seletor único "Abrir a ilha ao: Clicar / Passar o mouse / Os dois" (antes eram duas caixas independentes e o hover continuava ligado). Quem já usava "clicar" é migrado automaticamente (uma vez, via `SettingsVersion`)
 - ✅ **Gestos na ilha recolhida:** rolar = volume do sistema (3% por passo, com HUD na própria pílula) · botão do meio = play/pause · arrastar de lado = próxima/anterior (com "empurrão" elástico). Com mídia tocando, para **mover** a ilha segure **Ctrl** e arraste
 - 🟡 **Download ao vivo:** a pílula mostra ícone + tamanho baixado + velocidade e uma linha fina animada. **Sem porcentagem:** o navegador não informa o tamanho final à pasta, então a barra é "em andamento" (indeterminada) e só enche (verde) quando o arquivo realmente termina. Detecta .crdownload (Chrome/Edge/Brave), .part (Firefox), .opdownload (Opera)
-- ✅ **Próximo compromisso:** a pílula avisa "Título · em 9 min" e, nos últimos 5 min, contagem regressiva mm:ss em laranja; "agora" por 1 min. Antecedência configurável (0 = desligado). Eventos de dia inteiro são ignorados. Limitação herdada: RRULE/TZID ainda não tratados
+- ✅ **Próximo compromisso:** a pílula avisa "Título · em 9 min" e, nos últimos 5 min, contagem regressiva mm:ss em laranja; "agora" por 1 min. Antecedência configurável (0 = desligado). Eventos de dia inteiro são ignorados. RRULE/TZID foram tratados depois (ver Etapa 30)
 - ✅ **Letra sincronizada** (LRCLIB, gratuito, sem chave): botão no canto da página de Mídia; linha atual centralizada com rolagem em mola; cache em disco; faz fallback para letra sem tempo; só envia título/artista/duração. Pode ser desligada em Privacidade
 - ✅ **Cor dinâmica da capa:** cor dominante "viva" extraída da capa (matiz mais pesado por saturação) → espectro e barra de progresso da página de Mídia, espectro e HUD da pílula, brilho atrás da capa. Transição suave entre faixas
 - ✅ **Histórico da área de transferência** (nova seção, ícone de prancheta): texto, imagens e arquivos; fixar/desafixar, remover, filtro Tudo/Fixados; clique copia, duplo clique cola (Ctrl+V na janela ativa). Só os **fixados** vão para disco; conteúdo marcado como privado por gerenciadores de senha é ignorado
