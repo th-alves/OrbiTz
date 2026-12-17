@@ -84,7 +84,7 @@ sair antes.
 O botão (a) não aparece em build de desenvolvimento nem quando não há versão anterior registrada.
 
 ## Pendências conhecidas
-- Tags locais do Git param em `v3.8.2`, enquanto o `TzIsland.csproj` já está em `3.9.2`: as releases 3.9.x não têm tag local correspondente (não criar tag por conta própria; alinhar quando o usuário pedir).
+- Tags locais do Git param em `v3.8.2`, enquanto o `TzIsland.csproj` já está em `3.10.0`: as releases 3.9.x e 3.10.0 não têm tag local correspondente (não criar tag por conta própria; alinhar quando o usuário pedir).
 
 ## Desinstalar
 Configurações do Windows > Aplicativos > TzIsland (o Velopack remove a instalação; `%AppData%\TzIsland`
