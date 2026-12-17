@@ -47,8 +47,12 @@ public sealed class MediaService
 
     static Dispatcher Ui => Application.Current.Dispatcher;
 
+    /// <summary>Só o --bench --no-media desliga o serviço (simula repouso sem SMTC). O módulo Mídia controla
+    /// apenas a página e o ícone da barra; pílula recolhida e cartão do Início seguem com capa e espectro.</summary>
+    public static bool Suppressed { get; set; }
+
     public MediaService() => Health.Track("media", "Mídia (SMTC)",
-        enabled: () => Settings.Current.IsOn("media"), broken: Broken, restart: () => StartAsync());
+        enabled: () => !Suppressed, broken: Broken, restart: () => StartAsync());
 
     /// <summary>Sem gerenciador = SMTC indisponível; tocando e sem refresh há 3 min = travado.</summary>
     bool Broken() => _mgr == null || (Playing && DateTime.Now - _okAt > TimeSpan.FromMinutes(3));

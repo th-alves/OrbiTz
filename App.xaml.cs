@@ -317,8 +317,8 @@ public partial class App : Application
         // abertura — nunca roda, e o --bench não mede o que se quer comparar.
         if (LookOf(args) is { } look) Settings.Current.Look = look;
         // --no-media: o repouso recolhido sem SMTC (o canal tocando de propósito conta quadros e não é "ocioso").
-        // Mexe só na cópia em memória, como o --size: a próxima abertura normal volta ao ajuste do usuário.
-        if (args.Contains("--no-media")) Settings.Current.Modules["media"] = false;
+        // Desliga o serviço só neste processo, sem mexer no módulo nem no settings.json.
+        if (args.Contains("--no-media")) MediaService.Suppressed = true;
         int i = Array.IndexOf(args, "--size");
         if (i < 0 || i + 1 >= args.Length) return;
         string v = args[i + 1].Trim().ToLowerInvariant();

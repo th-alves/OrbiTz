@@ -3151,7 +3151,9 @@ public sealed class IslandWindow : Window
         _miniClock.Text = t;
     }
 
-    static bool MediaPlaying() => S.IsOn("media") && Svc.Media.HasSession && Svc.Media.Playing && (Svc.Media.Title.Length > 0 || Svc.Media.App.Length > 0);
+    // O módulo Mídia controla só a página e o ícone da barra. A pílula recolhida mostra capa e espectro sempre
+    // que houver música tocando, mesmo com o módulo desligado.
+    static bool MediaPlaying() => Svc.Media.HasSession && Svc.Media.Playing && (Svc.Media.Title.Length > 0 || Svc.Media.App.Length > 0);
 
     /// <summary>Decide o que a ilha recolhida mostra (compromisso, mídia, timer, download ou combinação) e reorganiza a faixa quando isso muda.</summary>
     void UpdateLive()

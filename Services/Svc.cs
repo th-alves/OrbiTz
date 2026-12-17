@@ -41,7 +41,7 @@ public static class Svc
         Clipboard.Start();
         Updates.Start();
         Eco.Start();
-        if (s.IsOn("media")) _ = Media.StartAsync();
+        if (!MediaService.Suppressed) _ = Media.StartAsync();
         if (s.IsOn("inbox")) _ = WinNotifs.StartAsync();
         if (s.IsOn("ai")) Agents.Start();
         Health.Start();   // vigia: 1 passo por minuto, reinicia só quem sabe se reiniciar
