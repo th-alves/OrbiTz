@@ -36,6 +36,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
+# tools\vpk.exe é uma ferramenta .NET compilada para runtime mais antigo: sem o roll-forward ela
+# recusa abrir quando só o .NET 8 está instalado.
+$env:DOTNET_ROLL_FORWARD = "Major"
 
 function Fail($msg) { Write-Host "ERRO: $msg" -ForegroundColor Red; exit 1 }
 function Step($msg) { Write-Host "`n== $msg" -ForegroundColor Cyan }
@@ -131,8 +134,10 @@ if (-not (Test-Path "publish\TzIsland.exe")) {
 # e a tela continua errada. O fixture do Início roda fora da tela e devolve código 1 quando algo muda.
 Step "Conferindo a build com o fixture do Início"
 $shotDir = Join-Path $env:TEMP ("tzisland-shot-" + [guid]::NewGuid().ToString("N"))
-& "publish\TzIsland.exe" --shot $shotDir --fixture
-$shotCode = $LASTEXITCODE
+# WinExe não tem console: o PowerShell não espera nem preenche $LASTEXITCODE ao chamar direto.
+$shotProc = Start-Process -FilePath (Join-Path $PSScriptRoot "publish\TzIsland.exe") `
+    -ArgumentList @("--shot", $shotDir, "--fixture") -Wait -PassThru -NoNewWindow
+$shotCode = $shotProc.ExitCode
 Remove-Item -LiteralPath $shotDir -Recurse -Force -ErrorAction SilentlyContinue
 if ($shotCode -ne 0) { Fail "a build em publish\ reprovou o fixture do Início (código $shotCode). Nada foi empacotado." }
 Write-Host "fixture OK" -ForegroundColor Green
@@ -167,7 +172,6 @@ Write-Host ("gerados neste pack: " + ($arquivos -join ", "))
 
 if ($NoUpload) { Write-Host "`nEmpacotado. Upload pulado (-NoUpload)." -ForegroundColor Yellow; exit 0 }
 
-# ---------------------------------------------------------------- 4. GitHub Release
 # ---------------------------------------------------------------- 4. GitHub Release
 Step "Publicando o Release $tag em $Repo"
 
