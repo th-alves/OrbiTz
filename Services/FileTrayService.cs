@@ -43,6 +43,9 @@ public sealed class FileTrayService
     {
         var s = Settings.Current;
         Setup(ref _dl, s.WatchDownloads, s.DownloadsPath, "Downloads");
+        string? directory = s.ShowDownloadProgress ? _dl?.Files.Path : null;
+        if (Svc.Downloads.Reconfigure(directory) && directory != null && _dl != null)
+            Svc.Downloads.Wake(_dl.Lifetime.Token); // também detecta o que já estava na pasta ao abrir
         Setup(ref _ss, s.WatchScreenshots, s.ScreenshotsPath, "Capturas de tela");
     }
 
@@ -75,22 +78,33 @@ public sealed class FileTrayService
             w = nw;
             var token = nw.Lifetime.Token;
             nw.Files.Created += (_, e) => OnFs(e.FullPath, origin, token);
-            nw.Files.Renamed += (_, e) => OnFs(e.FullPath, origin, token);
+            nw.Files.Renamed += (_, e) => OnFs(e.FullPath, origin, token, e.OldFullPath);
             nw.Files.Changed += (_, e) =>
             {
                 if (!token.IsCancellationRequested && origin == "Downloads" && Temp.Contains(System.IO.Path.GetExtension(e.FullPath).ToLowerInvariant()))
-                    Svc.Downloads.Wake();
+                    Svc.Downloads.Wake(token);
             };
-            nw.Files.Error += (_, e) => { if (!token.IsCancellationRequested) Log.Write(e.GetException()); };
+            nw.Files.Deleted += (_, e) =>
+            {
+                if (!token.IsCancellationRequested && origin == "Downloads" && Temp.Contains(System.IO.Path.GetExtension(e.FullPath).ToLowerInvariant()))
+                    Svc.Downloads.Wake(token); // remove a baseline de um temporário cancelado, inclusive enquanto pausado
+            };
+            nw.Files.Error += (_, e) =>
+            {
+                if (token.IsCancellationRequested) return;
+                Log.Write(e.GetException());
+                if (origin == "Downloads") Svc.Downloads.Wake(token);
+            };
             nw.Files.EnableRaisingEvents = true;
         }
         catch (Exception e) { StopWatch(ref w); Log.Write(e); }
     }
 
-    void OnFs(string path, string origin, CancellationToken token)
+    void OnFs(string path, string origin, CancellationToken token, string? oldPath = null)
     {
         if (token.IsCancellationRequested) return;
-        if (Temp.Contains(System.IO.Path.GetExtension(path).ToLowerInvariant())) { if (origin == "Downloads") Svc.Downloads.Wake(); return; }
+        if (Temp.Contains(System.IO.Path.GetExtension(path).ToLowerInvariant())) { if (origin == "Downloads") Svc.Downloads.Wake(token); return; }
+        if (origin == "Downloads" && oldPath != null) Svc.Downloads.Completed(path, oldPath, token);
         _ = DetectedAsync(path, origin, token);
     }
 
@@ -118,7 +132,7 @@ public sealed class FileTrayService
                 {
                     if (token.IsCancellationRequested || !File.Exists(path)) return false;
                     Add(path, true, origin);
-                    if (origin == "Downloads") Svc.Downloads.Completed(path);
+                    if (origin == "Downloads") Svc.Downloads.Completed(path, token: token);
                     Hub.Notify(origin, origin == "Downloads" ? "Novo download" : "Nova captura", System.IO.Path.GetFileName(path));
                     return true;
                 }, DispatcherPriority.Normal, token);

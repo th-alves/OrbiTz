@@ -16,6 +16,7 @@ public sealed class ServiceWatch
     readonly Func<bool>? _enabled;
     readonly Func<bool>? _broken;
     readonly Func<Task>? _restart;
+    Task? _restartTask;
 
     internal ServiceWatch(string name, string title, Func<bool>? enabled, Func<bool>? broken, Func<Task>? restart)
     {
@@ -32,6 +33,7 @@ public sealed class ServiceWatch
     internal DateTime? LastRestartAt { get; set; }
 
     public bool CanRestart => _restart != null;
+    internal bool RestartPending => _restartTask is { IsCompleted: false };
     public bool GaveUp => Restarts >= MaxAttempts;
 
     /// <summary>Módulo ligado nas configurações? Desligado não é problema nem motivo de reinício.</summary>
@@ -70,9 +72,21 @@ public sealed class ServiceWatch
     /// </summary>
     internal async Task RestartAsync()
     {
-        if (_restart == null) return;
-        try { await _restart().WaitAsync(Health.RestartTimeout); }
-        catch (TimeoutException) { Fail($"reinício sem resposta em {Health.RestartTimeout.TotalSeconds:0.#} s"); }
+        if (_restart == null || RestartPending) return;
+        try
+        {
+            _restartTask = _restart();
+            await _restartTask.WaitAsync(Health.RestartTimeout);
+        }
+        catch (TimeoutException)
+        {
+            Fail($"reinício sem resposta em {Health.RestartTimeout.TotalSeconds:0.#} s");
+            // WaitAsync limita a espera, mas a tarefa real continua. Observe falhas tardias e
+            // mantenha a tentativa em curso até ela terminar, sem disparar reinícios sobrepostos.
+            if (_restartTask is { } pending)
+                _ = pending.ContinueWith(t => Log.Write("supervisor " + Name + ": " + t.Exception!.GetBaseException().Message),
+                    CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
         catch (Exception e) { Fail(e.Message); Log.Write("supervisor " + Name + ": " + e.Message); }
     }
 
@@ -107,6 +121,7 @@ public static class Health
     static readonly List<ServiceWatch> _all = new();
     static readonly Dictionary<string, ServiceWatch> _byName = new(StringComparer.OrdinalIgnoreCase);
     static DispatcherTimer? _timer;
+    static int _ticking, _generation;
 
     /// <summary>Quanto um reinício pode demorar antes de contar como falha (ajustável no teste).</summary>
     public static TimeSpan RestartTimeout { get; set; } = TimeSpan.FromSeconds(30);
@@ -135,38 +150,56 @@ public static class Health
     {
         if (_timer != null) return;
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
-        _timer.Tick += async (_, _) => await TickAsync(DateTime.Now);
+        _timer.Tick += OnTick;
         _timer.Start();
+    }
+
+    static async void OnTick(object? sender, EventArgs e)
+    {
+        if (ReferenceEquals(sender, _timer)) await TickAsync(DateTime.Now);
     }
 
     public static void Stop()
     {
-        _timer?.Stop();
+        Interlocked.Increment(ref _generation);
+        if (_timer != null)
+        {
+            _timer.Stop();
+            _timer.Tick -= OnTick;
+        }
         _timer = null;
     }
 
     /// <summary>Um passo do supervisor. Separado do timer para poder ser testado.</summary>
     public static async Task TickAsync(DateTime now)
     {
-        foreach (var w in _all.ToArray())
+        int generation = Volatile.Read(ref _generation);
+        if (Interlocked.Exchange(ref _ticking, 1) != 0) return;
+        try
         {
-            if (!w.CanRestart || !w.Enabled) continue;
-
-            if (!w.Broken)
+            foreach (var w in _all.ToArray())
             {
-                // Deu sinal de vida depois da última tentativa: recuperou de verdade, zera o backoff.
-                if (w.Restarts > 0 && w.LastOk is { } ok && (w.LastRestartAt == null || ok > w.LastRestartAt)) w.Restarts = 0;
-                continue;
+                if (generation != Volatile.Read(ref _generation)) break;
+                if (!w.CanRestart || !w.Enabled || w.RestartPending) continue;
+
+                if (!w.Broken)
+                {
+                    // Deu sinal de vida depois da última tentativa: recuperou de verdade, zera o backoff.
+                    if (w.Restarts > 0 && w.LastOk is { } ok && (w.LastRestartAt == null || ok > w.LastRestartAt)) w.Restarts = 0;
+                    continue;
+                }
+
+                if (w.GaveUp) continue;
+                if (w.LastRestartAt is { } last && now - last < Backoff(w.Restarts)) continue;
+
+                w.Restarts++;
+                w.LastRestartAt = now;
+                Log.Write($"supervisor: {w.Name} sem resposta, reiniciando (tentativa {w.Restarts}/{ServiceWatch.MaxAttempts})");
+                await w.RestartAsync();
+                if (generation != Volatile.Read(ref _generation)) break;
+                if (w.GaveUp) Log.Write($"supervisor: {w.Name} continuou sem resposta — desisti de reiniciar");
             }
-
-            if (w.GaveUp) continue;
-            if (w.LastRestartAt is { } last && now - last < Backoff(w.Restarts)) continue;
-
-            w.Restarts++;
-            w.LastRestartAt = now;
-            Log.Write($"supervisor: {w.Name} sem resposta, reiniciando (tentativa {w.Restarts}/{ServiceWatch.MaxAttempts})");
-            await w.RestartAsync();
-            if (w.GaveUp) Log.Write($"supervisor: {w.Name} continuou sem resposta — desisti de reiniciar");
         }
+        finally { Volatile.Write(ref _ticking, 0); }
     }
 }

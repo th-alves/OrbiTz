@@ -56,10 +56,10 @@ public static class Svc
     {
         foreach (var stop in new Action[] { Health.Stop, WinNotifs.Stop, Tasks.Stop, Files.Stop,
                      Agents.Stop, Spectrum.Stop, Ambience.Shutdown, Eco.Stop, Weather.Stop, Calendar.Stop,
-                     Focus.Stop, Water.Stop, Downloads.Stop, Media.Stop, Updates.Stop, Mixer.Stop,
+                     Focus.Stop, Water.Stop, Downloads.Stop, Media.Stop, Lyrics.Stop, Updates.Stop, Mixer.Stop,
                      Audio.Stop, Battery.Stop })
             try { stop(); } catch (Exception e) { Log.Write(e); }
     }
 
-    public static Task StopAsync() => Task.WhenAll(Camera.StopAsync(), Dictation.StopAsync(), Brightness.StopAsync());
+    public static Task StopAsync() => Task.WhenAll(Camera.ShutdownAsync(), Dictation.ShutdownAsync(), Brightness.StopAsync());
 }

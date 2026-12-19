@@ -9,7 +9,8 @@ namespace TzIsland;
 /// </summary>
 public sealed class DownloadMonitor
 {
-    static readonly string[] Patterns = { "*.crdownload", "*.part", "*.opdownload", "*.partial", "*.download" };
+    static readonly string[] Extensions = { ".crdownload", ".part", ".opdownload", ".partial", ".download" };
+    static readonly TimeSpan ActiveWindow = TimeSpan.FromSeconds(6), CompletionWindow = TimeSpan.FromSeconds(45);
     static readonly CultureInfo Br = new("pt-BR");
     static Dispatcher Ui => Application.Current.Dispatcher;
 
@@ -19,15 +20,21 @@ public sealed class DownloadMonitor
         public long Size;
         public long Ts;                 // Stopwatch do último cálculo
         public double Speed;            // bytes/s (suavizada)
-        public DateTime FirstSeen = DateTime.UtcNow, LastGrowth = DateTime.UtcNow;
+        public DateTime FirstSeen, LastGrowth;
     }
 
     readonly Dictionary<string, Entry> _e = new(StringComparer.OrdinalIgnoreCase);
+    // O arquivo temporário pode desaparecer de uma varredura antes de o watcher conseguir abrir o final.
+    readonly Dictionary<string, DateTime> _removed = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, DateTime> _finals = new(StringComparer.OrdinalIgnoreCase);
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMilliseconds(700) };
     bool _busy;
     volatile bool _stopped;
-    int _idleScans;
-    bool _hadActive;
+    volatile string? _directory;
+    int _idleScans, _failedScans, _wakeQueued;
+
+    internal int Generation { get; private set; }
+    internal bool IsIdle => _idleScans >= 4;
 
     public event Action? Changed;
 
@@ -47,91 +54,196 @@ public sealed class DownloadMonitor
     public void Stop()
     {
         _stopped = true;
-        _t.Stop();
+        Reconfigure(null);
         _t.Tick -= OnTick;
-        _e.Clear();
-        Count = 0; TotalBytes = 0; TotalSpeed = 0; FirstName = "";
-        FinishedAt = DateTime.MinValue;
-        _hadActive = false;
+    }
+
+    // Só muda quando o watcher troca de pasta ou quando o progresso é ligado/desligado.
+    internal bool Reconfigure(string? directory)
+    {
+        if (string.Equals(_directory, directory, StringComparison.OrdinalIgnoreCase)) return false;
+        _directory = directory;
+        Generation++;
+        ResetTracking();
+        return true;
     }
 
     /// <summary>Chamado pelos eventos do FileSystemWatcher (qualquer thread): liga a verificação periódica.</summary>
-    public void Wake()
+    public void Wake(CancellationToken token = default)
     {
-        if (_stopped || !Settings.Current.WatchDownloads || !Settings.Current.ShowDownloadProgress) return;
-        Ui.InvokeAsync(() => { if (_stopped) return; _idleScans = 0; if (!_t.IsEnabled) { _t.Start(); Scan(); } });
+        if (_stopped || token.IsCancellationRequested || _directory == null) return;
+        void Run()
+        {
+            if (_stopped || token.IsCancellationRequested || _directory == null) return;
+            EnsureRunning();
+        }
+        if (Ui.CheckAccess()) Run();
+        else if (Interlocked.Exchange(ref _wakeQueued, 1) == 0)
+            Ui.InvokeAsync(() => { Interlocked.Exchange(ref _wakeQueued, 0); Run(); });
     }
 
     /// <summary>Chamado quando o arquivo final apareceu na pasta (download concluído).</summary>
-    public void Completed(string finalPath)
+    public void Completed(string finalPath, string? oldPath = null, CancellationToken token = default)
     {
-        if (_stopped) return;
-        FinishedAt = DateTime.UtcNow;
-        if (_hadActive) { Count = 0; Changed?.Invoke(); }
-        Ui.InvokeAsync(async () => { await Task.Delay(2000); if (!_stopped) Changed?.Invoke(); });   // deixa a ilha apagar o brilho de "concluído"
+        if (_stopped || token.IsCancellationRequested || _directory == null) return;
+        void Run()
+        {
+            if (_stopped || token.IsCancellationRequested || _directory == null) return;
+            if (ApplyCompletion(finalPath, oldPath, DateTime.UtcNow)) EnsureRunning();
+        }
+        if (Ui.CheckAccess()) Run(); else Ui.InvokeAsync(Run);
     }
+
+    void EnsureRunning()
+    {
+        if (_t.IsEnabled) return;
+        _idleScans = _failedScans = 0;
+        _t.Start();
+        Scan();
+    }
+
+    static bool IsTemporary(string path) => Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
     void Scan()
     {
-        if (_stopped || _busy) return;
-        var dir = Settings.Current.DownloadsPath;
-        if (!Settings.Current.WatchDownloads || !Settings.Current.ShowDownloadProgress || !Directory.Exists(dir)) { Reset(); return; }
+        if (_stopped || _busy || _directory is not { } dir) return;
+        int generation = Generation;
         _busy = true;
-        Task.Run(() =>
-        {
-            var found = new List<(string path, long len)>();
-            try
-            {
-                foreach (var pat in Patterns)
-                    foreach (var f in Directory.EnumerateFiles(dir, pat))
-                    {
-                        try { found.Add((f, new FileInfo(f).Length)); } catch { }
-                    }
-            }
-            catch (Exception e) { Log.Write(e); }
-            return found;
-        }).ContinueWith(t =>
-        {
-            if (_stopped) return;
-            Ui.InvokeAsync(() => { _busy = false; if (!_stopped && t.IsCompletedSuccessfully) Apply(t.Result); });
-        });
+        _ = ScanAsync(dir, generation);
     }
 
-    void Apply(List<(string path, long len)> found)
+    async Task ScanAsync(string dir, int generation)
     {
-        long now = Stopwatch.GetTimestamp();
+        try
+        {
+            var found = await Task.Run(() =>
+            {
+                var files = new List<(string path, long len)>();
+                if (!Directory.Exists(dir)) return files;
+                foreach (var f in Directory.EnumerateFiles(dir))
+                {
+                    if (!IsTemporary(f)) continue;
+                    try { files.Add((f, new FileInfo(f).Length)); }
+                    catch (FileNotFoundException) { } // renomeado durante a varredura
+                }
+                return files;
+            });
+            if (!_stopped && generation == Generation)
+            {
+                _failedScans = 0;
+                ApplySnapshot(generation, found, DateTime.UtcNow, Stopwatch.GetTimestamp());
+            }
+        }
+        catch (Exception e)
+        {
+            if (!_stopped && generation == Generation)
+            {
+                Log.Write(e);
+                if (++_failedScans >= 4) ResetTracking();
+            }
+        }
+        finally
+        {
+            _busy = false;
+            // Uma varredura antiga nunca publica dados da pasta anterior nem repõe um temporário renomeado.
+            if (!_stopped && generation != Generation && _t.IsEnabled) Scan();
+        }
+    }
+
+    internal bool ApplySnapshot(int generation, IReadOnlyList<(string path, long len)> found, DateTime now, long ticks)
+    {
+        if (_stopped || _directory == null || generation != Generation) return false;
+        PruneHints(now);
+        bool completed = false;
         var live = new HashSet<string>(found.Select(f => f.path), StringComparer.OrdinalIgnoreCase);
-        foreach (var k in _e.Keys.Where(k => !live.Contains(k)).ToList()) _e.Remove(k);
+        foreach (var k in _e.Keys.Where(k => !live.Contains(k)).ToArray())
+        {
+            _e.Remove(k);
+            if (_finals.Remove(k)) completed = true;
+            else _removed[k] = now;
+        }
 
         foreach (var (path, len) in found)
         {
-            if (!_e.TryGetValue(path, out var e)) { _e[path] = new Entry { Path = path, Size = len, Ts = now }; continue; }
-            double dt = (now - e.Ts) / (double)Stopwatch.Frequency;
+            _removed.Remove(path);
+            if (!_e.TryGetValue(path, out var e))
+            {
+                _e[path] = new Entry { Path = path, Size = len, Ts = ticks, FirstSeen = now, LastGrowth = now };
+                continue;
+            }
+            double dt = (ticks - e.Ts) / (double)Stopwatch.Frequency;
             if (dt < 0.2) continue;
-            if (len > e.Size) { e.LastGrowth = DateTime.UtcNow; double inst = (len - e.Size) / dt; e.Speed = e.Speed <= 0 ? inst : e.Speed * 0.55 + inst * 0.45; }
+            if (len > e.Size) { e.LastGrowth = now; double inst = (len - e.Size) / dt; e.Speed = e.Speed <= 0 ? inst : e.Speed * 0.55 + inst * 0.45; }
             else e.Speed *= 0.5;
-            e.Size = len; e.Ts = now;
+            e.Size = len; e.Ts = ticks;
         }
 
+        Publish(now, completed);
+        _idleScans = Count == 0 && FinishedAt == DateTime.MinValue ? _idleScans + 1 : 0;
+        if (IsIdle) _t.Stop();  // conserva a baseline dos temporários pausados até outro evento do watcher
+        return true;
+    }
+
+    internal bool ApplyCompletion(string finalPath, string? oldPath, DateTime now)
+    {
+        if (_stopped || _directory == null || IsTemporary(finalPath)) return false;
+        PruneHints(now);
+        if (oldPath != null && IsTemporary(oldPath))
+        {
+            // Renamed é uma confirmação do temporário, mesmo que ele tenha surgido entre duas varreduras.
+            _e.Remove(oldPath);
+            _removed.Remove(oldPath);
+            _finals.Remove(oldPath);
+            Generation++;
+            Publish(now, completed: true);
+            return true;
+        }
+
+        bool pending = false, completed = false;
+        foreach (string extension in Extensions)
+        {
+            string temp = finalPath + extension;
+            if (_e.ContainsKey(temp)) { _finals[temp] = now; pending = true; }
+            else if (_removed.Remove(temp)) completed = true;
+        }
+        // Um arquivo final sem temporário correspondente (ex.: copiado manualmente) não conclui downloads.
+        if (completed) Publish(now, completed: true);
+        return pending || completed;
+    }
+
+    void PruneHints(DateTime now)
+    {
+        foreach (var hints in new[] { _removed, _finals })
+            foreach (var path in hints.Where(pair => now - pair.Value > CompletionWindow).Select(pair => pair.Key).ToArray())
+                hints.Remove(path);
+    }
+
+    void Publish(DateTime now, bool completed)
+    {
         // "Em andamento" = cresceu nos últimos 6 s (ou acabou de aparecer). Download pausado sai da ilha e volta se retomar.
-        var active = _e.Values.Where(x => (DateTime.UtcNow - x.LastGrowth).TotalSeconds < 6).OrderByDescending(x => x.FirstSeen).ToList();
-        int oldCount = Count; long oldBytes = TotalBytes;
+        var active = _e.Values.Where(x => now - x.LastGrowth < ActiveWindow).OrderByDescending(x => x.FirstSeen).ToList();
+        int oldCount = Count;
+        long oldBytes = TotalBytes;
+        double oldSpeed = TotalSpeed;
+        string oldName = FirstName;
+        DateTime oldFinished = FinishedAt;
         Count = active.Count;
         TotalBytes = active.Sum(x => x.Size);
         TotalSpeed = active.Sum(x => x.Speed);
         FirstName = active.Count > 0 ? Path.GetFileNameWithoutExtension(active[0].Path) : "";
-        if (Count > 0) _hadActive = true;
-        if (Count == 0 && oldCount > 0 && (DateTime.UtcNow - FinishedAt).TotalSeconds > 3) _hadActive = false;
-
-        _idleScans = found.Count == 0 ? _idleScans + 1 : 0;
-        if (_idleScans >= 4) _t.Stop();                       // nada baixando: não gasta nada em segundo plano
-        if (Count != oldCount || TotalBytes != oldBytes) Changed?.Invoke();
+        if (Count > 0 || (now - FinishedAt).TotalSeconds >= 1.8) FinishedAt = DateTime.MinValue;
+        if (completed && Count == 0) FinishedAt = now;
+        if (Count != oldCount || TotalBytes != oldBytes || TotalSpeed != oldSpeed || FirstName != oldName || FinishedAt != oldFinished)
+            Changed?.Invoke();
     }
 
-    void Reset()
+    void ResetTracking()
     {
-        _t.Stop(); _e.Clear();
-        if (Count != 0) { Count = 0; TotalBytes = 0; TotalSpeed = 0; Changed?.Invoke(); }
+        _t.Stop();
+        _e.Clear(); _removed.Clear(); _finals.Clear();
+        _idleScans = _failedScans = 0;
+        Publish(DateTime.UtcNow, completed: false);
+        if (FinishedAt != DateTime.MinValue) { FinishedAt = DateTime.MinValue; Changed?.Invoke(); }
     }
 
     public static string FormatBytes(long b)

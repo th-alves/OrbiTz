@@ -761,7 +761,11 @@ public sealed class IslandWindow : Window
         {
             handled = true;
             if (w.ToInt32() == 1) Toggle();
-            else if (w.ToInt32() == 2) { OpenPage("dictation"); _ = Svc.Dictation.ToggleAsync(); }
+            else if (w.ToInt32() == 2 && S.IsOn("dictation") && (!_noExpand || Svc.Dictation.Requested))
+            {
+                if (!_noExpand) OpenPage("dictation");
+                _ = Svc.Dictation.ToggleAsync();
+            }
             else if (w.ToInt32() == 3) ToggleStats();
             else if (w.ToInt32() == 4) TogglePalette();
             else if (w.ToInt32() == 5) Recenter();
@@ -1683,8 +1687,33 @@ public sealed class IslandWindow : Window
         if ((kind & (SettingsChange.Layout | SettingsChange.Look | SettingsChange.Behavior)) != 0) ApplySettings();
         if ((kind & (SettingsChange.Layout | SettingsChange.Behavior)) != 0) Place();
         if ((kind & SettingsChange.Behavior) != 0) CheckFullscreen();
-        if ((kind & SettingsChange.Modules) != 0) BuildNav();
-        if ((kind & SettingsChange.Behavior) != 0) RegisterHotkeys();
+        if ((kind & SettingsChange.Modules) != 0)
+        {
+            // Antes de BuildNav trocar _pageId, encerra a página de captura que saiu da barra.
+            // Sem Hidden, o espelho/ditado oculto continuaria inscrito nos eventos (e o LED animando).
+            if ((_pageId is "mirror" or "dictation") && !S.IsOn(_pageId))
+            {
+                var next = Modules.Order().FirstOrDefault(S.IsOn);
+                if (next != null) ShowPage(next, false);
+                else
+                {
+                    if (_pageActive) CurrentPage()?.Hidden();
+                    _pageHost.Children.Clear(); _pageId = null; _pageActive = false;
+                }
+            }
+            if (!S.IsOn("mirror"))
+            {
+                if (_pages.TryGetValue("mirror", out var page) && page is MirrorPage mirror) mirror.DisconnectAndCloseFullscreen();
+                if (Svc.Camera.Requested) _ = Svc.Camera.StopAsync();
+            }
+            if (!S.IsOn("dictation"))
+            {
+                if (_pages.TryGetValue("dictation", out var page) && page is DictationPage dictation) dictation.Hidden();
+                if (Svc.Dictation.Requested) _ = Svc.Dictation.StopAsync();
+            }
+            BuildNav();
+        }
+        if ((kind & (SettingsChange.Behavior | SettingsChange.Modules)) != 0) RegisterHotkeys();
         SetState(_st);          // retarget, nunca snap
         if ((kind & SettingsChange.Layout) != 0) RetargetSize();
         RefreshMini();
@@ -3486,7 +3515,7 @@ public sealed class IslandWindow : Window
         // O encerramento dos serviços já aguarda a câmera.
         if (_pageActive && CurrentPage() is { } page && page is not MirrorPage) page.Hidden();
         if (_pages.TryGetValue("mirror", out var mirrorPage) && mirrorPage is MirrorPage mirror)
-            mirror.DisconnectOnExit();
+            mirror.DisconnectAndCloseFullscreen();
         _pageActive = false;
         HideGuests();
         // SystemEvents, Settings, Hub e os serviços vivem mais que a janela: sem remover a inscrição eles

@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Text;
 using Microsoft.Win32;
 
 namespace TzIsland;
@@ -109,6 +110,10 @@ public static class Ipc
     /// <summary>Aceitadores em paralelo. Com um só (max 1 instância, recriada a cada leitura), quem
     /// conectava na janela entre a leitura e a recriação do pipe ficava sem atendimento.</summary>
     const int Workers = 4;
+    // A linha de comando do Windows pode ter 32 Ki caracteres; o JSON pode escapar cada
+    // caractere em até seis. O limite comporta esse caso sem aceitar mensagens ilimitadas.
+    internal const int MaxMessageChars = 256 * 1024;
+    static readonly TimeSpan ClientTimeout = TimeSpan.FromSeconds(5);
 
     public static void Send(IpcMessage m)
     {
@@ -154,14 +159,50 @@ public static class Ipc
                 using var s = new NamedPipeServerStream(PipeName, PipeDirection.In, Workers,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await s.WaitForConnectionAsync(token);
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+                deadline.CancelAfter(ClientTimeout);
                 using var r = new StreamReader(s);
-                var line = await r.ReadLineAsync(token);
-                if (line == null) continue;
-                var m = JsonSerializer.Deserialize<IpcMessage>(line);
-                if (m != null) onMessage(m);
+                try
+                {
+                    var line = await ReadBoundedLineAsync(r, MaxMessageChars, deadline.Token);
+                    if (line == null || deadline.IsCancellationRequested) continue;
+                    var m = JsonSerializer.Deserialize<IpcMessage>(line);
+                    if (m != null && !deadline.IsCancellationRequested) onMessage(m);
+                }
+                // Cada conexão atende uma única mensagem. Clientes que abandonam a leitura,
+                // enviam JSON inválido ou excedem o limite não ocupam o worker nem enchem o log.
+                catch (OperationCanceledException) when (deadline.IsCancellationRequested) { }
+                catch (JsonException) { }
+                catch (InvalidDataException) { }
+                catch (IOException) { }
             }
             catch (Exception) when (token.IsCancellationRequested) { return; }
-            catch { await Task.Delay(300); }
+            catch
+            {
+                try { await Task.Delay(300, token); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            }
+        }
+    }
+
+    /// <summary>Lê uma mensagem, limitando a alocação antes de encontrar o fim da linha.</summary>
+    internal static async Task<string?> ReadBoundedLineAsync(TextReader reader, int maxChars, CancellationToken token)
+    {
+        var buffer = new char[4096];
+        var line = new StringBuilder();
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            // Mesmo no limite, lê mais um caractere para distinguir terminador/EOF de excesso.
+            int count = await reader.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, maxChars - line.Length + 1)), token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            if (count == 0) return line.Length == 0 ? null : line.ToString();
+            int end = buffer.AsSpan(0, count).IndexOfAny('\r', '\n');
+            int length = end >= 0 ? end : count;
+            if (length > maxChars - line.Length) throw new InvalidDataException("Mensagem IPC acima do limite.");
+            line.Append(buffer, 0, length);
+            // O pipe fecha após a primeira mensagem; não é preciso consumir o LF restante de um CRLF.
+            if (end >= 0) return line.ToString();
         }
     }
 }

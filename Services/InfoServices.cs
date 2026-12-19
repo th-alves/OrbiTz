@@ -157,7 +157,10 @@ public sealed class CalendarService
     public int ExternalCount => _ics.Count;
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMinutes(30) };
-    bool _started, _stopped;
+    bool _started, _stopped, _suspended;
+    string[] _sources = Array.Empty<string>();
+    CancellationTokenSource? _refresh;
+    Task _refreshTask = Task.CompletedTask;
 
     public void Start()
     {
@@ -165,6 +168,7 @@ public sealed class CalendarService
         _started = true;
         _t.Tick += OnTick;
         _t.Start();
+        Settings.Changed += OnSettings;
         _ = RefreshIcsAsync();
     }
 
@@ -175,31 +179,95 @@ public sealed class CalendarService
         _stopped = true;
         _t.Stop();
         _t.Tick -= OnTick;
+        Settings.Changed -= OnSettings;
+        CancelRefresh();
         _local.Flush();
     }
 
     /// <summary>Modo economia: sem busca de ICS em segundo plano; ao sair, atualiza na hora.</summary>
-    public void Suspend() => _t.Stop();
-    public void Resume() { if (_stopped) return; if (!_t.IsEnabled) _t.Start(); _ = RefreshIcsAsync(); }
-
-    public async Task RefreshIcsAsync()
+    public void Suspend()
     {
-        if (_stopped || Settings.Ephemeral) return;
+        _suspended = true;
+        _t.Stop();
+        CancelRefresh();
+    }
+
+    public void Resume()
+    {
+        if (_stopped) return;
+        _suspended = false;
+        if (_started && !_t.IsEnabled) _t.Start();
+        _ = RefreshIcsAsync();
+    }
+
+    internal static string[] SourceSnapshot(IEnumerable<string>? urls) => (urls ?? Array.Empty<string>())
+        .Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u.Trim().Replace("webcal://", "https://", StringComparison.OrdinalIgnoreCase)).ToArray();
+
+    void OnSettings()
+    {
+        if (!UpdateSources()) return;
+        _ = RefreshIcsAsync();
+    }
+
+    bool UpdateSources()
+    {
+        var sources = SourceSnapshot(Settings.Current.IcsUrls);
+        if (_sources.SequenceEqual(sources, StringComparer.Ordinal)) return false;
+        CancelRefresh();
+        _sources = sources;
+        // Eventos de um calendário removido não podem permanecer visíveis durante a busca do novo link.
+        if (_ics.Count > 0) { _ics = new(); Changed?.Invoke(); }
+        return true;
+    }
+
+    void CancelRefresh()
+    {
+        var previous = _refresh;
+        _refresh = null;
+        previous?.Cancel();
+    }
+
+    public Task RefreshIcsAsync()
+    {
+        if (_stopped || Settings.Ephemeral) return Task.CompletedTask;
+        UpdateSources();
+        if (_suspended || _sources.Length == 0) return Task.CompletedTask;
+        // Tiques e atualizações manuais da mesma lista aguardam a busca já iniciada.
+        if (_refresh != null) return _refreshTask;
+        var request = new CancellationTokenSource();
+        _refresh = request;
+        return _refreshTask = RefreshSourcesAsync(_sources, request);
+    }
+
+    async Task RefreshSourcesAsync(string[] sources, CancellationTokenSource request)
+    {
+        var token = request.Token;
         var all = new List<CalEvent>();
-        foreach (var raw in Settings.Current.IcsUrls.Where(u => !string.IsNullOrWhiteSpace(u)))
+        try
         {
-            if (_stopped || Settings.Ephemeral) return;
-            try
+            foreach (var url in sources)
             {
-                var url = raw.Trim().Replace("webcal://", "https://", StringComparison.OrdinalIgnoreCase);
-                var text = await Http.GetStringAsync(url);
-                if (_stopped) return;
-                all.AddRange(ParseIcs(text, "Calendário externo"));
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    var text = await Http.GetStringAsync(url, token);
+                    token.ThrowIfCancellationRequested();
+                    all.AddRange(await Task.Run(() => ParseIcs(text, "Calendário externo"), token));
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+                catch (Exception e) { if (token.IsCancellationRequested) return; Log.Write(e); }
             }
-            catch (Exception e) { if (_stopped) return; Log.Write(e); }
+            if (_stopped || _suspended || Settings.Ephemeral || token.IsCancellationRequested || !ReferenceEquals(_refresh, request)
+                || !sources.SequenceEqual(SourceSnapshot(Settings.Current.IcsUrls), StringComparer.Ordinal)) return;
+            _ics = all;
+            Changed?.Invoke();
         }
-        _ics = all;
-        Changed?.Invoke();
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            if (ReferenceEquals(_refresh, request)) _refresh = null;
+            request.Dispose();
+        }
     }
 
     public List<CalEvent> Between(DateTime from, DateTime to) =>

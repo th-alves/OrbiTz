@@ -1,5 +1,6 @@
 using System.IO;
 using System.IO.Compression;
+using System.IO.Pipes;
 using System.Net.Http;
 using System.Text.Json;
 using System.Windows;
@@ -47,6 +48,7 @@ static class Program
 
     static int RunTests()
     {
+        CaptureRequestTests();
         Springs();
         ReduceMotion();
         Intensity();
@@ -74,6 +76,7 @@ static class Program
         TaskUndoAfterDue();
         LogRotation();
         Durations();
+        IpcReaderTests();
         DiagnosticsGroups();
         Supervisor();
         WelcomeSetting();
@@ -102,9 +105,45 @@ static class Program
         RepairMediaTests();
         DeleteUserDataTests();
         FileTrayDetectionTests();
+        DownloadMonitorTests();
         LoadToolSessionTests();
         Console.WriteLine($"\n{_pass} passaram, {_fail} falharam");
         return _fail == 0 ? 0 : 1;
+    }
+
+    static void CaptureRequestTests()
+    {
+        Console.WriteLine("captura: cancelamento e serialização");
+        var requests = new CaptureRequests();
+        var opening = requests.Request(true);
+        Check("pedido de abertura representa intenção ativa", requests.Wanted && requests.Current(opening));
+        requests.Gate.Wait();
+        try
+        {
+            var waiting = requests.Gate.WaitAsync(opening);
+            var stopping = requests.Request(false);
+            try { waiting.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
+            Check("parar invalida abertura e cancela espera pelo dispositivo", opening.IsCancellationRequested
+                && waiting.IsCanceled && !requests.Wanted && requests.Current(stopping));
+            var next = requests.Request(true);
+            requests.Failed(opening);
+            Check("falha tardia não desfaz nova abertura", requests.Wanted && requests.Current(next));
+            Check("troca aguarda exclusividade do dispositivo", !requests.Gate.WaitAsync(0).GetAwaiter().GetResult());
+            var closed = requests.Request(false, close: true);
+            Check("encerramento invalida abertura pendente", next.IsCancellationRequested && !requests.Wanted && requests.Current(closed));
+            Check("pedidos tardios não reativam nem invalidam encerramento", requests.Request(true).IsCancellationRequested
+                && requests.Request(false).IsCancellationRequested && requests.Current(closed));
+        }
+        finally { requests.Gate.Release(); }
+
+        var camera = new CameraService();
+        camera.ShutdownAsync().GetAwaiter().GetResult();
+        camera.StartAsync(null).GetAwaiter().GetResult();
+        Check("câmera encerrada rejeita abertura tardia sem ativar hardware", !camera.Requested && !camera.IsOn && camera.Frame == null);
+        var dictation = new DictationService();
+        dictation.ShutdownAsync().GetAwaiter().GetResult();
+        dictation.ToggleAsync().GetAwaiter().GetResult();
+        Check("ditado encerrado rejeita atalho tardio sem ativar hardware", !dictation.Requested && !dictation.Listening);
     }
 
     static void WindowsNotificationDeduplication()
@@ -207,6 +246,13 @@ static class Program
     {
         Console.WriteLine("mídia: pílula e supressão");
         Check("timeline sem sessão retorna posição e duração zero", MediaService.ReadTimeline(null, true) == (0.0, 0.0, false));
+        var now = DateTime.Now;
+        var timeout = TimeSpan.FromSeconds(30);
+        Check("reprodução sem novos eventos não caracteriza falha de mídia", !MediaService.NeedsRestart(true, false, null, now.AddHours(3), timeout));
+        Check("refresh dentro do prazo não caracteriza falha de mídia", !MediaService.NeedsRestart(true, false, now, now.AddSeconds(29), timeout));
+        Check("refresh pendente além do prazo caracteriza falha de mídia", MediaService.NeedsRestart(true, false, now, now.AddSeconds(31), timeout));
+        Check("SMTC ausente ou erro real exige reinício", MediaService.NeedsRestart(false, false, null, now, timeout)
+            && MediaService.NeedsRestart(true, true, null, now, timeout));
         var media = Svc.Media;
         var modules = Settings.Current.Modules;
         bool hadModule = modules.TryGetValue("media", out bool module);
@@ -730,6 +776,68 @@ static class Program
                 service.DetectedAsync(path, "Capturas de tela", lifetime.Token).IsCompleted);
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    static void DownloadMonitorTests()
+    {
+        Console.WriteLine("downloads: progresso, conclusão e pausa");
+        var monitor = new DownloadMonitor();
+        string directory = Path.Combine(Path.GetTempPath(), "downloads-fixture");
+        string first = Path.Combine(directory, "primeiro.zip"), second = Path.Combine(directory, "segundo.zip");
+        string a = first + ".crdownload", b = second + ".part";
+        DateTime start = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        DateTime At(int seconds) => start.AddSeconds(seconds);
+        int initialGeneration = monitor.Generation;
+        Check("configuração inicial inaugura uma geração", monitor.Reconfigure(directory) && monitor.Generation != initialGeneration);
+        bool Scan(int seconds, params (string path, long len)[] entries) =>
+            monitor.ApplySnapshot(monitor.Generation, entries, At(seconds), seconds * System.Diagnostics.Stopwatch.Frequency);
+        try
+        {
+            Scan(0, (a, 100), (b, 200));
+            Check("reconhece dois temporários já presentes no primeiro scan", monitor.Count == 2 && monitor.TotalBytes == 300);
+            Scan(1, (a, 200), (b, 400));
+            Check("velocidade e bytes somam os downloads ativos", monitor.Count == 2 && monitor.TotalBytes == 600 && monitor.TotalSpeed > 0);
+            Check("arquivo final sem relação não conclui downloads", !monitor.ApplyCompletion(Path.Combine(directory, "copiado.txt"), null, At(1))
+                && monitor.Count == 2 && monitor.FinishedAt == DateTime.MinValue);
+
+            int beforeRename = monitor.Generation;
+            Check("rename do primeiro temporário mantém o segundo ativo", monitor.ApplyCompletion(first, a, At(2))
+                && monitor.Count == 1 && monitor.TotalBytes == 400 && monitor.FinishedAt == DateTime.MinValue);
+            Check("scan anterior ao rename não repõe o temporário removido", !monitor.ApplySnapshot(beforeRename,
+                new[] { (a, 200L), (b, 400L) }, At(2), 2 * System.Diagnostics.Stopwatch.Frequency) && monitor.Count == 1);
+            Scan(3, (b, 500));
+            Check("arquivo final aparecendo cedo ainda não conclui temporário ativo", monitor.ApplyCompletion(second, null, At(3))
+                && monitor.Count == 1 && monitor.FinishedAt == DateTime.MinValue);
+            Scan(4);
+            Check("último temporário ausente com final associado conclui progresso", monitor.Count == 0 && monitor.FinishedAt == At(4));
+            Scan(6);
+            Check("brilho de conclusão expira", monitor.FinishedAt == DateTime.MinValue);
+
+            Scan(10, (a, 300));
+            Scan(11, (a, 400));
+            Scan(12);
+            Check("temporário ausente sem arquivo final associado não conclui progresso", monitor.Count == 0 && monitor.FinishedAt == DateTime.MinValue);
+            Check("final detectado após scan ainda conclui temporário correspondente", monitor.ApplyCompletion(first, null, At(13))
+                && monitor.Count == 0 && monitor.FinishedAt == At(13));
+
+            Scan(20, (b, 100));
+            Scan(21, (b, 500));
+            for (int secondTick = 27; secondTick <= 30; secondTick++) Scan(secondTick, (b, 500));
+            Check("quatro scans sem atividade entram em repouso mesmo com temporário pausado", monitor.IsIdle && monitor.Count == 0);
+            Scan(60, (b, 500));
+            Check("reativação sem crescimento não sinaliza download ativo", monitor.Count == 0 && monitor.FinishedAt == DateTime.MinValue);
+            Scan(61, (b, 600));
+            Check("retomada do download usa baseline preservada", monitor.Count == 1 && monitor.TotalBytes == 600 && !monitor.IsIdle);
+
+            int oldGeneration = monitor.Generation;
+            Check("trocar pasta limpa estado e invalida scans anteriores", monitor.Reconfigure(directory + "-nova")
+                && monitor.Count == 0 && monitor.TotalBytes == 0 && monitor.FinishedAt == DateTime.MinValue
+                && !monitor.ApplySnapshot(oldGeneration, new[] { (b, 1000L) }, At(62), 62 * System.Diagnostics.Stopwatch.Frequency));
+            Check("configurar novamente a mesma pasta preserva geração", !monitor.Reconfigure(directory + "-nova"));
+            monitor.Reconfigure(null);
+            Check("desativar progresso ignora scans e conclusão", !Scan(63, (a, 500)) && !monitor.ApplyCompletion(first, a, At(63)));
+        }
+        finally { monitor.Stop(); }
     }
 
     static void LoadToolSessionTests()
@@ -1709,6 +1817,58 @@ static class Program
         Diagnostics.Clear();
     }
 
+    static void IpcReaderTests()
+    {
+        Console.WriteLine("IPC: leitura limitada e cancelamento");
+        string? Read(string text, int limit = 16, CancellationToken token = default)
+        {
+            using var reader = new StringReader(text);
+            return Ipc.ReadBoundedLineAsync(reader, limit, token).GetAwaiter().GetResult();
+        }
+
+        Check("IPC aceita linha terminada por LF", Read("mensagem\noutra") == "mensagem");
+        Check("IPC aceita linha terminada por CRLF", Read("mensagem\r\noutra") == "mensagem");
+        Check("IPC aceita CR sozinho", Read("mensagem\routra") == "mensagem");
+        Check("IPC aceita mensagem final sem quebra de linha", Read("mensagem") == "mensagem");
+        Check("IPC distingue EOF vazio de linha vazia", Read("") == null && Read("\n") == "");
+
+        string full = new('x', Ipc.MaxMessageChars);
+        Check("IPC aceita o limite exato com quebra de linha ou EOF", Read(full + "\r\n", Ipc.MaxMessageChars) == full && Read(full, Ipc.MaxMessageChars) == full);
+        bool exceeded = false;
+        try { Read(full + "x\n", Ipc.MaxMessageChars); }
+        catch (InvalidDataException) { exceeded = true; }
+        Check("IPC recusa mais de 256 Ki caracteres sem materializar linha ilimitada", exceeded);
+
+        string command = JsonSerializer.Serialize(new IpcMessage { Type = "notify", Text = new string('\uFFFF', 32767) });
+        Check("IPC aceita linha de comando extensa que o JSON escapa", Read(command + "\n", Ipc.MaxMessageChars) == command);
+
+        using var interrupted = new CancellationTokenSource();
+        interrupted.Cancel();
+        bool cancelled = false;
+        try { Read("mensagem", token: interrupted.Token); }
+        catch (OperationCanceledException) { cancelled = true; }
+        Check("IPC honra cancelamento antes de iniciar a leitura", cancelled);
+
+        // Nome privado por execução: não disputa o pipe do TzIsland nem envia mensagens à instância real.
+        string pipeName = "TzIsland.Tests." + Guid.NewGuid().ToString("N");
+        using var server = new NamedPipeServerStream(pipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.Out, PipeOptions.Asynchronous);
+        using var connectDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var connected = server.WaitForConnectionAsync(connectDeadline.Token);
+        client.Connect(3000);
+        connected.GetAwaiter().GetResult();
+        using var streamReader = new StreamReader(server);
+        using var readDeadline = new CancellationTokenSource();
+        var reading = Ipc.ReadBoundedLineAsync(streamReader, Ipc.MaxMessageChars, readDeadline.Token);
+        readDeadline.CancelAfter(50);
+        cancelled = false;
+        try { reading.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult(); }
+        catch (OperationCanceledException) { cancelled = true; }
+        catch (TimeoutException) { }
+        Check("IPC cancela leitura realmente bloqueada por cliente conectado sem mensagem", cancelled);
+    }
+
     static void Supervisor()
     {
         Console.WriteLine("supervisor de serviços");
@@ -1756,11 +1916,34 @@ static class Program
         // Reinício que trava (SMTC pendurado) não pode prender o supervisor.
         Health.RestartTimeout = TimeSpan.FromMilliseconds(50);
         int hangCalls = 0;
-        var hang = Health.Track("travado", "Travado", broken: () => true, restart: () => { hangCalls++; return new TaskCompletionSource().Task; });
-        Health.TickAsync(t0.AddHours(2)).GetAwaiter().GetResult();
+        bool hanging = true;
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hang = Health.Track("travado", "Travado", broken: () => hanging,
+            restart: () => ++hangCalls == 1 ? pending.Task : Task.CompletedTask);
+        var waiting = Health.TickAsync(t0.AddHours(2));
+        var overlapping = Health.TickAsync(t0.AddHours(3));
+        Check("tique concorrente não abre outro reinício", overlapping.IsCompleted && hangCalls == 1);
+        waiting.GetAwaiter().GetResult();
         Check("reinício travado não bloqueia o passo", hangCalls == 1, $"n={hangCalls}");
         Check("o prazo vira uma falha registrada", hang.LastError.Contains("sem resposta"), hang.LastError);
+        Health.TickAsync(t0.AddHours(3)).GetAwaiter().GetResult();
+        Check("prazo expirado não permite reiniciar enquanto a tarefa original roda", hangCalls == 1 && hang.Restarts == 1 && hang.RestartPending);
+        pending.SetException(new IOException("falha tardia do serviço de teste"));
+        Health.TickAsync(t0.AddHours(4)).GetAwaiter().GetResult();
+        Check("falha tardia libera próxima tentativa sem sobreposição", hangCalls == 2 && hang.Restarts == 2 && !hang.RestartPending);
+        hanging = false;
         Health.RestartTimeout = TimeSpan.FromSeconds(30);
+
+        var blocking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int afterStop = 0;
+        var blocker = Health.Track("parada-bloqueada", "Parada bloqueada", broken: () => !blocking.Task.IsCompleted, restart: () => blocking.Task);
+        Health.Track("depois-da-parada", "Depois da parada", broken: () => true, restart: () => { afterStop++; return Task.CompletedTask; });
+        var stopping = Health.TickAsync(t0.AddHours(5));
+        Check("supervisor espera tarefa em andamento", blocker.RestartPending);
+        Health.Stop();
+        blocking.SetResult();
+        stopping.GetAwaiter().GetResult();
+        Check("parar supervisor impede abrir os próximos reinícios do tique", afterStop == 0);
     }
 
     static void WelcomeSetting()

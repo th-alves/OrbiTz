@@ -24,7 +24,10 @@ public sealed class LyricsService
 
     static string CacheDir => Path.Combine(Settings.DataDir, "lyrics");
     string _key = "";
-    int _gen;
+    readonly object _requestGate = new();
+    CancellationTokenSource? _request;
+    bool _watchingSettings;
+    volatile bool _stopped;
 
     public LyricsState State { get; private set; } = LyricsState.Idle;
     public IReadOnlyList<LyricLine> Lines { get; private set; } = Array.Empty<LyricLine>();
@@ -35,15 +38,47 @@ public sealed class LyricsService
     /// <summary>Pede a letra da faixa. Chamadas repetidas para a mesma faixa não refazem a busca.</summary>
     public void Request(string title, string artist, string album, double durationSec)
     {
-        if (Settings.Ephemeral || !Settings.Current.LyricsEnabled || string.IsNullOrWhiteSpace(title)) { Set(LyricsState.Idle, null, "", ""); _key = ""; return; }
+        if (_stopped) return;
+        if (!_watchingSettings) { Settings.Changed += OnSettings; _watchingSettings = true; }
+        if (!Enabled || string.IsNullOrWhiteSpace(title)) { ResetRequest(); return; }
         var (t, a) = Clean(title, artist);
         string key = (t + "|" + a).ToLowerInvariant();
         if (key == _key && State != LyricsState.Error) return;
+        CancelRequest();
         _key = key; ForTitle = title;
-        int gen = ++_gen;
         if (TryCache(key, out var cached)) { Apply(cached!); return; }
+        var request = new CancellationTokenSource();
+        lock (_requestGate) _request = request;
         Set(LyricsState.Loading, null, "", "");
-        _ = Task.Run(() => Fetch(gen, key, t, a, album, durationSec));
+        _ = Task.Run(() => Fetch(request, key, t, a, album, durationSec));
+    }
+
+    bool Enabled => !_stopped && !Settings.Ephemeral && Settings.Current.LyricsEnabled;
+
+    void OnSettings() { if (!Enabled) ResetRequest(); }
+
+    void ResetRequest()
+    {
+        CancelRequest();
+        _key = ForTitle = "";
+        if (State != LyricsState.Idle) Set(LyricsState.Idle, null, "", "");
+    }
+
+    void CancelRequest()
+    {
+        lock (_requestGate)
+        {
+            _request?.Cancel();
+            _request = null;
+        }
+    }
+
+    public void Stop()
+    {
+        _stopped = true;
+        if (_watchingSettings) Settings.Changed -= OnSettings;
+        _watchingSettings = false;
+        CancelRequest();
     }
 
     /// <summary>Índice da linha atual para a posição dada (−1 antes da primeira).</summary>
@@ -58,24 +93,26 @@ public sealed class LyricsService
     // ---------------- busca ----------------
     sealed class Dto { public double Duration { get; set; } public bool Instrumental { get; set; } public string? PlainLyrics { get; set; } public string? SyncedLyrics { get; set; } }
 
-    async Task Fetch(int gen, string key, string title, string artist, string album, double dur)
+    async Task Fetch(CancellationTokenSource request, string key, string title, string artist, string album, double dur)
     {
+        var token = request.Token;
         try
         {
+            token.ThrowIfCancellationRequested();
             Dto? hit = null;
             string q = $"track_name={Uri.EscapeDataString(title)}&artist_name={Uri.EscapeDataString(artist)}";
             if (album.Length > 0) q += $"&album_name={Uri.EscapeDataString(album)}";
             if (dur > 0) q += $"&duration={(int)Math.Round(dur)}";
-            using (var r = await Http.GetAsync("https://lrclib.net/api/get?" + q))
+            using (var r = await Http.GetAsync("https://lrclib.net/api/get?" + q, token))
             {
-                if (r.IsSuccessStatusCode) hit = JsonSerializer.Deserialize<Dto>(await r.Content.ReadAsStringAsync(), Json);
+                if (r.IsSuccessStatusCode) hit = JsonSerializer.Deserialize<Dto>(await r.Content.ReadAsStringAsync(token), Json);
                 else if ((int)r.StatusCode != 404) throw new HttpRequestException("LRCLIB " + (int)r.StatusCode);
             }
             if (hit == null || (string.IsNullOrWhiteSpace(hit.SyncedLyrics) && string.IsNullOrWhiteSpace(hit.PlainLyrics) && !hit.Instrumental))
             {
                 // busca aproximada (título do YouTube costuma vir diferente do cadastro da música)
                 string sq = $"track_name={Uri.EscapeDataString(title)}" + (artist.Length > 0 ? $"&artist_name={Uri.EscapeDataString(artist)}" : "");
-                var arr = JsonSerializer.Deserialize<List<Dto>>(await Http.GetStringAsync("https://lrclib.net/api/search?" + sq), Json) ?? new();
+                var arr = JsonSerializer.Deserialize<List<Dto>>(await Http.GetStringAsync("https://lrclib.net/api/search?" + sq, token), Json) ?? new();
                 hit = arr.Where(x => !string.IsNullOrWhiteSpace(x.SyncedLyrics) || !string.IsNullOrWhiteSpace(x.PlainLyrics) || x.Instrumental)
                          .OrderBy(x => string.IsNullOrWhiteSpace(x.SyncedLyrics) ? 1 : 0)
                          .ThenBy(x => dur > 0 ? Math.Abs(x.Duration - dur) : 0)
@@ -85,14 +122,40 @@ public sealed class LyricsService
                     : hit.Instrumental ? new Cached { Kind = "instrumental" }
                     : !string.IsNullOrWhiteSpace(hit.SyncedLyrics) ? new Cached { Kind = "synced", Text = hit.SyncedLyrics }
                     : new Cached { Kind = "plain", Text = hit.PlainLyrics };
-            SaveCache(key, res);
-            await Application.Current.Dispatcher.InvokeAsync(() => { if (gen == _gen) Apply(res); });
+            token.ThrowIfCancellationRequested();
+            SaveCache(request, key, res);
+            await PublishAsync(request, () => Apply(res));
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception e)
         {
+            if (token.IsCancellationRequested || !Enabled) return;
             Log.Write("letra: " + e.Message);
-            await Application.Current.Dispatcher.InvokeAsync(() => { if (gen == _gen) Set(LyricsState.Error, null, "", ""); });
+            await PublishAsync(request, () => Set(LyricsState.Error, null, "", ""));
         }
+        finally
+        {
+            lock (_requestGate)
+            {
+                if (ReferenceEquals(_request, request)) _request = null;
+                request.Dispose();
+            }
+        }
+    }
+
+    async Task PublishAsync(CancellationTokenSource request, Action publish)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.HasShutdownStarted) return;
+        try
+        {
+            await dispatcher.InvokeAsync(() =>
+            {
+                if (!request.IsCancellationRequested && Enabled) publish();
+            }, DispatcherPriority.Normal, request.Token);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested || dispatcher.HasShutdownStarted) { }
+        catch (Exception e) { Log.Write(e); }
     }
 
     static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
@@ -181,14 +244,15 @@ public sealed class LyricsService
         catch { return false; }
     }
 
-    static void SaveCache(string key, Cached c)
+    void SaveCache(CancellationTokenSource request, string key, Cached c)
     {
         try
         {
             lock (Settings.WriteGate)
+            lock (_requestGate)
             {
-                // Uma resposta HTTP tardia não pode recriar o cache após a exclusão dos dados.
-                if (Settings.Ephemeral) return;
+                // Cancelamento e fechamento não podem recriar o cache de uma busca obsoleta.
+                if (!Enabled || request.IsCancellationRequested || !ReferenceEquals(_request, request)) return;
                 Directory.CreateDirectory(CacheDir);
                 File.WriteAllText(CachePath(key), JsonSerializer.Serialize(c));
             }

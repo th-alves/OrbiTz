@@ -12,7 +12,11 @@ public sealed class MediaService
     GlobalSystemMediaTransportControlsSession? _s;
     readonly List<GlobalSystemMediaTransportControlsSession> _attached = new();
     int _gen;   // geração do refresh: um pedido mais novo descarta o resultado atrasado do anterior
-    DateTime _okAt;   // último refresh bem-sucedido: detecta SMTC travado
+    readonly CancellationTokenSource _lifetime = new();
+    Task? _startTask;
+    CancellationTokenSource? _refreshCancellation;
+    DateTime? _refreshSince;
+    bool _managerFailed, _refreshFailed, _playbackFailed;
     // Status "tocando" por sessão: GetPlaybackInfo() é uma chamada ao player e não pode ser repetida a cada Pick().
     readonly Dictionary<GlobalSystemMediaTransportControlsSession, bool> _playing = new(RefSession.Instance);
     bool _dirtyProps, _dirtyPlayback;   // o que mudou desde o último refresh (só na thread de UI)
@@ -56,15 +60,49 @@ public sealed class MediaService
     public MediaService() => Health.Track("media", "Mídia (SMTC)",
         enabled: () => !Suppressed && !_stopped, broken: Broken, restart: () => StartAsync());
 
-    /// <summary>Sem gerenciador = SMTC indisponível; tocando e sem refresh há 3 min = travado.</summary>
-    bool Broken() => _mgr == null || (Playing && DateTime.Now - _okAt > TimeSpan.FromMinutes(3));
+    // Uma faixa longa pode tocar normalmente sem emitir eventos. Só uma falha real ou uma
+    // operação que não retornou no prazo sinaliza que é preciso recuperar o serviço.
+    bool Broken() => NeedsRestart(_mgr != null, _managerFailed || _refreshFailed || _playbackFailed, _refreshSince, DateTime.Now, Health.RestartTimeout);
 
-    public async Task StartAsync()
+    internal static bool NeedsRestart(bool hasManager, bool failed, DateTime? refreshSince, DateTime now, TimeSpan timeout) =>
+        !hasManager || failed || (refreshSince is { } start && now - start >= timeout);
+
+    void MarkOk()
+    {
+        if (!_managerFailed && !_refreshFailed && !_playbackFailed) Health.Ok("media");
+    }
+
+    void ReportFailure(Exception error)
     {
         if (_stopped) return;
+        Log.Write(error);
+        Health.Fail("media", error.Message);
+    }
+
+    void InvalidateRefresh()
+    {
+        ++_gen;
+        var cancellation = _refreshCancellation;
+        _refreshCancellation = null;
+        _refreshSince = null;
+        try { cancellation?.Cancel(); } catch (Exception e) { Log.Write(e); }
+    }
+
+    public Task StartAsync()
+    {
+        if (_stopped) return Task.CompletedTask;
+        // A inicialização e os reinícios do supervisor partem do mesmo Dispatcher.
+        if (_startTask is { IsCompleted: false }) return _startTask;
+        return _startTask = StartCoreAsync();
+    }
+
+    async Task StartCoreAsync()
+    {
         try
         {
-            var mgr = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            cancellation.CancelAfter(Health.RestartTimeout);
+            var mgr = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask(cancellation.Token);
             if (_stopped) return;
             // O gerenciador do SMTC é um singleton do processo: reiniciar não pode empilhar handlers no mesmo objeto.
             if (!ReferenceEquals(mgr, _mgr))
@@ -76,14 +114,15 @@ public sealed class MediaService
             }
             Attach();
         }
-        catch (Exception e) { if (!_stopped) { Log.Write(e); Health.Fail("media", e.Message); } }
+        catch (Exception e) { _managerFailed = true; ReportFailure(e); }
     }
 
     public void Stop()
     {
         if (_stopped) return;
         _stopped = true;
-        ++_gen;
+        try { _lifetime.Cancel(); } catch (Exception e) { Log.Write(e); }
+        InvalidateRefresh();
         if (_debT != null)
         {
             _debT.Stop();
@@ -110,9 +149,9 @@ public sealed class MediaService
     }
 
     void OnManagerSession(GlobalSystemMediaTransportControlsSessionManager m, CurrentSessionChangedEventArgs a)
-    { if (!_stopped) _ = Ui.InvokeAsync(Attach); }
+    { if (!_stopped) _ = Ui.InvokeAsync(() => { if (ReferenceEquals(m, _mgr)) Attach(); }); }
     void OnManagerSessions(GlobalSystemMediaTransportControlsSessionManager m, SessionsChangedEventArgs a)
-    { if (!_stopped) _ = Ui.InvokeAsync(Attach); }
+    { if (!_stopped) _ = Ui.InvokeAsync(() => { if (ReferenceEquals(m, _mgr)) Attach(); }); }
 
     /// <summary>
     /// O Windows tem UMA "sessão atual", mas navegadores (YouTube) e players convivem: se o Spotify estiver aberto/pausado,
@@ -122,19 +161,21 @@ public sealed class MediaService
     void Attach()
     {
         if (_stopped) return;
-        foreach (var o in _attached) { o.MediaPropertiesChanged -= OnProps; o.PlaybackInfoChanged -= OnPlayback; }
-        _attached.Clear();
+        InvalidateRefresh();
         try
         {
+            foreach (var o in _attached) { o.MediaPropertiesChanged -= OnProps; o.PlaybackInfoChanged -= OnPlayback; }
+            _attached.Clear();
             if (_mgr != null)
                 foreach (var n in _mgr.GetSessions()) { n.MediaPropertiesChanged += OnProps; n.PlaybackInfoChanged += OnPlayback; _attached.Add(n); }
+            _playing.Clear();
+            foreach (var n in _attached) _playing[n] = ReadPlaying(n);
+            _dirtyProps = _dirtyPlayback = false;
+            _managerFailed = false;
+            _s = Pick();
+            _ = RefreshAsync();
         }
-        catch (Exception e) { Log.Write(e); }
-        _playing.Clear();
-        foreach (var n in _attached) _playing[n] = ReadPlaying(n);
-        _dirtyProps = _dirtyPlayback = false;
-        _s = Pick();
-        _ = RefreshAsync();
+        catch (Exception e) { _managerFailed = true; ReportFailure(e); }
     }
 
     /// <summary>Lê o status "tocando" de uma sessão; falha de leitura conta como pausada.</summary>
@@ -155,7 +196,8 @@ public sealed class MediaService
     GlobalSystemMediaTransportControlsSession? Pick()
     {
         GlobalSystemMediaTransportControlsSession? cur = null;
-        try { cur = _mgr?.GetCurrentSession(); } catch { }
+        try { cur = _mgr?.GetCurrentSession(); }
+        catch (Exception e) { _managerFailed = true; ReportFailure(e); }
         try
         {
             var playing = _attached.Where(IsPlaying).ToList();
@@ -233,8 +275,8 @@ public sealed class MediaService
     void RefreshPlayback()
     {
         if (_s == null) { _ = RefreshAsync(); return; }
-        try { ReadPlayback(_s); _okAt = DateTime.Now; Health.Ok("media"); }
-        catch (Exception e) { Log.Write(e); Health.Fail("media", e.Message); _sig = null; }
+        try { ReadPlayback(_s); _playbackFailed = false; MarkOk(); }
+        catch (Exception e) { _playbackFailed = true; ReportFailure(e); _sig = null; }
         Emit();
     }
 
@@ -262,21 +304,27 @@ public sealed class MediaService
     async Task RefreshAsync()
     {
         if (_stopped) return;
-        int gen = ++_gen;
+        InvalidateRefresh();
+        int gen = _gen;
         var s = _s;
         HasSession = s != null;
         if (s == null)
         {
             Title = Artist = Album = App = AppId = ""; Cover = null; Playing = false; Accent = Colors.White;
             _sig = null; _coverKey = default; _dom = null;
-            _okAt = DateTime.Now; Health.Ok("media");   // "sem sessão" é um estado válido, não uma falha
+            _refreshFailed = _playbackFailed = false;
+            if (_mgr != null) MarkOk();   // "sem sessão" é um estado válido, não uma falha
             Changed?.Invoke();
             return;
         }
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _refreshCancellation = cancellation;
+        _refreshSince = DateTime.Now;
+        cancellation.CancelAfter(Health.RestartTimeout);
         try
         {
-            var p = await s.TryGetMediaPropertiesAsync();
-            if (_stopped) return;
+            var p = await s.TryGetMediaPropertiesAsync().AsTask(cancellation.Token);
+            if (_stopped || gen != _gen) return;
             // A capa só é copiada e decodificada (e a cor dominante recalculada) quando a faixa muda: play/pause,
             // seek e eventos repetidos do navegador reaproveitam a capa que já está na memória.
             var key = (s.SourceAppUserModelId ?? "", p.Title ?? "", p.Artist ?? "", p.AlbumTitle ?? "");
@@ -284,13 +332,15 @@ public sealed class MediaService
             bool reload = cover == null;
             if (reload)
             {
-                cover = await LoadAsync(p.Thumbnail);
+                cover = await LoadAsync(p.Thumbnail, cancellation.Token);
+                if (_stopped || gen != _gen) return;
                 // Chrome manda o próprio logotipo no lugar da arte quando o site não publica uma (é o caso do
                 // YouTube): a URL da aba ativa dá o id e a miniatura vem de i.ytimg.com.
                 if (!Settings.Ephemeral && YouTubeArt.IsChrome(s.SourceAppUserModelId))
                     cover = await YouTubeArt.CoverAsync(p.Title) ?? cover;
             }
             if (gen != _gen) return;        // pedido mais novo já partiu: não mistura capa nova com título velho
+            cancellation.Token.ThrowIfCancellationRequested();
             if (reload) { _coverKey = key; _dom = null; }
             if (cover != null) { _coverTries = 0; _coverTryAt = default; }   // chegou: zera o espaçamento da próxima espera
             Title = p.Title ?? ""; Artist = p.Artist ?? ""; Album = p.AlbumTitle ?? "";
@@ -300,9 +350,18 @@ public sealed class MediaService
             if (!Settings.Current.DynamicCoverColor || cover == null) Accent = Colors.White;
             else { _dom ??= CoverColor.Dominant(cover); Accent = _dom.Value; }
             ReadPlayback(s);
-            _okAt = DateTime.Now; Health.Ok("media");
+            _refreshFailed = _playbackFailed = false;
+            MarkOk();
         }
-        catch (Exception e) { if (_stopped) return; Log.Write(e); Health.Fail("media", e.Message); _sig = null; }   // nada foi escrito: o Changed abaixo só repinta o estado atual
+        catch (Exception e) { if (_stopped || gen != _gen) return; _refreshFailed = true; ReportFailure(e); _sig = null; }   // o Changed abaixo repinta o estado atual
+        finally
+        {
+            if (ReferenceEquals(_refreshCancellation, cancellation))
+            {
+                _refreshCancellation = null;
+                _refreshSince = null;
+            }
+        }
         Emit();
     }
 
@@ -314,18 +373,19 @@ public sealed class MediaService
         return n.Contains('.') ? n[(n.LastIndexOf('.') + 1)..] : n;
     }
 
-    static async Task<BitmapImage?> LoadAsync(IRandomAccessStreamReference? r)
+    static async Task<BitmapImage?> LoadAsync(IRandomAccessStreamReference? r, CancellationToken token)
     {
         if (r == null) return null;
         try
         {
-            using var rs = await r.OpenReadAsync();
+            using var rs = await r.OpenReadAsync().AsTask(token);
             using var st = rs.AsStreamForRead();
             using var ms = new MemoryStream();   // OnLoad já decodificou: o buffer pode ser liberado ao sair
-            await st.CopyToAsync(ms);
+            await st.CopyToAsync(ms, token);
             ms.Position = 0;
             return Decode(ms);
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch { return null; }
     }
 
@@ -354,7 +414,7 @@ public sealed class MediaService
     /// </summary>
     public void PollCover()
     {
-        if (_s == null || Cover != null || DateTime.Now < _coverTryAt) return;
+        if (_stopped || _refreshCancellation != null || _s == null || Cover != null || DateTime.Now < _coverTryAt) return;
         _coverTryAt = DateTime.Now.AddSeconds(Math.Min(30, 2 << Math.Min(_coverTries++, 4)));
         _ = RefreshAsync();
     }
@@ -387,11 +447,11 @@ public sealed class MediaService
         catch { return (0, 0, false); }
     }
 
-    public async void PlayPause() { if (_s != null) await _s.TryTogglePlayPauseAsync(); }
-    public async void Next() { if (_s != null) await _s.TrySkipNextAsync(); }
-    public async void Prev() { if (_s != null) await _s.TrySkipPreviousAsync(); }
-    public async void ToggleShuffle() { if (_s != null) await _s.TryChangeShuffleActiveAsync(!Shuffle); }
-    public async void CycleRepeat()
+    public void PlayPause() => _ = ExecuteAsync("reproduzir/pausar", s => s.TryTogglePlayPauseAsync());
+    public void Next() => _ = ExecuteAsync("próxima faixa", s => s.TrySkipNextAsync());
+    public void Prev() => _ = ExecuteAsync("faixa anterior", s => s.TrySkipPreviousAsync());
+    public void ToggleShuffle() => _ = ExecuteAsync("modo aleatório", s => s.TryChangeShuffleActiveAsync(!Shuffle));
+    public void CycleRepeat()
     {
         if (_s == null) return;
         var next = Repeat switch
@@ -400,7 +460,27 @@ public sealed class MediaService
             MediaPlaybackAutoRepeatMode.List => MediaPlaybackAutoRepeatMode.Track,
             _ => MediaPlaybackAutoRepeatMode.None
         };
-        await _s.TryChangeAutoRepeatModeAsync(next);
+        _ = ExecuteAsync("repetição", s => s.TryChangeAutoRepeatModeAsync(next));
+    }
+
+    async Task ExecuteAsync(string description, Func<GlobalSystemMediaTransportControlsSession, Windows.Foundation.IAsyncOperation<bool>> command)
+    {
+        var session = _s;
+        if (_stopped || session == null) return;
+        try
+        {
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            cancellation.CancelAfter(Health.RestartTimeout);
+            if (await command(session).AsTask(cancellation.Token) || _stopped || !ReferenceEquals(session, _s)) return;
+            // Uma recusa do player (por exemplo, próxima faixa indisponível) não derruba o SMTC.
+            string message = "O player recusou o comando de " + description + ".";
+            Health.Fail("media", message);
+            Log.Write("mídia: " + message);
+        }
+        catch (Exception e)
+        {
+            if (!_stopped && ReferenceEquals(session, _s)) { _playbackFailed = true; ReportFailure(e); }
+        }
     }
 }
 

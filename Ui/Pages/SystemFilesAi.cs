@@ -634,8 +634,8 @@ public sealed class MirrorPage : PageBase
     readonly StackPanel _fpsBox = new();
     List<(string Id, string Name)> _cams = new();
     Window? _fullscreen;
-    int _idx;
-    bool _busy, _fmtBusy;
+    int _idx, _generation;
+    bool _active, _busy, _fmtBusy;
 
     public MirrorPage()
     {
@@ -686,12 +686,20 @@ public sealed class MirrorPage : PageBase
         Root.Children.Add(g);
     }
 
-    public override bool KeepOpen => Svc.Camera.IsOn;
+    public override bool KeepOpen => Svc.Camera.Requested;
 
     public override async void Shown()
     {
+        if (_active) return;
+        _active = true;
+        int generation = ++_generation;
         Svc.Camera.FrameUpdated += OnFrame; Svc.Camera.StateChanged += OnState;
-        _cams = await Svc.Camera.ListAsync();
+        _cams.Clear(); _idx = 0;
+        _cam.Text = "Consultando câmeras…";
+        OnState();
+        var cameras = await Svc.Camera.ListAsync();
+        if (!Current(generation)) return;
+        _cams = cameras;
         _idx = Math.Max(0, _cams.FindIndex(c => c.Id == Settings.Current.LastCameraId));
         SyncCam(); OnState();
     }
@@ -704,12 +712,19 @@ public sealed class MirrorPage : PageBase
 
     void DisconnectView()
     {
+        _active = false;
+        ++_generation;
+        _busy = _fmtBusy = false;
         Svc.Camera.FrameUpdated -= OnFrame; Svc.Camera.StateChanged -= OnState;
         _res.Close(); _fps.Close();   // popup é uma janela separada: sair da página com ele aberto o deixaria solto na tela
+        _view.Source = null;
     }
 
-    // No encerramento do app, só desconecta a UI. O serviço é parado pelo Svc, que aguarda sua conclusão.
-    internal void DisconnectOnExit()
+    bool Current(int generation) => _active && _generation == generation && Settings.Current.IsOn("mirror");
+
+    // Desativar o módulo/encerrar o app também fecha a janela de tela cheia.
+    // O serviço é parado por quem desativou o módulo ou pelo Svc no encerramento.
+    internal void DisconnectAndCloseFullscreen()
     {
         DisconnectView();
         _fullscreen?.Close();
@@ -717,6 +732,7 @@ public sealed class MirrorPage : PageBase
 
     void OnFrame()
     {
+        if (!_active || _busy || _fmtBusy) return;
         _view.Source = Svc.Camera.Frame;
         if (Svc.Camera.Frame is { PixelHeight: > 0 } f)
         {
@@ -736,16 +752,16 @@ public sealed class MirrorPage : PageBase
     }
 
     /// <summary>Resoluções distintas que o dispositivo informa, na ordem em que ele as devolve (da maior para a menor).</summary>
-    List<(uint W, uint H)> Resolutions()
+    static List<(uint W, uint H)> Resolutions(IReadOnlyList<CameraService.CameraFormat> formats)
     {
         var seen = new List<(uint W, uint H)>();
-        foreach (var f in Svc.Camera.Formats)
+        foreach (var f in formats)
             if (!seen.Contains((f.Width, f.Height))) seen.Add((f.Width, f.Height));
         return seen;
     }
 
     /// <summary>Taxas que uma resolução oferece, da maior para a menor (pode haver uma só).</summary>
-    List<double> Rates(uint w, uint h) => Svc.Camera.Formats
+    static List<double> Rates(IReadOnlyList<CameraService.CameraFormat> formats, uint w, uint h) => formats
         .Where(f => f.Width == w && f.Height == h).Select(f => f.Fps).Distinct().OrderByDescending(r => r).ToList();
 
     static string RateLabel(double fps) => fps > 0 ? $"{fps:0} fps" : "Automática";
@@ -757,8 +773,9 @@ public sealed class MirrorPage : PageBase
     /// </summary>
     void SyncQuality()
     {
-        bool on = Svc.Camera.IsOn;
-        var res = Resolutions();
+        bool on = Svc.Camera.Requested && Svc.Camera.IsOn && !_busy && !_fmtBusy;
+        var formats = Svc.Camera.Formats;
+        var res = Resolutions(formats);
         var items = new List<string>(res.Count + 1) { "Automática" };
         items.AddRange(res.Select(r => $"{r.W}×{r.H}"));
         int at = 0;
@@ -769,7 +786,7 @@ public sealed class MirrorPage : PageBase
         }
         _res.SetItems(items, at, on);
 
-        var rates = Svc.Camera.Format is { } f2 ? Rates(f2.Width, f2.Height) : new List<double>();
+        var rates = Svc.Camera.Format is { } f2 ? Rates(formats, f2.Width, f2.Height) : new List<double>();
         bool show = on && rates.Count > 1 && rates[0] > 30;
         _fpsBox.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (!show) { _fps.Close(); return; }   // popup é janela própria: esconder o campo não o fecha sozinho
@@ -781,55 +798,61 @@ public sealed class MirrorPage : PageBase
     /// <summary>Resolução escolhida (índice 0 = automático). Mantém a taxa atual quando ela existe ali.</summary>
     async Task PickResolutionAsync(int i)
     {
-        var res = Resolutions();
+        if (!_active || _busy || _fmtBusy || !Svc.Camera.IsOn) return;
+        var formats = Svc.Camera.Formats;
+        var res = Resolutions(formats);
         if (i < 0 || i > res.Count) return;
         if (i == 0) { await ApplyFormatAsync(null); return; }
         var (w, h) = res[i - 1];
-        var rates = Rates(w, h);
+        var rates = Rates(formats, w, h);
         if (rates.Count == 0) return;
         double cur = Svc.Camera.Format?.Fps ?? 0;
         // Preferir a taxa atual evita subir o FPS (e o consumo) sem o usuário pedir; sem ela, a maior até 30 fps.
         double fps = rates.Any(r => Math.Abs(r - cur) < 0.51) ? cur : rates.Where(r => r <= 30).DefaultIfEmpty(rates[0]).First();
-        await ApplyFormatAsync(Svc.Camera.Formats.First(f => f.Width == w && f.Height == h && Math.Abs(f.Fps - fps) < 0.51));
+        await ApplyFormatAsync(formats.First(f => f.Width == w && f.Height == h && Math.Abs(f.Fps - fps) < 0.51));
     }
 
     /// <summary>Taxa escolhida para a resolução atual.</summary>
     async Task PickFpsAsync(int i)
     {
+        if (!_active || _busy || _fmtBusy || !Svc.Camera.IsOn) return;
         if (Svc.Camera.Format is not { } cur) return;
-        var rates = Rates(cur.Width, cur.Height);
+        var formats = Svc.Camera.Formats;
+        var rates = Rates(formats, cur.Width, cur.Height);
         if (i < 0 || i >= rates.Count) return;
-        await ApplyFormatAsync(Svc.Camera.Formats.First(f =>
+        await ApplyFormatAsync(formats.First(f =>
             f.Width == cur.Width && f.Height == cur.Height && Math.Abs(f.Fps - rates[i]) < 0.51));
     }
 
     /// <summary>Reabre a câmera no formato pedido (null = automático) e reflete o resultado nos dois seletores.</summary>
     async Task ApplyFormatAsync(CameraService.CameraFormat? want)
     {
-        if (_busy || _fmtBusy || !Svc.Camera.IsOn) return;
+        if (!Current(_generation) || _busy || _fmtBusy || !Svc.Camera.IsOn || !Svc.Camera.Requested) return;
         if (want == Svc.Camera.Format) { SyncQuality(); return; }
+        int generation = _generation;
         _fmtBusy = true;
         try
         {
             _err.Text = "";
             _status.Text = "Trocando formato…";
-            if (await Svc.Camera.SetFormatAsync(want) is { } err) _err.Text = err;
+            SyncQuality();
+            var err = await Svc.Camera.SetFormatAsync(want);
+            if (Current(generation) && err != null) _err.Text = err;
         }
         finally
         {
-            _fmtBusy = false;
-            if (!Svc.Camera.IsOn) _status.Text = "Câmera inativa";
-            SyncQuality();
+            if (Current(generation)) { _fmtBusy = false; OnState(); }
         }
     }
 
     void OpenFullscreen()
     {
-        if (!Svc.Camera.IsOn || _fullscreen != null) return;
+        if (!Current(_generation) || !Svc.Camera.Requested || !Svc.Camera.IsOn || _fullscreen != null) return;
         var img = new Image { Source = Svc.Camera.Frame, Stretch = Stretch.Uniform, RenderTransformOrigin = new Point(0.5, 0.5) };
         void Update()
         {
-            img.Source = null; img.Source = Svc.Camera.Frame;   // WriteableBitmap é o mesmo objeto: força o repaint
+            img.Source = null;   // WriteableBitmap é o mesmo objeto: força o repaint
+            if (Svc.Camera.Requested && Svc.Camera.IsOn && !_busy && !_fmtBusy) img.Source = Svc.Camera.Frame;
             img.RenderTransform = new ScaleTransform(Settings.Current.MirrorFlip ? -1 : 1, 1);
         }
         Update();
@@ -840,21 +863,29 @@ public sealed class MirrorPage : PageBase
         };
         _fullscreen = w;
         Svc.Camera.FrameUpdated += Update;
+        Svc.Camera.StateChanged += Update;
         w.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) w.Close(); };
-        w.Closed += (_, _) => { Svc.Camera.FrameUpdated -= Update; _fullscreen = null; };
+        w.Closed += (_, _) => { Svc.Camera.FrameUpdated -= Update; Svc.Camera.StateChanged -= Update; _fullscreen = null; };
         w.Show(); w.Activate();
         System.Windows.Automation.AutomationProperties.SetName(w, "Espelho em tela cheia");
     }
 
     void OnState()
     {
+        if (!_active) return;
+        bool requested = Svc.Camera.Requested;
         bool on = Svc.Camera.IsOn;
-        _toggle.Content = K.T(on ? "Desativar câmera" : "Ativar câmera", 12, on ? K.Fg : K.Ink, true);
-        System.Windows.Automation.AutomationProperties.SetName(_toggle, on ? "Desativar câmera" : "Ativar câmera");
-        _toggle.Background = on ? K.Red : K.White;
+        bool ready = requested && on && !_busy && !_fmtBusy;
+        string action = requested ? "Desativar câmera" : "Ativar câmera";
+        _toggle.Content = K.T(action, 12, requested ? K.Fg : K.Ink, true);
+        System.Windows.Automation.AutomationProperties.SetName(_toggle, action);
+        _toggle.Background = requested ? K.Red : K.White;
         SyncQuality();
-        _status.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
-        if (!on) _view.Source = null;
+        _status.Text = requested ? (_fmtBusy ? "Trocando formato…" : "Iniciando feed…")
+            : on ? "Encerrando câmera…" : "Câmera inativa";
+        _status.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
+        if (ready) OnFrame();
+        else _view.Source = null;
         IslandWindow.Instance?.RefreshMini();
     }
 
@@ -866,27 +897,45 @@ public sealed class MirrorPage : PageBase
 
     async void Cycle(int d)
     {
-        if (_cams.Count < 2) return;
+        if (!Current(_generation) || _busy || _fmtBusy || _cams.Count < 2) return;
         _idx = (_idx + d + _cams.Count) % _cams.Count;
         SyncCam();
-        if (Svc.Camera.IsOn) { await Svc.Camera.StopAsync(); await ToggleAsync(); }
+        if (Svc.Camera.Requested) await StartSelectedAsync();
     }
 
     async Task ToggleAsync()
     {
+        int generation = _generation;
+        if (!Current(generation)) return;
+        if (Svc.Camera.Requested)
+        {
+            _fullscreen?.Close();
+            await Svc.Camera.StopAsync();
+            if (Current(generation)) OnState();
+            return;
+        }
         if (_busy || _fmtBusy) return;
+        await StartSelectedAsync();
+    }
+
+    async Task StartSelectedAsync()
+    {
+        int generation = _generation;
+        if (!Current(generation) || _busy || _fmtBusy) return;
         _busy = true;
         try
         {
             _err.Text = "";
-            if (Svc.Camera.IsOn) { await Svc.Camera.StopAsync(); return; }
             if (_cams.Count == 0) { _err.Text = "Nenhuma câmera detectada."; return; }
-            Settings.Current.LastCameraId = _cams[_idx].Id; Settings.Apply();
+            string id = _cams[_idx].Id;
+            Settings.Current.LastCameraId = id; Settings.Apply();
+            if (!Current(generation)) return;
             _status.Text = "Iniciando feed…";
-            var err = await Svc.Camera.StartAsync(_cams[_idx].Id);
-            if (err != null) { _err.Text = err; _status.Text = "Câmera inativa"; }
+            SyncQuality();
+            var err = await Svc.Camera.StartAsync(id);
+            if (Current(generation) && err != null) _err.Text = err;
         }
-        finally { _busy = false; }
+        finally { if (Current(generation)) { _busy = false; OnState(); } }
     }
 }
 
@@ -900,6 +949,7 @@ public sealed class DictationPage : PageBase
     readonly TextBlock _status = K.T("", 12, K.Dim), _err = K.T("", 11, K.Red);
     readonly Shapes.Ellipse _rec = new() { Width = 10, Height = 10, Fill = K.Red, Opacity = 0, VerticalAlignment = VerticalAlignment.Center };
     readonly Button _mic;
+    bool _active;
 
     public DictationPage()
     {
@@ -908,7 +958,10 @@ public sealed class DictationPage : PageBase
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         var top = K.Cols("auto", "auto", "*");
-        _mic = K.IconBtn("\uE720", "Iniciar/parar ditado por voz", () => _ = Svc.Dictation.ToggleAsync(), 20, 48, 40);
+        _mic = K.IconBtn("\uE720", "Iniciar/parar ditado por voz", () =>
+        {
+            if (_active && Settings.Current.IsOn("dictation")) _ = Svc.Dictation.ToggleAsync();
+        }, 20, 48, 40);
         top.Children.Add(_mic);
         top.Children.Add(_rec.At(col: 1).M(8, 0, 6, 0));
         var st = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -928,22 +981,45 @@ public sealed class DictationPage : PageBase
         Root.Children.Add(foot.At(row: 2));
     }
 
-    public override bool KeepOpen => Svc.Dictation.Listening;
-    public override void Shown() { Svc.Dictation.Changed += Sync; Sync(); }
-    public override void Hidden() { Svc.Dictation.Changed -= Sync; }
+    public override bool KeepOpen => Svc.Dictation.Requested;
+    public override void Shown()
+    {
+        if (_active) return;
+        _active = true;
+        Settings.ChangedKind += OnSettingsChanged;
+        Svc.Dictation.Changed += Sync; Sync();
+    }
+
+    public override void Hidden()
+    {
+        _active = false;
+        Settings.ChangedKind -= OnSettingsChanged;
+        Svc.Dictation.Changed -= Sync;
+        MotionEngine.Jump(_rec, UIElement.OpacityProperty, 0);
+    }
+
+    void OnSettingsChanged(SettingsChange kind)
+    {
+        if ((kind & (SettingsChange.Motion | SettingsChange.Behavior)) != 0) Sync();
+    }
 
     void Sync()
     {
+        if (!_active) return;
         var d = Svc.Dictation;
         _text.Text = d.Text + (d.Hypothesis.Length > 0 ? (d.Text.Length > 0 ? " " : "") + d.Hypothesis : "");
         _text.ScrollToEnd();
-        _status.Text = d.Listening ? $"Ouvindo… ({Settings.Current.DictationLanguage})" : $"Pronto · Atalho global {Settings.Current.DictationHotkey}";
-        _mic.Content = K.Glyph(d.Listening ? "\uE71A" : "\uE720", 20, d.Listening ? K.Red : K.Fg);
+        _status.Text = d.Requested
+            ? (d.Listening ? $"Ouvindo… ({Settings.Current.DictationLanguage})" : "Iniciando ditado…")
+            : (d.Listening ? "Encerrando ditado…" : $"Pronto · Atalho global {Settings.Current.DictationHotkey}");
+        _mic.Content = K.Glyph(d.Requested ? "\uE71A" : "\uE720", 20, d.Requested ? K.Red : K.Fg);
+        System.Windows.Automation.AutomationProperties.SetName(_mic, d.Requested ? "Parar ditado por voz" : "Iniciar ditado por voz");
         _err.Text = d.Error ?? "";
         // Indicador "gravando" no relógio único (pausável) em vez de storyboard infinito.
         if (d.Listening)
         {
-            if (!MotionEngine.IsAnimating(_rec, UIElement.OpacityProperty))
+            if (!Settings.Current.Animate) MotionEngine.Jump(_rec, UIElement.OpacityProperty, 1);
+            else if (!MotionEngine.IsAnimating(_rec, UIElement.OpacityProperty))
                 MotionEngine.Wave(_rec, UIElement.OpacityProperty, t => 0.575 + 0.425 * Math.Sin(Math.PI * t / 0.7));
         }
         else MotionEngine.Jump(_rec, UIElement.OpacityProperty, 0);

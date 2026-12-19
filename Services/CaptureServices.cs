@@ -8,6 +8,78 @@ using Windows.Storage.Streams;
 
 namespace TzIsland;
 
+/// <summary>Serializa operações nativas e cancela a intenção anterior antes de esperar pelo dispositivo.</summary>
+internal sealed class CaptureRequests
+{
+    readonly object _sync = new();
+    CancellationTokenSource _request = new();
+    bool _wanted, _closed;
+    public SemaphoreSlim Gate { get; } = new(1, 1);
+    public bool Wanted { get { lock (_sync) return _wanted; } }
+
+    public CancellationToken Request(bool wanted, bool close = false)
+    {
+        CancellationTokenSource old;
+        CancellationToken token;
+        lock (_sync)
+        {
+            if (_closed) return new CancellationToken(true);
+            _closed |= close;
+            _wanted = wanted;
+            old = _request;
+            _request = new CancellationTokenSource();
+            token = _request.Token;
+        }
+        // Cancela fora da trava: a operação WinRT pode chamar callbacks durante Cancel().
+        try { old.Cancel(); } catch (Exception e) { Log.Write(e); }
+        finally { old.Dispose(); }
+        return token;
+    }
+
+    public bool Current(CancellationToken token)
+    {
+        lock (_sync) return token == _request.Token && !token.IsCancellationRequested;
+    }
+
+    public void Failed(CancellationToken token)
+    {
+        lock (_sync) if (token == _request.Token) _wanted = false;
+    }
+
+    // InitializeAsync da câmera precisa começar no STA. As esperas nativas seguintes não dependem
+    // do Dispatcher, que pode estar bloqueado aguardando o desligamento dos serviços.
+    public static async Task<T> OnUiAsync<T>(Func<T> action, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var ui = Application.Current?.Dispatcher ?? throw new InvalidOperationException("Interface indisponível.");
+        if (ui.CheckAccess()) return action();
+        return await ui.InvokeAsync(action, DispatcherPriority.Normal, token).Task.ConfigureAwait(false);
+    }
+
+    public static void Notify(Action action)
+    {
+        var ui = Application.Current?.Dispatcher;
+        if (ui == null || ui.HasShutdownStarted) return;
+        void Publish() { try { action(); } catch (Exception e) { Log.Write(e); } }
+        if (ui.CheckAccess()) Publish();
+        else try { _ = ui.InvokeAsync(Publish); } catch (Exception e) { Log.Write(e); }
+    }
+
+    public static async Task StopNativeAsync(Func<CancellationToken, Task> stop)
+    {
+        // Libera o dispositivo mesmo quando o driver não confirma o Stop dentro do prazo do app.
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        var task = stop(deadline.Token);
+        try { await task.WaitAsync(deadline.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            Log.Write("Captura: prazo de desligamento do dispositivo excedido.");
+            _ = task.ContinueWith(t => Log.Write(t.Exception!), CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+    }
+}
+
 /// <summary>
 /// Mirror: a câmera só é aberta quando o usuário liga o espelho e é liberada ao desligar/sair da tela.
 /// Nada é gravado, salvo em disco ou transmitido — os quadros existem apenas na memória para exibição.
@@ -15,10 +87,15 @@ namespace TzIsland;
 public sealed class CameraService
 {
     MediaCapture? _cap;
-    MediaFrameReader? _reader;
-    bool _pending;
+    volatile MediaFrameReader? _reader;
+    readonly CaptureRequests _requests = new();
+    readonly object _frameGate = new();
+    int _pending;
     string? _deviceId;
+    string? _requestedDeviceId;
+    CameraFormat? _activeFormat;
     public bool IsOn { get; private set; }
+    public bool Requested => _requests.Wanted;
     public WriteableBitmap? Frame { get; private set; }
     /// <summary>Formatos de prévia que o dispositivo oferece (resolução × taxa), do maior para o menor.</summary>
     public IReadOnlyList<CameraFormat> Formats { get; private set; } = Array.Empty<CameraFormat>();
@@ -45,13 +122,25 @@ public sealed class CameraService
     }
 
     /// <returns>null se abriu; senão a mensagem de erro para exibir.</returns>
-    public async Task<string?> StartAsync(string? deviceId)
+    public Task<string?> StartAsync(string? deviceId)
     {
-        if (IsOn) return null;
+        _requestedDeviceId = deviceId;
+        return StartRequestedAsync(deviceId, Format);
+    }
+
+    async Task<string?> StartRequestedAsync(string? deviceId, CameraFormat? format)
+    {
+        var token = _requests.Request(true);
+        NotifyState();
+        try { await _requests.Gate.WaitAsync(token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { return null; }
         try
         {
+            token.ThrowIfCancellationRequested();
+            if (IsOn && _deviceId == deviceId && _activeFormat == format) return null;
+            await StopCoreAsync().ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             _deviceId = deviceId;
-            _cap = new MediaCapture();
             var cfg = new MediaCaptureInitializationSettings
             {
                 StreamingCaptureMode = StreamingCaptureMode.Video,
@@ -59,32 +148,52 @@ public sealed class CameraService
                 MemoryPreference = MediaCaptureMemoryPreference.Cpu
             };
             if (!string.IsNullOrEmpty(deviceId)) cfg.VideoDeviceId = deviceId;
-            await _cap.InitializeAsync(cfg);
+            var initialize = await CaptureRequests.OnUiAsync(() =>
+            {
+                _cap = new MediaCapture();
+                return _cap.InitializeAsync(cfg).AsTask(token);
+            }, token).ConfigureAwait(false);
+            await initialize.ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             LoadFormats();
             // A escolha de resolução/FPS vale antes de o leitor ser criado: o leitor nasce no formato atual.
-            if (Format is { } want) await ApplyFormatCoreAsync(want);
-            var src = _cap.FrameSources.Values.FirstOrDefault(s => s.Info.SourceKind == MediaFrameSourceKind.Color)
+            if (format is { } want) await ApplyFormatCoreAsync(want, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            var cap = _cap ?? throw new InvalidOperationException("Câmera indisponível.");
+            var src = cap.FrameSources.Values.FirstOrDefault(s => s.Info.SourceKind == MediaFrameSourceKind.Color)
                       ?? throw new InvalidOperationException("A câmera não oferece vídeo em cores.");
-            _reader = await _cap.CreateFrameReaderAsync(src, MediaEncodingSubtypes.Bgra8);
+            _reader = await cap.CreateFrameReaderAsync(src, MediaEncodingSubtypes.Bgra8).AsTask(token).ConfigureAwait(false);
             _reader.FrameArrived += OnFrame;
-            var st = await _reader.StartAsync();
+            var st = await _reader.StartAsync().AsTask(token).ConfigureAwait(false);
             if (st != MediaFrameReaderStartStatus.Success) throw new InvalidOperationException("Não foi possível iniciar a câmera (" + st + ").");
+            token.ThrowIfCancellationRequested();
+            _activeFormat = format;
             IsOn = true;
-            StateChanged?.Invoke();
+            return null;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            await StopCoreAsync().ConfigureAwait(false);
             return null;
         }
         catch (UnauthorizedAccessException)
         {
-            await StopAsync();
+            _requests.Failed(token);
+            await StopCoreAsync().ConfigureAwait(false);
+            if (!_requests.Current(token)) return null;
             return "Acesso negado. Habilite a câmera para apps de desktop em Configurações do Windows > Privacidade > Câmera.";
         }
         catch (Exception e)
         {
             Log.Write(e);
-            await StopAsync();
-            return e.Message;
+            _requests.Failed(token);
+            await StopCoreAsync().ConfigureAwait(false);
+            return _requests.Current(token) ? e.Message : null;
         }
+        finally { _requests.Gate.Release(); NotifyState(); }
     }
+
+    void NotifyState() => CaptureRequests.Notify(() => StateChanged?.Invoke());
 
     void LoadFormats()
     {
@@ -105,7 +214,7 @@ public sealed class CameraService
         catch (Exception e) { Log.Write(e); Formats = Array.Empty<CameraFormat>(); }
     }
 
-    async Task ApplyFormatCoreAsync(CameraFormat f)
+    async Task ApplyFormatCoreAsync(CameraFormat f, CancellationToken token)
     {
         if (_cap == null) return;
         try
@@ -115,20 +224,17 @@ public sealed class CameraService
                 .FirstOrDefault(p => p.Width == f.Width && p.Height == f.Height &&
                     (f.Fps <= 0 || p.FrameRate.Denominator == 0 ||
                      Math.Abs(p.FrameRate.Numerator / (double)p.FrameRate.Denominator - f.Fps) < 1.5));
-            if (props != null) await _cap.VideoDeviceController.SetMediaStreamPropertiesAsync(MediaStreamType.VideoPreview, props);
+            if (props != null) await _cap.VideoDeviceController.SetMediaStreamPropertiesAsync(MediaStreamType.VideoPreview, props).AsTask(token).ConfigureAwait(false);
         }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception e) { Log.Write(e); }
     }
 
     /// <summary>Troca resolução/FPS: a câmera é reaberta para o leitor nascer no formato escolhido.</summary>
-    public async Task<string?> SetFormatAsync(CameraFormat? format)
+    public Task<string?> SetFormatAsync(CameraFormat? format)
     {
         Format = format;
-        if (!IsOn) return null;
-        string? id = _deviceId;
-        await StopAsync();
-        Frame = null;
-        return await StartAsync(id);
+        return Requested ? StartRequestedAsync(_requestedDeviceId, format) : Task.FromResult<string?>(null);
     }
 
     /// <summary>Harness (--fixture): injeta um quadro sintético sem webcam. Não é usado pelo app.</summary>
@@ -140,115 +246,242 @@ public sealed class CameraService
 
     void OnFrame(MediaFrameReader r, MediaFrameArrivedEventArgs a)
     {
-        if (_pending) return;
-        using var f = r.TryAcquireLatestFrame();
-        var sb = f?.VideoMediaFrame?.SoftwareBitmap;
-        if (sb == null) return;
-        SoftwareBitmap? conv = null;
+        if (!ReferenceEquals(r, _reader) || Interlocked.CompareExchange(ref _pending, 1, 0) != 0) return;
+        bool posted = false;
         try
         {
+            using var f = r.TryAcquireLatestFrame();
+            using var sb = f?.VideoMediaFrame?.SoftwareBitmap;
+            if (sb == null) return;
             var bmp = sb;
-            if (sb.BitmapPixelFormat != BitmapPixelFormat.Bgra8 || sb.BitmapAlphaMode == BitmapAlphaMode.Straight)
-            {
-                conv = SoftwareBitmap.Convert(sb, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
-                bmp = conv;
-            }
+            using var conv = sb.BitmapPixelFormat != BitmapPixelFormat.Bgra8 || sb.BitmapAlphaMode == BitmapAlphaMode.Straight
+                ? SoftwareBitmap.Convert(sb, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied) : null;
+            if (conv != null) bmp = conv;
             int w = bmp.PixelWidth, h = bmp.PixelHeight;
             var buf = new Windows.Storage.Streams.Buffer((uint)(w * h * 4));
             bmp.CopyToBuffer(buf);
             var bytes = new byte[buf.Length];
             using (var dr = DataReader.FromBuffer(buf)) dr.ReadBytes(bytes);
-            _pending = true;
-            Application.Current.Dispatcher.BeginInvoke(() =>
+            var ui = Application.Current?.Dispatcher;
+            if (ui == null || ui.HasShutdownStarted) return;
+            var operation = ui.InvokeAsync(() =>
             {
-                try
+                lock (_frameGate)
                 {
-                    if (!IsOn) return;
-                    if (Frame == null || Frame.PixelWidth != w || Frame.PixelHeight != h)
-                        Frame = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
-                    Frame.WritePixels(new Int32Rect(0, 0, w, h), bytes, w * 4, 0);
-                    FrameUpdated?.Invoke();
+                    if (!Requested || !IsOn || !ReferenceEquals(r, _reader)) return;
+                    var frame = Frame;
+                    if (frame == null || frame.PixelWidth != w || frame.PixelHeight != h)
+                        frame = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
+                    frame.WritePixels(new Int32Rect(0, 0, w, h), bytes, w * 4, 0);
+                    Frame = frame;
                 }
-                finally { _pending = false; }
+                FrameUpdated?.Invoke();
             });
+            posted = true;
+            _ = ReleaseFrameAsync(operation.Task);
         }
         catch (Exception e) { Log.Write(e); }
-        finally { conv?.Dispose(); }
+        finally { if (!posted) Interlocked.Exchange(ref _pending, 0); }
     }
 
-    public async Task StopAsync()
+    async Task ReleaseFrameAsync(Task operation)
     {
+        try { await operation.ConfigureAwait(false); }
+        catch (OperationCanceledException) { }
+        catch (Exception e) { Log.Write(e); }
+        finally { Interlocked.Exchange(ref _pending, 0); }
+    }
+
+    public Task StopAsync() => StopRequestedAsync(false);
+    public Task ShutdownAsync() => StopRequestedAsync(true);
+
+    async Task StopRequestedAsync(bool shutdown)
+    {
+        var token = _requests.Request(false, shutdown);
+        NotifyState();
+        try { await _requests.Gate.WaitAsync(token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { return; }
+        try { if (_requests.Current(token)) await StopCoreAsync().ConfigureAwait(false); }
+        finally { _requests.Gate.Release(); NotifyState(); }
+    }
+
+    async Task StopCoreAsync()
+    {
+        var reader = _reader;
+        var cap = _cap;
+        lock (_frameGate) { _reader = null; IsOn = false; Frame = null; }
+        _cap = null;
+        Formats = Array.Empty<CameraFormat>();
         try
         {
-            if (_reader != null) { _reader.FrameArrived -= OnFrame; await _reader.StopAsync(); _reader.Dispose(); }
-            _cap?.Dispose();
+            if (reader != null)
+            {
+                try { reader.FrameArrived -= OnFrame; } catch (Exception e) { Log.Write(e); }
+                try { await CaptureRequests.StopNativeAsync(token => reader.StopAsync().AsTask(token)).ConfigureAwait(false); }
+                catch (Exception e) { Log.Write(e); }
+                finally { try { reader.Dispose(); } catch (Exception e) { Log.Write(e); } }
+            }
         }
-        catch (Exception e) { Log.Write(e); }
-        _reader = null; _cap = null; IsOn = false; Frame = null;
-        Formats = Array.Empty<CameraFormat>();
-        StateChanged?.Invoke();
+        finally { try { cap?.Dispose(); } catch (Exception e) { Log.Write(e); } }
     }
 }
 
 /// <summary>Ditado por voz com o reconhecimento de fala do Windows (idiomas conforme instalados no sistema).</summary>
 public sealed class DictationService
 {
-    SpeechRecognizer? _rec;
-    bool _want;
+    sealed class Recognition(SpeechRecognizer recognizer, CancellationToken token)
+    {
+        public SpeechRecognizer Recognizer { get; } = recognizer;
+        public CancellationToken Token { get; } = token;
+        public SpeechContinuousRecognitionSession? Session;
+        public bool Started;
+    }
+
+    readonly CaptureRequests _requests = new();
+    volatile Recognition? _recognition;
     public bool Listening { get; private set; }
+    public bool Requested => _requests.Wanted;
     public string Text { get; private set; } = "";
     public string Hypothesis { get; private set; } = "";
     public string? Error { get; private set; }
     public event Action? Changed;
-    static Dispatcher Ui => Application.Current.Dispatcher;
+    public Task StartAsync() => Requested ? Task.CompletedTask : StartRequestedAsync();
 
-    public async Task StartAsync()
+    async Task StartRequestedAsync()
     {
-        if (Listening) return;
-        _want = true; Error = null;
+        var token = _requests.Request(true);
+        string language = Settings.Current.DictationLanguage;
+        Error = null;
+        NotifyChanged();
+        try { await _requests.Gate.WaitAsync(token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { return; }
         try
         {
-            _rec = new SpeechRecognizer(new Windows.Globalization.Language(Settings.Current.DictationLanguage));
-            _rec.Constraints.Add(new SpeechRecognitionTopicConstraint(SpeechRecognitionScenario.Dictation, "dictation"));
-            var comp = await _rec.CompileConstraintsAsync();
+            token.ThrowIfCancellationRequested();
+            await StopCoreAsync().ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            var compiling = await CaptureRequests.OnUiAsync(() =>
+            {
+                var rec = new SpeechRecognizer(new Windows.Globalization.Language(language));
+                _recognition = new Recognition(rec, token);
+                rec.Constraints.Add(new SpeechRecognitionTopicConstraint(SpeechRecognitionScenario.Dictation, "dictation"));
+                return rec.CompileConstraintsAsync().AsTask(token);
+            }, token).ConfigureAwait(false);
+            var comp = await compiling.ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             if (comp.Status != SpeechRecognitionResultStatus.Success)
                 throw new InvalidOperationException("Falha ao preparar o reconhecimento: " + comp.Status);
-            _rec.HypothesisGenerated += (s, a) => Ui.InvokeAsync(() => { Hypothesis = a.Hypothesis.Text; Changed?.Invoke(); });
-            _rec.ContinuousRecognitionSession.ResultGenerated += (s, a) => Ui.InvokeAsync(() =>
-            {
-                if (a.Result.Status == SpeechRecognitionResultStatus.Success && !string.IsNullOrWhiteSpace(a.Result.Text))
-                    Text += (Text.Length > 0 ? " " : "") + a.Result.Text;
-                Hypothesis = ""; Changed?.Invoke();
-            });
-            _rec.ContinuousRecognitionSession.Completed += (s, a) => Ui.InvokeAsync(async () =>
-            {
-                Listening = false; Changed?.Invoke();
-                if (_want && a.Status == SpeechRecognitionResultStatus.TimeoutExceeded) await StartAsync();
-            });
-            await _rec.ContinuousRecognitionSession.StartAsync();
+            var active = _recognition!;
+            active.Session = active.Recognizer.ContinuousRecognitionSession;
+            active.Recognizer.HypothesisGenerated += OnHypothesis;
+            active.Session.ResultGenerated += OnResult;
+            active.Session.Completed += OnCompleted;
+            // Mesmo quando Start for cancelado logo após liberar o microfone, StopCore deve tentar parar.
+            active.Started = true;
+            await active.Session.StartAsync().AsTask(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             Listening = true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            await StopCoreAsync().ConfigureAwait(false);
         }
         catch (Exception e)
         {
             Log.Write(e);
-            _want = false; Listening = false;
-            Error = (uint)e.HResult == 0x80045509
-                ? "Ative o reconhecimento de voz online em Configurações do Windows > Privacidade > Fala."
-                : e.Message;
+            _requests.Failed(token);
+            await StopCoreAsync().ConfigureAwait(false);
+            if (_requests.Current(token))
+                Error = (uint)e.HResult == 0x80045509
+                    ? "Ative o reconhecimento de voz online em Configurações do Windows > Privacidade > Fala."
+                    : e.Message;
         }
-        Changed?.Invoke();
+        finally { _requests.Gate.Release(); NotifyChanged(); }
     }
 
-    public async Task StopAsync()
+    bool IsCurrent(Recognition active) => ReferenceEquals(active, _recognition) && _requests.Current(active.Token);
+
+    void NotifyChanged() => CaptureRequests.Notify(() => Changed?.Invoke());
+
+    void OnHypothesis(SpeechRecognizer sender, SpeechRecognitionHypothesisGeneratedEventArgs args)
     {
-        _want = false;
-        try { if (_rec != null && Listening) await _rec.ContinuousRecognitionSession.StopAsync(); _rec?.Dispose(); }
-        catch (Exception e) { Log.Write(e); }
-        _rec = null; Listening = false; Hypothesis = "";
-        Changed?.Invoke();
+        var active = _recognition;
+        if (active == null || !ReferenceEquals(sender, active.Recognizer)) return;
+        string text = args.Hypothesis.Text;
+        CaptureRequests.Notify(() =>
+        {
+            if (!IsCurrent(active)) return;
+            Hypothesis = text;
+            Changed?.Invoke();
+        });
     }
 
-    public async Task ToggleAsync() { if (Listening) await StopAsync(); else await StartAsync(); }
+    void OnResult(SpeechContinuousRecognitionSession sender, SpeechContinuousRecognitionResultGeneratedEventArgs args)
+    {
+        var active = _recognition;
+        if (active == null || !ReferenceEquals(sender, active.Session)) return;
+        var result = args.Result;
+        string text = result.Status == SpeechRecognitionResultStatus.Success ? result.Text : "";
+        CaptureRequests.Notify(() =>
+        {
+            if (!IsCurrent(active)) return;
+            if (!string.IsNullOrWhiteSpace(text)) Text += (Text.Length > 0 ? " " : "") + text;
+            Hypothesis = "";
+            Changed?.Invoke();
+        });
+    }
+
+    void OnCompleted(SpeechContinuousRecognitionSession sender, SpeechContinuousRecognitionCompletedEventArgs args)
+    {
+        var active = _recognition;
+        if (active == null || !ReferenceEquals(sender, active.Session)) return;
+        var status = args.Status;
+        CaptureRequests.Notify(() =>
+        {
+            if (!IsCurrent(active)) return;
+            active.Started = false;
+            Listening = false;
+            Hypothesis = "";
+            // Um timeout só retoma se o pedido vigente ainda for ouvir.
+            if (Requested && status == SpeechRecognitionResultStatus.TimeoutExceeded) _ = StartRequestedAsync();
+            else _ = StopAsync();
+        });
+    }
+
+    public Task StopAsync() => StopRequestedAsync(false);
+    public Task ShutdownAsync() => StopRequestedAsync(true);
+
+    async Task StopRequestedAsync(bool shutdown)
+    {
+        var token = _requests.Request(false, shutdown);
+        NotifyChanged();
+        try { await _requests.Gate.WaitAsync(token).ConfigureAwait(false); }
+        catch (OperationCanceledException) { return; }
+        try { if (_requests.Current(token)) await StopCoreAsync().ConfigureAwait(false); }
+        finally { _requests.Gate.Release(); NotifyChanged(); }
+    }
+
+    async Task StopCoreAsync()
+    {
+        var active = _recognition;
+        _recognition = null;
+        Listening = false; Hypothesis = "";
+        if (active == null) return;
+        try
+        {
+            try { active.Recognizer.HypothesisGenerated -= OnHypothesis; } catch (Exception e) { Log.Write(e); }
+            if (active.Session is { } session)
+            {
+                try { session.ResultGenerated -= OnResult; } catch (Exception e) { Log.Write(e); }
+                try { session.Completed -= OnCompleted; } catch (Exception e) { Log.Write(e); }
+                if (active.Started)
+                    try { await CaptureRequests.StopNativeAsync(token => session.StopAsync().AsTask(token)).ConfigureAwait(false); } catch (Exception e) { Log.Write(e); }
+            }
+        }
+        finally { try { active.Recognizer.Dispose(); } catch (Exception e) { Log.Write(e); } }
+    }
+
+    public Task ToggleAsync() => Requested ? StopAsync() : StartAsync();
     public void Clear() { Text = ""; Hypothesis = ""; Changed?.Invoke(); }
 
     public void PasteToActiveWindow()
