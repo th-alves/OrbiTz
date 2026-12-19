@@ -115,8 +115,9 @@ Três leituras que importam:
 - **Com o espectro rodando o intervalo de quadro sobe (15–28 ms) e o trabalho continua em 0,01 ms.** O app
   não está gastando tempo: quem não apresenta no ritmo é o compositor, e a medição roda ao lado da instância
   normal do app, com o mesmo áudio capturado duas vezes. Antes de tratar isso como regressão, meça com a outra
-  instância fechada. Se persistir, o caminho é tirar o espectro do vsync: ele desenha a 30 fps mas mantém o
-  laço na taxa do monitor.
+  instância fechada. O espectro já saiu do vsync: `EqBars` declara `IFrameSink.MinInterval` (1/30 s) e, quando
+  só há consumidores lentos, o `MotionHost` troca `CompositionTarget.Rendering` por um timer de 33 ms no
+  dispatcher. O p95 com mídia tocando passa a medir o timer (~33–42 ms), não mais a taxa do monitor.
 - **O baseline de 26/11/2026 (0,5% · 96 MB · 7,5 ms recolhido / 2,2% · 107 MB · 7,4 ms expandido) não serve
   mais**: foi medido em outra condição de tela e **sem descartar a abertura** — o “p95 7,4 ms” do expandido
   era mistura de abertura com repouso e não se reproduz em nenhuma das duas leituras de hoje.
