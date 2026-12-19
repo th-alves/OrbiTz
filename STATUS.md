@@ -109,9 +109,9 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Sons de abrir/fechar:** opcionais (desligados por padrão), sintetizados em código, volume ajustável e botão "Testar som"
 - ✅ **Atualização pelo GitHub:** verifica os Releases de th-alves/TzIsland (a cada N horas), avisa na ilha e, ao tocar no banner, baixa o `TzIsland-Setup.exe` do Release e atualiza sozinho. Configurações → Comportamento → Atualizações
 - ⚠️ Validação: sintaxe de todos os arquivos conferida com Roslyn; **compilação WPF e execução não foram feitas** (sem Windows aqui). Rode `dotnet build` e me mande qualquer erro
-## Pendente
-- ⏳ Decisão de distribuição: Velopack (atual) vs MSIX — análise em docs/DISTRIBUICAO.md; o MSIX continua necessário para notificações de outros apps
-- ⏳ i18n (pt-BR literal inline; extrair para .resx quando inglês entrar no escopo)
+## Pendente (decisões tomadas em 19/12/2026)
+- ✅ Distribuição: **ficar no Velopack**. MSIX só entra se as notificações do Windows (Inbox/WhatsApp) virarem prioridade de produto; a migração é única, sem manter os dois (docs/DISTRIBUICAO.md).
+- ✅ i18n: **adiado**. O app continua em pt-BR inline; extrair para `.resx` só quando o inglês entrar no escopo.
 
 ## Etapa 14 — Correções e organização (v2.4.1 / v2.4.2)
 - ✅ **Temporizador com segundos:** role o mouse sobre os minutos ou sobre os segundos para ajustar (Shift = de 5 em 5). A dica fica abaixo dos números
