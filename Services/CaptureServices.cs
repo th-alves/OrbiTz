@@ -176,19 +176,15 @@ public sealed class CameraService
             await StopCoreAsync().ConfigureAwait(false);
             return null;
         }
-        catch (UnauthorizedAccessException)
+        catch (Exception e)
         {
+            if (e is not UnauthorizedAccessException) Log.Write(e);
             _requests.Failed(token);
             await StopCoreAsync().ConfigureAwait(false);
             if (!_requests.Current(token)) return null;
-            return "Acesso negado. Habilite a câmera para apps de desktop em Configurações do Windows > Privacidade > Câmera.";
-        }
-        catch (Exception e)
-        {
-            Log.Write(e);
-            _requests.Failed(token);
-            await StopCoreAsync().ConfigureAwait(false);
-            return _requests.Current(token) ? e.Message : null;
+            return e is UnauthorizedAccessException
+                ? "Acesso negado. Habilite a câmera para apps de desktop em Configurações do Windows > Privacidade > Câmera."
+                : e.Message;
         }
         finally { _requests.Gate.Release(); NotifyState(); }
     }

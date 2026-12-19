@@ -992,6 +992,7 @@ public sealed class DictationPage : PageBase
 
     public override void Hidden()
     {
+        if (!_active) return;
         _active = false;
         Settings.ChangedKind -= OnSettingsChanged;
         Svc.Dictation.Changed -= Sync;

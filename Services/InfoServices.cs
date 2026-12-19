@@ -203,11 +203,7 @@ public sealed class CalendarService
     internal static string[] SourceSnapshot(IEnumerable<string>? urls) => (urls ?? Array.Empty<string>())
         .Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u.Trim().Replace("webcal://", "https://", StringComparison.OrdinalIgnoreCase)).ToArray();
 
-    void OnSettings()
-    {
-        if (!UpdateSources()) return;
-        _ = RefreshIcsAsync();
-    }
+    void OnSettings() { if (UpdateSources()) _ = RefreshIcsAsync(); }
 
     bool UpdateSources()
     {

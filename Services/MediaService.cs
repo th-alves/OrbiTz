@@ -79,13 +79,14 @@ public sealed class MediaService
         Health.Fail("media", error.Message);
     }
 
-    void InvalidateRefresh()
+    int InvalidateRefresh()
     {
-        ++_gen;
+        int gen = ++_gen;
         var cancellation = _refreshCancellation;
         _refreshCancellation = null;
         _refreshSince = null;
         try { cancellation?.Cancel(); } catch (Exception e) { Log.Write(e); }
+        return gen;
     }
 
     public Task StartAsync()
@@ -304,8 +305,7 @@ public sealed class MediaService
     async Task RefreshAsync()
     {
         if (_stopped) return;
-        InvalidateRefresh();
-        int gen = _gen;
+        int gen = InvalidateRefresh();
         var s = _s;
         HasSession = s != null;
         if (s == null)

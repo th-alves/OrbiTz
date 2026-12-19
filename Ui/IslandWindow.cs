@@ -1703,12 +1703,12 @@ public sealed class IslandWindow : Window
             }
             if (!S.IsOn("mirror"))
             {
-                if (_pages.TryGetValue("mirror", out var page) && page is MirrorPage mirror) mirror.DisconnectAndCloseFullscreen();
+                if (_pages.GetValueOrDefault("mirror") is MirrorPage mirror) mirror.DisconnectAndCloseFullscreen();
                 if (Svc.Camera.Requested) _ = Svc.Camera.StopAsync();
             }
             if (!S.IsOn("dictation"))
             {
-                if (_pages.TryGetValue("dictation", out var page) && page is DictationPage dictation) dictation.Hidden();
+                if (_pages.GetValueOrDefault("dictation") is DictationPage dictation) dictation.Hidden();
                 if (Svc.Dictation.Requested) _ = Svc.Dictation.StopAsync();
             }
             BuildNav();

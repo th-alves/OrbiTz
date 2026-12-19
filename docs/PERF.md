@@ -117,7 +117,8 @@ Três leituras que importam:
   normal do app, com o mesmo áudio capturado duas vezes. Antes de tratar isso como regressão, meça com a outra
   instância fechada. O espectro já saiu do vsync: `EqBars` declara `IFrameSink.MinInterval` (1/30 s) e, quando
   só há consumidores lentos, o `MotionHost` troca `CompositionTarget.Rendering` por um timer de 33 ms no
-  dispatcher. O p95 com mídia tocando passa a medir o timer (~33–42 ms), não mais a taxa do monitor.
+  dispatcher. Com isso, o p95 com mídia tocando tende a refletir o timer de 30 fps, não a taxa do monitor;
+  ainda não há medição com mídia tocando depois dessa troca — rode `--bench` antes de comparar valores antigos.
 - **O baseline de 26/11/2026 (0,5% · 96 MB · 7,5 ms recolhido / 2,2% · 107 MB · 7,4 ms expandido) não serve
   mais**: foi medido em outra condição de tela e **sem descartar a abertura** — o “p95 7,4 ms” do expandido
   era mistura de abertura com repouso e não se reproduz em nenhuma das duas leituras de hoje.
