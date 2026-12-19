@@ -65,6 +65,8 @@ Desligar Mídia oculta a página e o ícone da barra. A pílula recolhida e o ca
 **A bateria do meu fone não aparece.** Nem todo aparelho informa a bateria ao Windows. Se ela também não aparece em
 *Configurações do Windows → Bluetooth e dispositivos*, o aparelho não envia essa informação.
 
+**A ilha aparece sem animação.** O TzIsland respeita a opção **Efeitos de animação** do Windows. Para religar: *Configurações do Windows → Acessibilidade → Efeitos visuais → Efeitos de animação* e, se precisar, **Animações físicas** em *Configurações → Aparência* do TzIsland.
+
 **Como desinstalo?** Em *Configurações do Windows → Aplicativos*, procure **TzIsland** e clique em Desinstalar.
 
 **Encontrei um problema ou tenho uma ideia.** Abra uma [issue](https://github.com/th-alves/TzIsland/issues). Toda sugestão é bem-vinda!

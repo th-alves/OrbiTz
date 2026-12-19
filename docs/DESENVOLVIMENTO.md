@@ -22,7 +22,7 @@ Tamanho, raio dos cantos, entrada do conteúdo e o indicador da barra inferior u
 (`Core/Motion.cs`), não curvas fixas: há overshoot sutil, a velocidade é preservada se você interromper
 (entrar e sair rápido não "trava"), e o conteúdo entra em cascata com atraso. O loop de animação só roda
 enquanto algo se move (consumo ocioso ≈ 0). Botões têm "squish" ao clicar e rolagem tem inércia.
-Para desligar tudo: Configurações > Aparência > Animações.
+Para desligar tudo: Configurações > Aparência > Animações. A ilha também obedece à preferência “Efeitos de animação” do Windows (*Configurações → Acessibilidade → Efeitos visuais*); se ela estiver desligada, o app fica sem molas — religue nas duas telas para testar.
 
 ## Ambientação e fontes
 - Fontes Inter estáticas embutidas (`Fonts/Inter-Regular.ttf`, `Inter-Medium.ttf`, `Inter-SemiBold.ttf`, `Inter-Bold.ttf`, licença OFL em `Fonts/LICENSE-Inter.txt`). `Fonts/Manrope.ttf` é resíduo da fonte variável antiga (o WPF não instancia os eixos e sintetizava o peso); não use.

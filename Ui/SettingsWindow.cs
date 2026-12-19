@@ -1186,7 +1186,7 @@ public sealed class SettingsWindow : Window
 
         Section(p, "Efeitos e Fluidez");
         Check(p, "Animações físicas baseadas em molas", () => S.Animations, v => S.Animations = v);
-        Note(p, "Com o \"reduzir movimento\" (efeitos de animação) desligado no Windows, as animações do TzIsland também ficam desligadas.");
+        Note(p, "Com o \"reduzir movimento\" (efeitos de animação) desligado no Windows, as animações do TzIsland também ficam desligadas. Para religar: Configurações do Windows > Acessibilidade > Efeitos visuais > Efeitos de animação.");
         Combo(p, "Estilo da animação ao abrir e fechar", AnimProfiles.All, () => S.IslandAnim, v => S.IslandAnim = v);
         Combo(p, "Intensidade do movimento", AnimProfiles.AllIntensity, () => S.MotionIntensity, v => { S.MotionIntensity = v; Settings.Apply(SettingsChange.Motion); });
         Note(p, "Fluida: padrão, em morph.  Elástica: passa do ponto e volta, estilo Alcove.  Cristal: lenta e sem quicar.  Precisa: rápida e seca.  Bolha: cresce do centro, cartão por cartão. Ao trocar, a ilha faz uma prévia sozinha.");
