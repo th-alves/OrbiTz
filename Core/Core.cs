@@ -203,6 +203,15 @@ public enum SettingsChange
 
 public static class Settings
 {
+    // A medição antiga podia gravar media=false. Após a migração vale a escolha do usuário.
+    public static bool RepairMedia(AppSettings settings)
+    {
+        if (settings.SettingsVersion >= 5) return false;
+        if (!settings.IsOn("media")) settings.Modules["media"] = true;
+        settings.SettingsVersion = 5;
+        return true;
+    }
+
     public static AppSettings Current { get; private set; } = new();
     public static event Action? Changed;
     /// <summary>Versão tipada de <see cref="Changed"/>: quem precisa de precisão assina esta.</summary>
@@ -210,8 +219,21 @@ public static class Settings
     /// <summary>Pede à ilha para abrir e fechar sozinha, para o usuário ver o estilo de animação escolhido.</summary>
     public static event Action? PreviewAnimation;
     public static void RequestPreview() => PreviewAnimation?.Invoke();
-    public static string DataDir { get; } =
+    static string _dataDir =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TzIsland");
+    public static string DataDir
+    {
+        get => _dataDir;
+        internal set
+        {
+            lock (WriteGate)
+            {
+                SettingsWrite.Cancel();
+                _dataDir = value;
+                SettingsWrite = new(FilePath);
+            }
+        }
+    }
 
     public static readonly JsonSerializerOptions JsonOpt = new()
     {
@@ -220,10 +242,32 @@ public static class Settings
     };
 
     static string FilePath => Path.Combine(DataDir, "settings.json");
-    static System.Threading.Timer? _timer;
-    // A gravação adiada e o Flush podem se cruzar (thread do timer × thread da interface): dois WriteAllText no
-    // mesmo arquivo ao mesmo tempo deixariam um JSON pela metade.
-    static readonly object WriteGate = new();
+    // A mesma barreira protege snapshots, timers, registro de stores e exclusões.
+    internal static readonly object WriteGate = new();
+    static PendingJsonWrite SettingsWrite = new(FilePath);
+    static readonly List<WeakReference<PendingJsonWrite>> Stores = new();
+    static volatile bool _ephemeral;
+
+    internal static void Register(PendingJsonWrite store)
+    {
+        lock (WriteGate)
+        {
+            Stores.RemoveAll(r => !r.TryGetTarget(out _));
+            Stores.Add(new(store));
+        }
+    }
+
+    static List<PendingJsonWrite> LiveStores()
+    {
+        var live = new List<PendingJsonWrite>();
+        Stores.RemoveAll(r =>
+        {
+            if (!r.TryGetTarget(out var store)) return true;
+            live.Add(store);
+            return false;
+        });
+        return live;
+    }
 
     /// <param name="safe">
     /// Modo seguro: ignora o arquivo e começa dos padrões, guardando o original como `settings.bad.json`.
@@ -231,19 +275,40 @@ public static class Settings
     /// </param>
     public static void Load(bool safe = false)
     {
-        Directory.CreateDirectory(DataDir);
+        lock (WriteGate) LoadCore(safe);
+    }
+
+    internal static void LoadToolSession(string isolatedDir, bool defaults = false)
+    {
+        lock (WriteGate)
+        {
+            Ephemeral = true;
+            string source = FilePath;
+            DataDir = isolatedDir;
+            Directory.CreateDirectory(DataDir);
+            // --defaults: parte dos padrões (como uma primeira execução), sem ler os ajustes do usuário.
+            Current = defaults ? new AppSettings() : AtomicFile.ReadJson<AppSettings>(source);
+            LoadCore(false, preserveCurrent: true);
+        }
+    }
+
+    static void LoadCore(bool safe, bool preserveCurrent = false)
+    {
+        SettingsWrite.Cancel();
+        bool dirty = false;
+        if (!Ephemeral) Directory.CreateDirectory(DataDir);
         try
         {
-            if (File.Exists(FilePath))
+            if (safe)
             {
-                if (safe)
+                if (!Ephemeral && File.Exists(FilePath))
                 {
                     try { File.Copy(FilePath, Path.Combine(DataDir, "settings.bad.json"), true); }
                     catch (Exception e) { Log.Write("settings backup: " + e.Message); }
-                    Current = new();
                 }
-                else Current = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath), JsonOpt) ?? new();
+                Current = new();
             }
+            else if (!preserveCurrent) Current = AtomicFile.ReadJson<AppSettings>(FilePath);
         }
         catch (Exception e) { Log.Write(e); }
         if (Current.SettingsVersion < 1)
@@ -252,7 +317,7 @@ public static class Settings
             if (Current.ExpandOnClick) Current.ExpandOnHover = false;
             if (!Current.ExpandOnClick && !Current.ExpandOnHover) Current.ExpandOnClick = true;
             Current.SettingsVersion = 1;
-            Save();
+            dirty = true;
         }
         if (Current.SettingsVersion < 3)
         {
@@ -261,7 +326,7 @@ public static class Settings
             // ordem, então ela é aplicada uma única vez; depois disso arrastar cartões continua mandando.
             Current.HomeOrder = new List<string> { "clock", "weather", "system", "nowplaying", "sound", "battery", "agenda" };
             Current.SettingsVersion = 3;
-            Save();
+            dirty = true;
         }
         if (Current.SettingsVersion < 4)
         {
@@ -274,20 +339,9 @@ public static class Settings
                 Current.Style = IslandStyle.Floating;
             }
             Current.SettingsVersion = 4;
-            Save();
+            dirty = true;
         }
-        if (Current.SettingsVersion < 5)
-        {
-            // v3.10: ferramentas de medição antigas gravaram "media": false nos ajustes. Repara uma vez,
-            // devolvendo a página Mídia a quem foi afetado; desligar de novo é em Configurações > Módulos.
-            if (Current.Modules.TryGetValue("media", out var media) && !media)
-            {
-                Current.Modules["media"] = true;
-                Log.Write("ajustes: módulo Mídia religado (reparo de versão)");
-            }
-            Current.SettingsVersion = 5;
-            Save();
-        }
+        if (RepairMedia(Current)) dirty = true;
         // Piso do controle proporcional (86% do padrão). Quem já tinha um tamanho menor salvo abria a ilha com o
         // conteúdo cortado e um slider marcando 86% enquanto a ilha continuava pequena.
         if (!Current.ManualSize)
@@ -319,6 +373,7 @@ public static class Settings
             Current.DownloadsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
         if (string.IsNullOrWhiteSpace(Current.ScreenshotsPath))
             Current.ScreenshotsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots");
+        if (dirty) Save();
     }
 
     /// <summary>Chame depois de alterar qualquer valor: salva (com debounce) e avisa a interface.</summary>
@@ -333,18 +388,30 @@ public static class Settings
     /// Sessão de ferramenta (--bench, --doctor, --shot): os ajustes valem só em memória e nunca vão para o disco.
     /// Sem isso, um --no-media ou --size de medição ficava gravado e desligava a mídia do usuário.
     /// </summary>
-    public static bool Ephemeral { get; set; }
+    public static bool Ephemeral
+    {
+        get => _ephemeral;
+        set
+        {
+            lock (WriteGate)
+            {
+                _ephemeral = value;
+                if (!value) return;
+                SettingsWrite.Cancel();
+                foreach (var store in LiveStores()) store.Cancel();
+            }
+        }
+    }
 
     /// <summary>Só grava em disco (com debounce), sem avisar a interface — para ajustes que não mudam o layout.</summary>
     public static void Save()
     {
-        if (Ephemeral) return;
-        _timer?.Dispose();
-        _timer = new System.Threading.Timer(_ =>
+        lock (WriteGate)
         {
-            try { lock (WriteGate) File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, JsonOpt)); }
+            if (Ephemeral) return;
+            try { SettingsWrite.Schedule(Current, 400); }
             catch (Exception e) { Log.Write(e); }
-        }, null, 400, System.Threading.Timeout.Infinite);
+        }
     }
 
     /// <summary>
@@ -354,70 +421,226 @@ public static class Settings
     /// </summary>
     public static void Flush()
     {
-        if (Ephemeral) return;
-        _timer?.Dispose(); _timer = null;
-        try { lock (WriteGate) File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, JsonOpt)); }
+        try { FlushSettingsOrThrow(); }
         catch (Exception e) { Log.Write(e); }
+    }
+
+    internal static void FlushSettingsOrThrow()
+    {
+        lock (WriteGate)
+        {
+            if (Ephemeral) return;
+            FlushSettings();
+        }
+    }
+
+    static void FlushSettings()
+    {
+        SettingsWrite.Capture(Current);
+        SettingsWrite.Flush();
+    }
+
+    /// <summary>Conclui todas as gravações pendentes, propagando falhas ao chamador.</summary>
+    public static void FlushAll()
+    {
+        lock (WriteGate)
+        {
+            if (Ephemeral) return;
+            var errors = new List<Exception>();
+            try { FlushSettings(); }
+            catch (Exception e) { errors.Add(e); }
+            foreach (var store in LiveStores())
+            {
+                try { store.Flush(); }
+                catch (Exception e) { errors.Add(e); }
+            }
+            if (errors.Count > 0)
+                throw new AggregateException("Falha ao concluir as gravações de dados.", errors);
+        }
     }
 
     public static void Reset()
     {
         // Antes: Current = new(); Load(); — o Load() relia o settings.json do disco e desfazia o reset.
-        try { if (File.Exists(FilePath)) File.Delete(FilePath); } catch (Exception e) { Log.Write(e); }
-        Current = new();
-        Load();
+        lock (WriteGate)
+        {
+            SettingsWrite.Cancel();
+            if (!Ephemeral) DeleteWithBackup(FilePath);
+            Current = new();
+            LoadCore(Ephemeral);
+        }
         Apply();
     }
 
     public static void WipeData()
     {
-        // O cofre dos fixados e os PNGs não são arquivos .json: antes o nome era montado como
-        // "clipboard.bin" + ".json", então o arquivo real nunca era apagado e o "apagar dados"
-        // deixava o cofre DPAPI e as imagens em clips\ no disco.
-        try { File.Delete(Path.Combine(DataDir, "clipboard.bin")); } catch { }
-        try { var clips = Path.Combine(DataDir, "clips"); if (Directory.Exists(clips)) Directory.Delete(clips, true); } catch { }
-        // Sem limpar a memória, o próximo fixar/desafixar regravaria o cofre com os itens antigos.
-        try { Svc.Clipboard.Items.Clear(); } catch { }
-        foreach (var n in new[] { "notes.json", "tasks.json", "events.json", "tray.json", "water.json", "clipboard.json" })
+        if (Ephemeral) return;
+        lock (WriteGate)
         {
-            try { File.Delete(Path.Combine(DataDir, n)); } catch { }
+            // Executado no encerramento, após parar os serviços e o backup automático.
+            Ephemeral = true;
+            Log.SuppressFileWrites(true);
+            DeleteUserData(DataDir);
         }
+    }
+
+    internal static void DeleteUserData(string dir)
+    {
+        try { if (!File.GetAttributes(dir).HasFlag(FileAttributes.Directory)) throw new IOException("Pasta de dados inválida."); }
+        catch (FileNotFoundException) { return; }
+        catch (DirectoryNotFoundException) { return; }
+        var stores = new[] { "notes.json", "tasks.json", "events.json", "tray.json", "water.json",
+            "focus-history.json", "clipboard.json", "clipboard.bin" };
+        var names = stores.Concat(new[] { "restore.pending.zip", "restore.journal", "restore.journal.tmp",
+            "log.txt", "log.txt.1", "log.txt.2", "log.1.txt", "log.2.txt", "doctor.txt" }).ToArray();
+        var errors = new List<Exception>();
+        void Attempt(Action action) { try { action(); } catch (Exception e) { errors.Add(e); } }
+        foreach (var name in names)
+        {
+            Attempt(() => File.Delete(Path.Combine(dir, name + ".bak")));
+            Attempt(() => File.Delete(Path.Combine(dir, name)));
+        }
+        Attempt(() =>
+        {
+            foreach (string path in Directory.EnumerateFiles(dir))
+            {
+                string name = Path.GetFileNameWithoutExtension(path);
+                bool atomicTemp = Path.GetExtension(path).Equals(".tmp", StringComparison.OrdinalIgnoreCase) && stores.Any(store =>
+                    name.StartsWith(store + ".", StringComparison.OrdinalIgnoreCase) && Guid.TryParseExact(name[(store.Length + 1)..], "N", out _));
+                if (atomicTemp || Path.GetFileName(path).StartsWith("restore.pending.zip.", StringComparison.OrdinalIgnoreCase))
+                    Attempt(() => File.Delete(path));
+                else Attempt(() => { if (Backup.IsLegacyRestoreTemp(path)) File.Delete(path); });
+            }
+        });
+        foreach (var name in names.Concat(new[] { "settings.json" }))
+            foreach (var suffix in new[] { ".restore-old", ".restore-new", ".bak.restore-old", ".bak.restore-new" })
+                Attempt(() => File.Delete(Path.Combine(dir, name + suffix)));
+        foreach (var name in new[] { "clips", "backups", "lyrics" })
+        {
+            string path = Path.Combine(dir, name);
+            Attempt(() =>
+            {
+                FileAttributes attributes;
+                try { attributes = File.GetAttributes(path); }
+                catch (FileNotFoundException) { return; }
+                catch (DirectoryNotFoundException) { return; }
+                if (attributes.HasFlag(FileAttributes.Directory))
+                    Directory.Delete(path, !attributes.HasFlag(FileAttributes.ReparsePoint));
+                else
+                    File.Delete(path);
+            });
+        }
+        if (errors.Count > 0) throw new AggregateException("Não foi possível excluir todos os dados.", errors);
+    }
+
+    static void DeleteWithBackup(string path)
+    {
+        File.Delete(path + ".bak");
+        File.Delete(path);
     }
 }
 
 /// <summary>Persistência simples em JSON, com gravação adiada.</summary>
 public sealed class JsonStore<T> where T : new()
 {
-    readonly string _path;
-    readonly object _lock = new();
-    System.Threading.Timer? _timer;
-    string _pending = "";
+    readonly PendingJsonWrite _write;
     public T Data { get; private set; }
 
     public JsonStore(string name)
     {
-        _path = Path.Combine(Settings.DataDir, name + ".json");
-        Data = new T();
-        try
+        lock (Settings.WriteGate)
         {
-            if (File.Exists(_path))
-                Data = JsonSerializer.Deserialize<T>(File.ReadAllText(_path), Settings.JsonOpt) ?? new T();
+            string path = Path.Combine(Settings.DataDir, name + ".json");
+            Data = AtomicFile.ReadJson<T>(path);
+            _write = new(path, () =>
+            {
+                if (Data is System.Collections.IList list && !list.IsReadOnly && !list.IsFixedSize)
+                    list.Clear();
+                else Data = new T();
+            });
+            Settings.Register(_write);
         }
-        catch (Exception e) { Log.Write(e); }
     }
 
     public void Save()
     {
-        lock (_lock)
+        lock (Settings.WriteGate)
         {
-            _pending = JsonSerializer.Serialize(Data, Settings.JsonOpt);
-            _timer?.Dispose();
-            _timer = new System.Threading.Timer(_ =>
-            {
-                try { lock (_lock) File.WriteAllText(_path, _pending); }
-                catch (Exception e) { Log.Write(e); }
-            }, null, 500, System.Threading.Timeout.Infinite);
+            if (Settings.Ephemeral) return;
+            _write.Schedule(Data, 500);
         }
+    }
+
+    public void Flush()
+    {
+        lock (Settings.WriteGate)
+        {
+            if (Settings.Ephemeral) return;
+            try { _write.Flush(); }
+            catch (Exception e) { Log.Write(e); }
+        }
+    }
+}
+
+/// <summary>Snapshot e debounce compartilhados. Todos os métodos são chamados sob Settings.WriteGate.</summary>
+internal sealed class PendingJsonWrite(string path, Action? clearData = null)
+{
+    public string Path { get; } = path;
+    System.Threading.Timer? _timer;
+    byte[]? _pending;
+    Exception? _snapshotError;
+    long _generation;
+
+    public void Capture<T>(T data)
+    {
+        Cancel();
+        try { _pending = JsonSerializer.SerializeToUtf8Bytes(data, Settings.JsonOpt); }
+        catch (Exception e) { _snapshotError = e; throw; }
+    }
+
+    public void Schedule<T>(T data, int delay)
+    {
+        Capture(data);
+        long generation = _generation;
+        _timer = new System.Threading.Timer(_ =>
+        {
+            lock (Settings.WriteGate)
+            {
+                if (generation != _generation || Settings.Ephemeral) return;
+                try { Flush(); }
+                catch (Exception e) { Log.Write(e); }
+            }
+        }, null, delay, System.Threading.Timeout.Infinite);
+    }
+
+    void StopTimer()
+    {
+        _generation++;
+        _timer?.Dispose();
+        _timer = null;
+    }
+
+    public void Flush()
+    {
+        StopTimer();
+        if (_snapshotError != null)
+            throw new InvalidOperationException("Falha ao serializar " + Path, _snapshotError);
+        if (_pending == null) return;
+        AtomicFile.Write(Path, _pending);
+        _pending = null;
+    }
+
+    public void Cancel()
+    {
+        StopTimer();
+        _pending = null;
+        _snapshotError = null;
+    }
+
+    public void Clear()
+    {
+        Cancel();
+        clearData?.Invoke();
     }
 }
 
@@ -428,19 +651,29 @@ public static class Log
     const long MaxBytes = 1_000_000;
     static readonly object Gate = new();
     static long _size = -1;
+    static bool _fileWritesSuppressed;
+
+    // Excluir os dados encerra a gravação de logs, inclusive de serviços ainda finalizando tarefas.
+    internal static void SuppressFileWrites(bool suppress)
+    {
+        lock (Gate) _fileWritesSuppressed = suppress;
+    }
 
     public static void Write(object? o)
     {
         try
         {
             string path = Path.Combine(Settings.DataDir, "log.txt");
-            string line = $"[{DateTime.Now:s}] {o}\n";
+            string line = $"[{DateTime.Now:s}] {Diagnostics.Sanitize(o?.ToString() ?? "")}\n";
             lock (Gate)
             {
-                if (_size < 0) _size = File.Exists(path) ? new FileInfo(path).Length : 0;
-                if (_size >= MaxBytes) { Rotate(path); _size = 0; }
-                File.AppendAllText(path, line);
-                _size += line.Length;
+                if (!_fileWritesSuppressed)
+                {
+                    if (_size < 0) _size = File.Exists(path) ? new FileInfo(path).Length : 0;
+                    if (_size >= MaxBytes) { Rotate(path); _size = 0; }
+                    File.AppendAllText(path, line);
+                    _size += line.Length;
+                }
             }
         }
         catch { }
@@ -641,6 +874,14 @@ public static class Hub
         Svc.Focus.Pomo.Running && Svc.Focus.Pomo.Phase == FocusPhase.Focus, Settings.Current.MicDnd, Svc.Audio.MicInUse);
     public static int HeldCount => _held.Count;
     public static event Action? HeldChanged;
+
+    public static void ClearInbox()
+    {
+        _held.Clear();
+        _dndWas = false;
+        Inbox.Clear();
+        HeldChanged?.Invoke();
+    }
 
     public static void Notify(string source, string title, string text, bool important = false, bool banner = true, bool bypassDnd = false)
     {

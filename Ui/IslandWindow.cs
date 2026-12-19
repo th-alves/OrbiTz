@@ -654,7 +654,8 @@ public sealed class IslandWindow : Window
         RegisterHotkeys();
         HookForeground();
         if (S.Fullscreen != FullscreenMode.Keep) _fsWatch.Start();
-        try { Native.AddClipboardFormatListener(_hwnd); } catch (Exception clipErr) { Log.Write(clipErr); }
+        if (!Settings.Ephemeral)
+            try { Native.AddClipboardFormatListener(_hwnd); } catch (Exception clipErr) { Log.Write(clipErr); }
         EnsureShadowWindow();
     }
 
@@ -830,7 +831,7 @@ public sealed class IslandWindow : Window
 
     void RegisterHotkeys()
     {
-        if (_hwnd == IntPtr.Zero) return;
+        if (_hwnd == IntPtr.Zero || Settings.Ephemeral || RenderOnly) return;
         Native.UnregisterHotKey(_hwnd, 1); Native.UnregisterHotKey(_hwnd, 2); Native.UnregisterHotKey(_hwnd, 3);
         Native.UnregisterHotKey(_hwnd, 5); Native.UnregisterHotKey(_hwnd, 6);
         Native.RegisterHotKey(_hwnd, 3, 0x0002 | 0x0004 | 0x4000, 0x4D);   // Ctrl+Shift+M: medidor de quadro
@@ -868,7 +869,7 @@ public sealed class IslandWindow : Window
     /// </summary>
     void SyncPaletteHotkey()
     {
-        if (_hwnd == IntPtr.Zero) return;
+        if (_hwnd == IntPtr.Zero || Settings.Ephemeral || RenderOnly) return;
         Native.UnregisterHotKey(_hwnd, 4);
         if (_st == St.Expanded) Native.RegisterHotKey(_hwnd, 4, 0x0002 | 0x4000, 0x4B);   // Ctrl+K
     }
@@ -3153,7 +3154,7 @@ public sealed class IslandWindow : Window
 
     // O módulo Mídia controla só a página e o ícone da barra. A pílula recolhida mostra capa e espectro sempre
     // que houver música tocando, mesmo com o módulo desligado.
-    static bool MediaPlaying() => Svc.Media.HasSession && Svc.Media.Playing && (Svc.Media.Title.Length > 0 || Svc.Media.App.Length > 0);
+    static bool MediaPlaying() => Svc.Media.ShowInPill;
 
     /// <summary>Decide o que a ilha recolhida mostra (compromisso, mídia, timer, download ou combinação) e reorganiza a faixa quando isso muda.</summary>
     void UpdateLive()
@@ -3187,7 +3188,7 @@ public sealed class IslandWindow : Window
         if (mode != _live)
         {
             var prev = _live; _live = mode;
-            Log.Write($"ilha recolhida: {prev} -> {mode} (mídia: sessão={Svc.Media.HasSession} tocando={Svc.Media.Playing} título=\"{Svc.Media.Title}\" app=\"{Svc.Media.App}\"; timer={(info == null ? "nenhum" : info.Kind.ToString())})");
+            Log.Write($"ilha recolhida: {prev} -> {mode} (mídia: sessão={Svc.Media.HasSession} tocando={Svc.Media.Playing}; timer={(info == null ? "nenhum" : info.Kind.ToString())})");
             LayoutLive(mode);
             // Só a primeira passada (abertura, com a pílula ainda nascendo) salta; dali em diante a faixa entra e
             // sai animada. Sem isso a primeira faixa aparecia sem fade, e nos renders/"--shot" a opacidade ainda
@@ -3482,6 +3483,12 @@ public sealed class IslandWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        // O encerramento dos serviços já aguarda a câmera.
+        if (_pageActive && CurrentPage() is { } page && page is not MirrorPage) page.Hidden();
+        if (_pages.TryGetValue("mirror", out var mirrorPage) && mirrorPage is MirrorPage mirror)
+            mirror.DisconnectOnExit();
+        _pageActive = false;
+        HideGuests();
         // SystemEvents, Settings, Hub e os serviços vivem mais que a janela: sem remover a inscrição eles
         // seguram esta instância viva e, numa segunda ilha, os dois tratadores respondem ao mesmo evento.
         try

@@ -671,10 +671,14 @@ public static class Shot
         return (n, n == 0 ? "-" : $"{x0},{y0}..{x1},{y1}");
     }
 
+    // O render e sua validação usam a mesma escala e o mesmo arredondamento de DIP para pixels.
+    internal static (int Width, int Height) PixelSize(double width, double height, double scale)
+        => (Math.Max(1, (int)Math.Ceiling(width * scale)), Math.Max(1, (int)Math.Ceiling(height * scale)));
+
     public static string Save(FrameworkElement root, double width, double height, string dir, string name, double scale, string? tag = null)
     {
         Directory.CreateDirectory(dir);
-        int pw = Math.Max(1, (int)Math.Ceiling(width * scale)), ph = Math.Max(1, (int)Math.Ceiling(height * scale));
+        var (pw, ph) = PixelSize(width, height, scale);
         var rtb = new RenderTargetBitmap(pw, ph, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
         rtb.Render(root);
         var enc = new PngBitmapEncoder();

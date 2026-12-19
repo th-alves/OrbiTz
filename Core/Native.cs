@@ -107,6 +107,11 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool SetWindowDisplayAffinity(IntPtr h, uint affinity);   // 0x11 = excluir da captura (Win10 2004+)
     [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(POINT p, uint flags);
     [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
+    [DllImport("user32.dll")] static extern IntPtr GetWindowDpiAwarenessContext(IntPtr hwnd);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool AreDpiAwarenessContextsEqual(IntPtr a, IntPtr b);
+    internal static bool IsPerMonitorV2(IntPtr hwnd) =>
+        hwnd != IntPtr.Zero && AreDpiAwarenessContextsEqual(GetWindowDpiAwarenessContext(hwnd), new IntPtr(-4));
     public const uint MONITOR_DEFAULTTONEAREST = 2;
 
     /// <summary>

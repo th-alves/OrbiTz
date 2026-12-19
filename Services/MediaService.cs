@@ -16,6 +16,7 @@ public sealed class MediaService
     // Status "tocando" por sessão: GetPlaybackInfo() é uma chamada ao player e não pode ser repetida a cada Pick().
     readonly Dictionary<GlobalSystemMediaTransportControlsSession, bool> _playing = new(RefSession.Instance);
     bool _dirtyProps, _dirtyPlayback;   // o que mudou desde o último refresh (só na thread de UI)
+    volatile bool _stopped;
 
     sealed class RefSession : IEqualityComparer<GlobalSystemMediaTransportControlsSession>
     {
@@ -50,18 +51,21 @@ public sealed class MediaService
     /// <summary>Só o --bench --no-media desliga o serviço (simula repouso sem SMTC). O módulo Mídia controla
     /// apenas a página e o ícone da barra; pílula recolhida e cartão do Início seguem com capa e espectro.</summary>
     public static bool Suppressed { get; set; }
+    public bool ShowInPill => !Suppressed && HasSession && Playing && (Title.Length > 0 || App.Length > 0);
 
     public MediaService() => Health.Track("media", "Mídia (SMTC)",
-        enabled: () => !Suppressed, broken: Broken, restart: () => StartAsync());
+        enabled: () => !Suppressed && !_stopped, broken: Broken, restart: () => StartAsync());
 
     /// <summary>Sem gerenciador = SMTC indisponível; tocando e sem refresh há 3 min = travado.</summary>
     bool Broken() => _mgr == null || (Playing && DateTime.Now - _okAt > TimeSpan.FromMinutes(3));
 
     public async Task StartAsync()
     {
+        if (_stopped) return;
         try
         {
             var mgr = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            if (_stopped) return;
             // O gerenciador do SMTC é um singleton do processo: reiniciar não pode empilhar handlers no mesmo objeto.
             if (!ReferenceEquals(mgr, _mgr))
             {
@@ -72,11 +76,43 @@ public sealed class MediaService
             }
             Attach();
         }
-        catch (Exception e) { Log.Write(e); Health.Fail("media", e.Message); }
+        catch (Exception e) { if (!_stopped) { Log.Write(e); Health.Fail("media", e.Message); } }
     }
 
-    void OnManagerSession(GlobalSystemMediaTransportControlsSessionManager m, CurrentSessionChangedEventArgs a) => _ = Ui.InvokeAsync(Attach);
-    void OnManagerSessions(GlobalSystemMediaTransportControlsSessionManager m, SessionsChangedEventArgs a) => _ = Ui.InvokeAsync(Attach);
+    public void Stop()
+    {
+        if (_stopped) return;
+        _stopped = true;
+        ++_gen;
+        if (_debT != null)
+        {
+            _debT.Stop();
+            _debT.Tick -= OnDebounceTick;
+            _debT = null;
+        }
+        if (_mgr != null)
+        {
+            try { _mgr.CurrentSessionChanged -= OnManagerSession; } catch (Exception e) { Log.Write(e); }
+            try { _mgr.SessionsChanged -= OnManagerSessions; } catch (Exception e) { Log.Write(e); }
+            _mgr = null;
+        }
+        foreach (var session in _attached)
+        {
+            try { session.MediaPropertiesChanged -= OnProps; } catch (Exception e) { Log.Write(e); }
+            try { session.PlaybackInfoChanged -= OnPlayback; } catch (Exception e) { Log.Write(e); }
+        }
+        _attached.Clear();
+        _playing.Clear();
+        _s = null;
+        HasSession = Playing = false;
+        Cover = null;
+        _sig = null;
+    }
+
+    void OnManagerSession(GlobalSystemMediaTransportControlsSessionManager m, CurrentSessionChangedEventArgs a)
+    { if (!_stopped) _ = Ui.InvokeAsync(Attach); }
+    void OnManagerSessions(GlobalSystemMediaTransportControlsSessionManager m, SessionsChangedEventArgs a)
+    { if (!_stopped) _ = Ui.InvokeAsync(Attach); }
 
     /// <summary>
     /// O Windows tem UMA "sessão atual", mas navegadores (YouTube) e players convivem: se o Spotify estiver aberto/pausado,
@@ -85,6 +121,7 @@ public sealed class MediaService
     /// </summary>
     void Attach()
     {
+        if (_stopped) return;
         foreach (var o in _attached) { o.MediaPropertiesChanged -= OnProps; o.PlaybackInfoChanged -= OnPlayback; }
         _attached.Clear();
         try
@@ -142,6 +179,7 @@ public sealed class MediaService
 
     void Debounce()
     {
+        if (_stopped) return;
         _debT ??= MakeDebounce();
         if (!_debT.IsEnabled) _debT.Start();
     }
@@ -149,32 +187,42 @@ public sealed class MediaService
     System.Windows.Threading.DispatcherTimer MakeDebounce()
     {
         var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
-        t.Tick += (_, _) =>
-        {
-            t.Stop();
-            var pick = Pick();
-            bool sel = !ReferenceEquals(pick, _s);
-            _s = pick;
-            if (sel || _dirtyProps) { _dirtyProps = _dirtyPlayback = false; _ = RefreshAsync(); }
-            else if (_dirtyPlayback) { _dirtyPlayback = false; RefreshPlayback(); }
-        };
+        t.Tick += OnDebounceTick;
         return t;
     }
 
-    void OnProps(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs a) => _ = Ui.InvokeAsync(() =>
+    void OnDebounceTick(object? sender, EventArgs e)
     {
-        // Propriedades de uma sessão que não é a escolhida não mudam qual sessão é escolhida, e trocar de sessão já
-        // dispara um refresh completo.
-        if (_s == null || ReferenceEquals(s, _s) || s.SourceAppUserModelId == _s.SourceAppUserModelId) { _dirtyProps = true; Debounce(); }
-    });
+        _debT?.Stop();
+        if (_stopped) return;
+        var pick = Pick();
+        bool sel = !ReferenceEquals(pick, _s);
+        _s = pick;
+        if (sel || _dirtyProps) { _dirtyProps = _dirtyPlayback = false; _ = RefreshAsync(); }
+        else if (_dirtyPlayback) { _dirtyPlayback = false; RefreshPlayback(); }
+    }
+
+    void OnProps(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs a)
+    {
+        if (_stopped) return;
+        _ = Ui.InvokeAsync(() =>
+        {
+            if (_stopped) return;
+            // Propriedades de uma sessão que não é a escolhida não mudam qual sessão é escolhida, e trocar de sessão já
+            // dispara um refresh completo.
+            if (_s == null || ReferenceEquals(s, _s) || s.SourceAppUserModelId == _s.SourceAppUserModelId) { _dirtyProps = true; Debounce(); }
+        });
+    }
 
     void OnPlayback(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs a)
     {
+        if (_stopped) return;
         bool p = false, ok = true;
         try { p = s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing; }
         catch { ok = false; }
         _ = Ui.InvokeAsync(() =>
         {
+            if (_stopped) return;
             if (ok) _playing[s] = p;
             _dirtyPlayback = true;
             Debounce();
@@ -213,6 +261,7 @@ public sealed class MediaService
 
     async Task RefreshAsync()
     {
+        if (_stopped) return;
         int gen = ++_gen;
         var s = _s;
         HasSession = s != null;
@@ -227,6 +276,7 @@ public sealed class MediaService
         try
         {
             var p = await s.TryGetMediaPropertiesAsync();
+            if (_stopped) return;
             // A capa só é copiada e decodificada (e a cor dominante recalculada) quando a faixa muda: play/pause,
             // seek e eventos repetidos do navegador reaproveitam a capa que já está na memória.
             var key = (s.SourceAppUserModelId ?? "", p.Title ?? "", p.Artist ?? "", p.AlbumTitle ?? "");
@@ -237,7 +287,7 @@ public sealed class MediaService
                 cover = await LoadAsync(p.Thumbnail);
                 // Chrome manda o próprio logotipo no lugar da arte quando o site não publica uma (é o caso do
                 // YouTube): a URL da aba ativa dá o id e a miniatura vem de i.ytimg.com.
-                if (YouTubeArt.IsChrome(s.SourceAppUserModelId))
+                if (!Settings.Ephemeral && YouTubeArt.IsChrome(s.SourceAppUserModelId))
                     cover = await YouTubeArt.CoverAsync(p.Title) ?? cover;
             }
             if (gen != _gen) return;        // pedido mais novo já partiu: não mistura capa nova com título velho
@@ -252,7 +302,7 @@ public sealed class MediaService
             ReadPlayback(s);
             _okAt = DateTime.Now; Health.Ok("media");
         }
-        catch (Exception e) { Log.Write(e); Health.Fail("media", e.Message); _sig = null; }   // nada foi escrito: o Changed abaixo só repinta o estado atual
+        catch (Exception e) { if (_stopped) return; Log.Write(e); Health.Fail("media", e.Message); _sig = null; }   // nada foi escrito: o Changed abaixo só repinta o estado atual
         Emit();
     }
 
@@ -311,63 +361,16 @@ public sealed class MediaService
 
     /// <summary>
     /// Posição e duração em segundos (duração 0 = o player não informou o tamanho; a posição ainda vale).
-    /// A duração pode faltar no começo do vídeo: o player só publica a linha do tempo quando algum evento de
-    /// reprodução acontece. Sem esta recuperação o cartão ficava em "00:00 / --:--" até o usuário pausar e dar play.
+    /// A duração pode faltar no começo do vídeo; aguarda a publicação da linha do tempo pela sessão escolhida.
     /// </summary>
     public (double pos, double dur) Timeline()
     {
         var (pos, dur, session) = ReadTimeline(_s, Playing);
-        if (dur > 0 || session == null) { _tlFirstAt = default; _tlNudged = null; return (pos, dur); }
-        // 1) outra sessão pode ter a linha do tempo (navegador deixa a sessão antiga para trás ao abrir outro vídeo)
-        foreach (var x in _attached)
-        {
-            if (ReferenceEquals(x, _s)) continue;
-            var (p2, d2, _) = ReadTimeline(x, IsPlaying(x));
-            if (d2 <= 0) continue;
-            Adopt(x);
-            _tlFirstAt = default;
-            return (p2, d2);
-        }
-        // 2) a sessão escolhida pode estar morta: reanexa ao gerenciador (no máximo a cada 10 s) antes de desistir
-        if (DateTime.Now >= _tlRetryAt)
-        {
-            _tlRetryAt = DateTime.Now.AddSeconds(10);
-            Attach();
-        }
-        // 3) sem duração há 5 s: pede ao player que publique de novo, com um seek para a própria posição (uma vez
-        // por sessão). É o mesmo efeito do pausar/play, sem mexer no som.
-        if (_tlFirstAt == default) _tlFirstAt = DateTime.Now;
-        else if ((DateTime.Now - _tlFirstAt).TotalSeconds >= 5 && session != null && !ReferenceEquals(_tlNudged, _s))
-            Nudge(_s, pos);
-        return (pos, 0);
-    }
-
-    DateTime _tlFirstAt, _tlRetryAt;
-    GlobalSystemMediaTransportControlsSession? _tlNudged;
-
-    void Nudge(GlobalSystemMediaTransportControlsSession? s, double pos)
-    {
-        if (s == null) return;
-        _tlNudged = s;
-        try
-        {
-            bool canSeek = s.GetPlaybackInfo().Controls.IsPlaybackPositionEnabled;
-            Log.Write($"mídia: {Friendly(s.SourceAppUserModelId)} sem duração há 5 s — reanexo feito, seek para {pos:0.0} s: {canSeek}");
-            if (canSeek) _ = s.TryChangePlaybackPositionAsync((long)(pos * TimeSpan.TicksPerSecond));
-        }
-        catch (Exception e) { Log.Write(e); }
-    }
-
-    /// <summary>Troca a sessão escolhida sem esperar um evento do Windows (usada só quando a atual não responde).</summary>
-    void Adopt(GlobalSystemMediaTransportControlsSession s)
-    {
-        _s = s;
-        _sig = null;
-        _ = RefreshAsync();
+        return session ? (pos, dur) : (0, 0);
     }
 
     /// <summary>Lê a linha do tempo de uma sessão. session=false quando a sessão não respondeu.</summary>
-    static (double pos, double dur, bool session) ReadTimeline(GlobalSystemMediaTransportControlsSession? s, bool playing)
+    internal static (double pos, double dur, bool session) ReadTimeline(GlobalSystemMediaTransportControlsSession? s, bool playing)
     {
         if (s == null) return (0, 0, false);
         try

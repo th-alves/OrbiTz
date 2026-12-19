@@ -30,6 +30,7 @@ public sealed class MixerService
     MMDevice? _dev;
     string _devId = "";
     bool _logged;
+    bool _stopped;
     readonly Dictionary<int, (string Key, string Name, string? Path)?> _procs = new();
     readonly Dictionary<string, int> _firstSeen = new();
     int _seq;
@@ -45,6 +46,7 @@ public sealed class MixerService
     /// <summary>Relê o dispositivo padrão e as sessões de áudio (e, se pedido, a lista de saídas).</summary>
     public void Refresh(bool devices)
     {
+        if (_stopped) return;
         try
         {
             var d = En.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
@@ -104,6 +106,22 @@ public sealed class MixerService
         // Ordem estável (a ordem em que cada app apareceu), para a lista não pular enquanto você mexe; sons do sistema no fim.
         Apps = groups.Values.OrderBy(a => a.IsSystem).ThenBy(a => _firstSeen[a.Key]).ToList();
         if (devices) RefreshDevices();
+    }
+
+    public void Stop()
+    {
+        if (_stopped) return;
+        _stopped = true;
+        DropApps();
+        try { _dev?.Dispose(); } catch (Exception e) { Log.Write(e); }
+        _dev = null;
+        try { _en?.Dispose(); } catch (Exception e) { Log.Write(e); }
+        _en = null;
+        _devId = DeviceName = "";
+        Devices = Array.Empty<MixerDevice>();
+        _procs.Clear();
+        _firstSeen.Clear();
+        IconCache.Clear();
     }
 
     /// <summary>

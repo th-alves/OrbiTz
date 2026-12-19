@@ -128,14 +128,23 @@ public static class Ipc
         }
     }
 
+    static readonly CancellationTokenSource Shutdown = new();
+    static Task[] _workers = Array.Empty<Task>();
+    public static Task StopServerAsync()
+    {
+        Shutdown.Cancel();
+        return Task.WhenAll(_workers);
+    }
+
     public static void StartServer(Action<IpcMessage> onMessage)
     {
-        for (int i = 0; i < Workers; i++) Task.Run(() => AcceptLoop(onMessage));
+        _workers = Enumerable.Range(0, Workers).Select(_ => Task.Run(() => AcceptLoop(onMessage))).ToArray();
     }
 
     static async Task AcceptLoop(Action<IpcMessage> onMessage)
     {
-        while (true)
+        var token = Shutdown.Token;
+        while (!token.IsCancellationRequested)
         {
             try
             {
@@ -144,13 +153,14 @@ public static class Ipc
                 // conectasse poderia trocar volume, abrir páginas e forjar notificações.
                 using var s = new NamedPipeServerStream(PipeName, PipeDirection.In, Workers,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-                await s.WaitForConnectionAsync();
+                await s.WaitForConnectionAsync(token);
                 using var r = new StreamReader(s);
-                var line = await r.ReadLineAsync();
+                var line = await r.ReadLineAsync(token);
                 if (line == null) continue;
                 var m = JsonSerializer.Deserialize<IpcMessage>(line);
                 if (m != null) onMessage(m);
             }
+            catch (Exception) when (token.IsCancellationRequested) { return; }
             catch { await Task.Delay(300); }
         }
     }

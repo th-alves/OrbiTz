@@ -25,6 +25,7 @@ public sealed class DownloadMonitor
     readonly Dictionary<string, Entry> _e = new(StringComparer.OrdinalIgnoreCase);
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMilliseconds(700) };
     bool _busy;
+    volatile bool _stopped;
     int _idleScans;
     bool _hadActive;
 
@@ -39,26 +40,40 @@ public sealed class DownloadMonitor
     public bool JustFinished => Count == 0 && (DateTime.UtcNow - FinishedAt).TotalSeconds < 1.8;
     public bool Active => Count > 0;
 
-    public DownloadMonitor() { _t.Tick += (_, _) => Scan(); }
+    public DownloadMonitor() { _t.Tick += OnTick; }
+
+    void OnTick(object? sender, EventArgs e) => Scan();
+
+    public void Stop()
+    {
+        _stopped = true;
+        _t.Stop();
+        _t.Tick -= OnTick;
+        _e.Clear();
+        Count = 0; TotalBytes = 0; TotalSpeed = 0; FirstName = "";
+        FinishedAt = DateTime.MinValue;
+        _hadActive = false;
+    }
 
     /// <summary>Chamado pelos eventos do FileSystemWatcher (qualquer thread): liga a verificação periódica.</summary>
     public void Wake()
     {
-        if (!Settings.Current.WatchDownloads || !Settings.Current.ShowDownloadProgress) return;
-        Ui.InvokeAsync(() => { _idleScans = 0; if (!_t.IsEnabled) { _t.Start(); Scan(); } });
+        if (_stopped || !Settings.Current.WatchDownloads || !Settings.Current.ShowDownloadProgress) return;
+        Ui.InvokeAsync(() => { if (_stopped) return; _idleScans = 0; if (!_t.IsEnabled) { _t.Start(); Scan(); } });
     }
 
     /// <summary>Chamado quando o arquivo final apareceu na pasta (download concluído).</summary>
     public void Completed(string finalPath)
     {
+        if (_stopped) return;
         FinishedAt = DateTime.UtcNow;
         if (_hadActive) { Count = 0; Changed?.Invoke(); }
-        Ui.InvokeAsync(async () => { await Task.Delay(2000); Changed?.Invoke(); });   // deixa a ilha apagar o brilho de "concluído"
+        Ui.InvokeAsync(async () => { await Task.Delay(2000); if (!_stopped) Changed?.Invoke(); });   // deixa a ilha apagar o brilho de "concluído"
     }
 
     void Scan()
     {
-        if (_busy) return;
+        if (_stopped || _busy) return;
         var dir = Settings.Current.DownloadsPath;
         if (!Settings.Current.WatchDownloads || !Settings.Current.ShowDownloadProgress || !Directory.Exists(dir)) { Reset(); return; }
         _busy = true;
@@ -77,7 +92,8 @@ public sealed class DownloadMonitor
             return found;
         }).ContinueWith(t =>
         {
-            Ui.InvokeAsync(() => { _busy = false; if (t.IsCompletedSuccessfully) Apply(t.Result); });
+            if (_stopped) return;
+            Ui.InvokeAsync(() => { _busy = false; if (!_stopped && t.IsCompletedSuccessfully) Apply(t.Result); });
         });
     }
 

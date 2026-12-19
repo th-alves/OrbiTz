@@ -911,7 +911,7 @@ public sealed class HomePage : PageBase, ICardPage
     void OnMedia()
     {
         var m = Svc.Media;
-        _title.Text = K.Spaced((m.HasSession && m.Title.Length > 0 ? m.Title : "Nada tocando").ToUpper(Pt));
+        _title.Text = m.HasSession && m.Title.Length > 0 ? m.Title : "Nada tocando";
         _artist.Text = m.Artist;
         _cover.Source = m.Cover;
         // A caixa da capa segue a proporção da arte (16:9 encolhe para ~95 DIP) e corta o excedente (cover), nunca
@@ -921,10 +921,11 @@ public sealed class HomePage : PageBase, ICardPage
             : ArtW;
         _artIcon.Child = Ico.Make(m.IsVideo ? "video" : "music", 38, K.Muted, 1.2);
         _play.Content = K.Glyph(m.Playing ? "\uE769" : "\uE768", 10, K.White);
-        // Espectro: só liga com uma sessão de mídia viva (sem sessão não há captura de áudio para mostrar).
-        _npEq.Playing = m.Playing;
-        _npEq.Running = m.HasSession;
-        _npEq.Visibility = m.HasSession ? Visibility.Visible : Visibility.Collapsed;
+        // Espectro: só liga com mídia TOCANDO. Com sessão pausada não há áudio nem desenho a animar — ligado,
+        // ele ainda consumia ~30 quadros/s e segurava a captura de áudio (mesma regra da pílula recolhida).
+        bool liveEq = m.HasSession && m.Playing;
+        _npEq.Running = liveEq;
+        _npEq.Visibility = liveEq ? Visibility.Visible : Visibility.Collapsed;
         SyncWelcome(m.HasSession);
     }
 
@@ -1100,7 +1101,7 @@ public sealed class MediaPage : PageBase
     public override void Shown()
     {
         Svc.Media.Changed += OnMedia; Svc.Lyrics.Changed += OnLyrics;
-        ApplyAccent(false); OnMedia(); Tick(); _t.Start(); _eq.Running = true;
+        ApplyAccent(false); OnMedia(); Tick(); _t.Start();
         SetLyrics(_lyricsOn && Settings.Current.LyricsEnabled, false);
     }
     public override void Hidden() { Svc.Media.Changed -= OnMedia; Svc.Lyrics.Changed -= OnLyrics; _t.Stop(); _lt.Stop(); _eq.Running = false; }
@@ -1199,7 +1200,10 @@ public sealed class MediaPage : PageBase
         _cover.Source = m.Cover;
         _coverIcon.Child = Ico.Make(m.IsVideo ? "video" : "music", 44, K.Muted, 1.2);
         _bg.Source = Settings.Current.MediaBlurBackground ? m.Cover : null;
-        _eq.Playing = m.Playing;
+        // Espectro só com a faixa tocando (pausado, o laço de 30 fps e a captura de áudio ficavam ligados à toa).
+        bool liveEq = m.HasSession && m.Playing;
+        _eq.Running = liveEq;
+        _eq.Visibility = liveEq ? Visibility.Visible : Visibility.Collapsed;
         _play.Content = K.Glyph(m.Playing ? "\uE769" : "\uE768", 19, K.White);
         // Uma atribuição só, com a cor de acento atual (antes o mesmo par era escrito duas vezes: K.Violet e _acc).
         _shuffle.Content = K.Glyph("\uE8B1", 13, m.Shuffle ? _acc : K.Muted); _shuffle.IsEnabled = m.CanShuffle;
@@ -1229,7 +1233,7 @@ public sealed class InboxPage : PageBase
         Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
         var right = new StackPanel { Orientation = Orientation.Horizontal };
         right.Children.Add(_count.Vc().M(0, 0, 10, 0));
-        right.Children.Add(K.TextBtn("Limpar tudo", () => Hub.Inbox.Clear()).Vc());
+        right.Children.Add(K.TextBtn("Limpar tudo", Hub.ClearInbox).Vc());
         Root.Children.Add(K.PageHead("bell", "Notificações", null, right));
 
         _empty.Children.Add(K.Glyph("\uE7F4", 28, K.Dim));
@@ -1244,15 +1248,27 @@ public sealed class InboxPage : PageBase
         Root.Children.Add(host.At(row: 1));
     }
 
-    public override void Shown() { Hub.Inbox.CollectionChanged += OnChange; Rebuild(true); }
-    public override void Hidden() { Hub.Inbox.CollectionChanged -= OnChange; }
+    public override void Shown()
+    {
+        Hub.Inbox.CollectionChanged -= OnChange;
+        Hub.Inbox.CollectionChanged += OnChange;
+        Svc.WinNotifs.StatusChanged -= UpdateStatus;
+        Svc.WinNotifs.StatusChanged += UpdateStatus;
+        Rebuild(true);
+    }
+    public override void Hidden()
+    {
+        Hub.Inbox.CollectionChanged -= OnChange;
+        Svc.WinNotifs.StatusChanged -= UpdateStatus;
+    }
+    void UpdateStatus() => _emptyStatus.Text = "Notificações do Windows: " + Svc.WinNotifs.Status;
     void OnChange(object? s, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => Rebuild(false);
 
     void Rebuild(bool animate)
     {
         _list.Children.Clear();
         _count.Text = Hub.Inbox.Count == 0 ? "" : $"{Hub.Inbox.Count} notificações";
-        _emptyStatus.Text = "Notificações do Windows: " + Svc.WinNotifs.Status;
+        UpdateStatus();
         _empty.Visibility = Hub.Inbox.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (Hub.Inbox.Count == 0) return;
         int i = 0;

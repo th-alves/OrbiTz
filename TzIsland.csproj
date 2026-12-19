@@ -22,7 +22,10 @@
     <TieredPGO>true</TieredPGO>
     <TieredCompilationQuickJitForLoops>true</TieredCompilationQuickJitForLoops>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <NoWarn>$(NoWarn);CA1416;CS8618</NoWarn>
+    <!-- WPF governa a janela; o manifesto define PerMonitorV2 antes do Main.
+         WFAC010 recomenda o bootstrap WinForms, usado aqui apenas para a bandeja.
+         O smoke confirma o contexto DPI real da janela Win32. -->
+    <NoWarn>$(NoWarn);CA1416;CS8618;WFAC010</NoWarn>
     <!-- Velopack (vpk): empacota publish/ como instalador + atualizações -->
     <VpkPackId>TzIsland</VpkPackId>
     <VpkPackTitle>TzIsland</VpkPackTitle>

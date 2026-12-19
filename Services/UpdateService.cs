@@ -20,6 +20,9 @@ public sealed class UpdateService
     const string Channel = "win";
 
     readonly DispatcherTimer _t = new();
+    readonly DispatcherTimer _first = new() { Interval = TimeSpan.FromSeconds(25) };
+    bool _started;
+    volatile bool _stopped;
     UpdateManager? _mgr;
     UpdateInfo? _pending;
     /// <summary>Pacote escolhido para aplicar no fechamento: a atualização pendente ou o pacote da versão anterior.</summary>
@@ -65,6 +68,8 @@ public sealed class UpdateService
 
     public void Start()
     {
+        if (_started || _stopped) return;
+        _started = true;
         NoteRun();
         try
         {
@@ -79,12 +84,28 @@ public sealed class UpdateService
         }
         catch (Exception e) { Log.Write("update init: " + e.Message); SetStatus("Velopack não inicializou: " + e.Message); return; }
 
-        _t.Tick += async (_, _) => await CheckAsync(false);
+        _t.Tick += OnTick;
         ApplyInterval();
         // primeira verificação logo depois da abertura (sem competir com a inicialização)
-        var first = new DispatcherTimer { Interval = TimeSpan.FromSeconds(25) };
-        first.Tick += async (_, _) => { first.Stop(); await CheckAsync(false); };
-        first.Start();
+        _first.Tick += OnFirstTick;
+        _first.Start();
+    }
+
+    async void OnTick(object? sender, EventArgs e) => await CheckAsync(false);
+
+    async void OnFirstTick(object? sender, EventArgs e)
+    {
+        _first.Stop();
+        await CheckAsync(false);
+    }
+
+    public void Stop()
+    {
+        _stopped = true;
+        _t.Stop();
+        _first.Stop();
+        _t.Tick -= OnTick;
+        _first.Tick -= OnFirstTick;
     }
 
     /// <summary>
@@ -103,14 +124,14 @@ public sealed class UpdateService
     public void ApplyInterval()
     {
         _t.Stop();
-        if (!Settings.Current.UpdateCheckEnabled) return;
+        if (_stopped || !Settings.Current.UpdateCheckEnabled) return;
         _t.Interval = TimeSpan.FromHours(Math.Clamp(Settings.Current.UpdateHours, 1, 72));
         _t.Start();
     }
 
     public async Task CheckAsync(bool manual)
     {
-        if (_busy) return;
+        if (_stopped || _busy) return;
         if (!manual && !Settings.Current.UpdateCheckEnabled) return;
         if (_mgr is not { IsInstalled: true } mgr) { if (manual) SetStatus("Modo desenvolvimento (sem instalação Velopack) — nada a atualizar."); return; }
 
@@ -159,10 +180,10 @@ public sealed class UpdateService
             }
         }
         catch (Exception e) { Log.Write("update: " + e.Message); SetStatus("Não foi possível verificar (sem conexão?)."); }
-        finally { _busy = false; LastCheck = DateTime.Now; Changed?.Invoke(); }
+        finally { _busy = false; LastCheck = DateTime.Now; if (!_stopped) Changed?.Invoke(); }
     }
 
-    void SetStatus(string s) { Status = s; Changed?.Invoke(); }
+    void SetStatus(string s) { Status = s; if (!_stopped) Changed?.Invoke(); }
 
     /// <summary>Botão "Atualizar agora": encerra o app e deixa o Velopack aplicar e reabrir.</summary>
     public async Task InstallAsync()

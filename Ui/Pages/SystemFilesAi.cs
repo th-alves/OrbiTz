@@ -386,14 +386,17 @@ public sealed class FilesPage : PageBase
     public FilesPage()
     {
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
 
-        var top = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+        // Título como no resto das páginas: sem ele a fileira de chips ficava colada no canto arredondado da ilha.
+        Root.Children.Add(K.PageHead("folder", "Arquivos"));
+        var top = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 8) };
         _dl = K.TextBtn("Downloads", () => Toggle(true)); _ss = K.TextBtn("Capturas de tela", () => Toggle(false));
         top.Children.Add(_dl); top.Children.Add(_ss.M(6, 0, 0, 0));
         top.Children.Add(K.TextBtn("+ Adicionar arquivo", Pick, true).M(6, 0, 0, 0));
         top.Children.Add(K.TextBtn("Esvaziar", () => Svc.Files.Clear()).M(6, 0, 0, 0));
-        Root.Children.Add(top);
+        Root.Children.Add(top.At(row: 1));
 
         _empty.Children.Add(Ico.Make("folder", 28, K.Dim, 1.4));
         var title = K.T("Bandeja vazia.", 14, K.Fg, true);
@@ -404,7 +407,7 @@ public sealed class FilesPage : PageBase
         var host = new Grid();
         host.Children.Add(K.Scroll(_tiles));
         host.Children.Add(_empty);
-        Root.Children.Add(host.At(row: 1));
+        Root.Children.Add(host.At(row: 2));
         SyncToggles();
     }
 
@@ -630,6 +633,7 @@ public sealed class MirrorPage : PageBase
     readonly Dropdown _fps = new("Taxa de quadros");
     readonly StackPanel _fpsBox = new();
     List<(string Id, string Name)> _cams = new();
+    Window? _fullscreen;
     int _idx;
     bool _busy, _fmtBusy;
 
@@ -694,9 +698,21 @@ public sealed class MirrorPage : PageBase
 
     public override async void Hidden()
     {
-        _res.Close(); _fps.Close();   // popup é uma janela separada: sair da página com ele aberto o deixaria solto na tela
-        Svc.Camera.FrameUpdated -= OnFrame; Svc.Camera.StateChanged -= OnState;
+        DisconnectView();
         await Svc.Camera.StopAsync();
+    }
+
+    void DisconnectView()
+    {
+        Svc.Camera.FrameUpdated -= OnFrame; Svc.Camera.StateChanged -= OnState;
+        _res.Close(); _fps.Close();   // popup é uma janela separada: sair da página com ele aberto o deixaria solto na tela
+    }
+
+    // No encerramento do app, só desconecta a UI. O serviço é parado pelo Svc, que aguarda sua conclusão.
+    internal void DisconnectOnExit()
+    {
+        DisconnectView();
+        _fullscreen?.Close();
     }
 
     void OnFrame()
@@ -809,7 +825,7 @@ public sealed class MirrorPage : PageBase
 
     void OpenFullscreen()
     {
-        if (!Svc.Camera.IsOn) return;
+        if (!Svc.Camera.IsOn || _fullscreen != null) return;
         var img = new Image { Source = Svc.Camera.Frame, Stretch = Stretch.Uniform, RenderTransformOrigin = new Point(0.5, 0.5) };
         void Update()
         {
@@ -822,9 +838,10 @@ public sealed class MirrorPage : PageBase
             WindowStyle = WindowStyle.None, WindowState = WindowState.Maximized, ResizeMode = ResizeMode.NoResize,
             Background = Brushes.Black, Content = img, Topmost = true, ShowInTaskbar = false
         };
+        _fullscreen = w;
         Svc.Camera.FrameUpdated += Update;
         w.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) w.Close(); };
-        w.Closed += (_, _) => Svc.Camera.FrameUpdated -= Update;
+        w.Closed += (_, _) => { Svc.Camera.FrameUpdated -= Update; _fullscreen = null; };
         w.Show(); w.Activate();
         System.Windows.Automation.AutomationProperties.SetName(w, "Espelho em tela cheia");
     }

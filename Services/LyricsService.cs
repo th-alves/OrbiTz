@@ -35,7 +35,7 @@ public sealed class LyricsService
     /// <summary>Pede a letra da faixa. Chamadas repetidas para a mesma faixa não refazem a busca.</summary>
     public void Request(string title, string artist, string album, double durationSec)
     {
-        if (!Settings.Current.LyricsEnabled || string.IsNullOrWhiteSpace(title)) { Set(LyricsState.Idle, null, "", ""); _key = ""; return; }
+        if (Settings.Ephemeral || !Settings.Current.LyricsEnabled || string.IsNullOrWhiteSpace(title)) { Set(LyricsState.Idle, null, "", ""); _key = ""; return; }
         var (t, a) = Clean(title, artist);
         string key = (t + "|" + a).ToLowerInvariant();
         if (key == _key && State != LyricsState.Error) return;
@@ -183,7 +183,16 @@ public sealed class LyricsService
 
     static void SaveCache(string key, Cached c)
     {
-        try { Directory.CreateDirectory(CacheDir); File.WriteAllText(CachePath(key), JsonSerializer.Serialize(c)); }
+        try
+        {
+            lock (Settings.WriteGate)
+            {
+                // Uma resposta HTTP tardia não pode recriar o cache após a exclusão dos dados.
+                if (Settings.Ephemeral) return;
+                Directory.CreateDirectory(CacheDir);
+                File.WriteAllText(CachePath(key), JsonSerializer.Serialize(c));
+            }
+        }
         catch (Exception e) { Log.Write(e); }
     }
 }

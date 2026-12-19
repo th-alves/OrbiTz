@@ -86,8 +86,20 @@ public sealed class FocusService
     public event Action? Tick;
 
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    bool _stopped;
 
     public FocusService() { _t.Tick += OnTick; }
+
+    public void Stop()
+    {
+        _stopped = true;
+        _t.Stop();
+        _t.Tick -= OnTick;
+        Pomo.Pause();
+        Timer.Pause();
+        Watch.Pause();
+        _hist.Flush();
+    }
 
     public bool AnyRunning => Pomo.Running || Timer.Running || Watch.Running;
 
@@ -125,6 +137,7 @@ public sealed class FocusService
 
     void Changed()
     {
+        if (_stopped) return;
         if (AnyRunning) { if (!_t.IsEnabled) _t.Start(); } else _t.Stop();
         Hub.EvaluateDnd();     // iniciou/pausou/zerou o foco: segura ou libera os banners
         Tick?.Invoke();
@@ -204,6 +217,7 @@ public sealed class WaterTracker
 {
     readonly JsonStore<WaterData> _s = new("water");
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMinutes(1) };
+    bool _stopped;
     DateTime _lastRemind = DateTime.Now;
     public event Action? Changed;
 
@@ -240,15 +254,26 @@ public sealed class WaterTracker
 
     public void Start()
     {
-        _t.Tick += (_, _) =>
-        {
-            if (!Reminders || Glasses >= Goal) return;
-            var now = DateTime.Now;
-            if (now.Hour < 8 || now.Hour >= 22) return;
-            if ((now - _lastRemind).TotalMinutes < Math.Max(15, _s.Data.ReminderMinutes)) return;
-            _lastRemind = now;
-            Hub.Notify("Água", "Hora de beber água", $"{Glasses} de {Goal} copos hoje.", false);
-        };
+        if (_stopped || _t.IsEnabled) return;
+        _t.Tick += OnTick;
         _t.Start();
+    }
+
+    void OnTick(object? sender, EventArgs e)
+    {
+        if (!Reminders || Glasses >= Goal) return;
+        var now = DateTime.Now;
+        if (now.Hour < 8 || now.Hour >= 22) return;
+        if ((now - _lastRemind).TotalMinutes < Math.Max(15, _s.Data.ReminderMinutes)) return;
+        _lastRemind = now;
+        Hub.Notify("Água", "Hora de beber água", $"{Glasses} de {Goal} copos hoje.", false);
+    }
+
+    public void Stop()
+    {
+        _stopped = true;
+        _t.Stop();
+        _t.Tick -= OnTick;
+        _s.Flush();
     }
 }

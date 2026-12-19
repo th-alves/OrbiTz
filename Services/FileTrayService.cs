@@ -14,8 +14,14 @@ public sealed class FileTrayService
 {
     readonly JsonStore<List<TrayFile>> _store = new("tray");
     public ObservableCollection<TrayFile> Items { get; } = new();
-    FileSystemWatcher? _dl, _ss;
-    readonly HashSet<string> _recent = new();
+    sealed class Watch(string path)
+    {
+        public readonly FileSystemWatcher Files = new(path) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite };
+        public readonly CancellationTokenSource Lifetime = new();
+    }
+
+    Watch? _dl, _ss;
+    readonly Dictionary<string, CancellationToken> _recent = new(StringComparer.OrdinalIgnoreCase);
     static Dispatcher Ui => Application.Current.Dispatcher;
     static readonly string[] Temp = { ".crdownload", ".tmp", ".part", ".partial", ".download", ".opdownload" };
 
@@ -26,6 +32,13 @@ public sealed class FileTrayService
         Settings.Changed += Rewatch;
     }
 
+    public void Stop()
+    {
+        Settings.Changed -= Rewatch;
+        StopWatch(ref _dl);
+        StopWatch(ref _ss);
+    }
+
     void Rewatch()
     {
         var s = Settings.Current;
@@ -33,49 +46,93 @@ public sealed class FileTrayService
         Setup(ref _ss, s.WatchScreenshots, s.ScreenshotsPath, "Capturas de tela");
     }
 
-    void Setup(ref FileSystemWatcher? w, bool on, string path, string origin)
+    void StopWatch(ref Watch? watch)
     {
-        if (w != null && on && string.Equals(w.Path, path, StringComparison.OrdinalIgnoreCase)) return;
-        w?.Dispose(); w = null;
+        var old = watch;
+        watch = null;
+        if (old == null) return;
+        old.Lifetime.Cancel();
+        lock (_recent)
+        {
+            // Uma pasta pode ser reativada antes de os workers cancelados terminarem.
+            var token = old.Lifetime.Token;
+            foreach (var path in _recent.Where(pair => pair.Value == token).Select(pair => pair.Key).ToArray())
+                _recent.Remove(path);
+        }
+        try { old.Files.Dispose(); }
+        catch (Exception e) { Log.Write(e); }
+        finally { old.Lifetime.Dispose(); }
+    }
+
+    void Setup(ref Watch? w, bool on, string path, string origin)
+    {
+        if (w != null && on && string.Equals(w.Files.Path, path, StringComparison.OrdinalIgnoreCase)) return;
+        StopWatch(ref w);
         if (!on || !Directory.Exists(path)) return;
         try
         {
-            var nw = new FileSystemWatcher(path) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite, EnableRaisingEvents = true };
-            nw.Created += (_, e) => OnFs(e.FullPath, origin);
-            nw.Renamed += (_, e) => OnFs(e.FullPath, origin);
-            nw.Changed += (_, e) => { if (origin == "Downloads" && Temp.Contains(System.IO.Path.GetExtension(e.FullPath).ToLowerInvariant())) Svc.Downloads.Wake(); };
+            var nw = new Watch(path);
             w = nw;
+            var token = nw.Lifetime.Token;
+            nw.Files.Created += (_, e) => OnFs(e.FullPath, origin, token);
+            nw.Files.Renamed += (_, e) => OnFs(e.FullPath, origin, token);
+            nw.Files.Changed += (_, e) =>
+            {
+                if (!token.IsCancellationRequested && origin == "Downloads" && Temp.Contains(System.IO.Path.GetExtension(e.FullPath).ToLowerInvariant()))
+                    Svc.Downloads.Wake();
+            };
+            nw.Files.Error += (_, e) => { if (!token.IsCancellationRequested) Log.Write(e.GetException()); };
+            nw.Files.EnableRaisingEvents = true;
         }
-        catch (Exception e) { Log.Write(e); }
+        catch (Exception e) { StopWatch(ref w); Log.Write(e); }
     }
 
-    void OnFs(string path, string origin)
+    void OnFs(string path, string origin, CancellationToken token)
     {
+        if (token.IsCancellationRequested) return;
         if (Temp.Contains(System.IO.Path.GetExtension(path).ToLowerInvariant())) { if (origin == "Downloads") Svc.Downloads.Wake(); return; }
-        Detected(path, origin);
+        _ = DetectedAsync(path, origin, token);
     }
 
-    void Detected(string path, string origin)
+    internal Task DetectedAsync(string path, string origin, CancellationToken token)
     {
-        if (Temp.Contains(System.IO.Path.GetExtension(path).ToLowerInvariant())) return;
-        lock (_recent) { if (!_recent.Add(path)) return; }
-        Task.Run(async () =>
+        if (Temp.Contains(System.IO.Path.GetExtension(path).ToLowerInvariant())) return Task.CompletedTask;
+        lock (_recent)
         {
-            for (int i = 0; i < 60; i++)   // espera o arquivo terminar de ser gravado
+            if (token.IsCancellationRequested || !_recent.TryAdd(path, token)) return Task.CompletedTask;
+        }
+        return Task.Run(async () =>
+        {
+            try
             {
-                try { using var fs = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None); break; }
-                catch (FileNotFoundException) { return; }
-                catch { await Task.Delay(500); }
+                for (int i = 0; i < 60; i++)   // espera o arquivo terminar de ser gravado
+                {
+                    token.ThrowIfCancellationRequested();
+                    try { using var fs = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None); break; }
+                    catch (FileNotFoundException) { return; }
+                    catch (DirectoryNotFoundException) { return; }
+                    catch (IOException) when (i < 59) { await Task.Delay(500, token); }
+                }
+                token.ThrowIfCancellationRequested();
+                var published = await Ui.InvokeAsync(() =>
+                {
+                    if (token.IsCancellationRequested || !File.Exists(path)) return false;
+                    Add(path, true, origin);
+                    if (origin == "Downloads") Svc.Downloads.Completed(path);
+                    Hub.Notify(origin, origin == "Downloads" ? "Novo download" : "Nova captura", System.IO.Path.GetFileName(path));
+                    return true;
+                }, DispatcherPriority.Normal, token);
+                if (published) await Task.Delay(5000, token);
             }
-            if (!File.Exists(path)) return;
-            await Ui.InvokeAsync(() =>
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception e) { Log.Write(e); }
+            finally
             {
-                Add(path, true, origin);
-                if (origin == "Downloads") Svc.Downloads.Completed(path);
-                Hub.Notify(origin, origin == "Downloads" ? "Novo download" : "Nova captura", System.IO.Path.GetFileName(path));
-            });
-            await Task.Delay(5000);
-            lock (_recent) _recent.Remove(path);
+                lock (_recent)
+                {
+                    if (_recent.TryGetValue(path, out var owner) && owner == token) _recent.Remove(path);
+                }
+            }
         });
     }
 

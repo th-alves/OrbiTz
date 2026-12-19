@@ -45,6 +45,11 @@ public sealed class SpectrumService
 
     public void Acquire() { lock (_lock) { if (++_refs == 1) BeginLocked(Svc.Media.AppId); } }
     public void Release() { lock (_lock) { if (_refs > 0 && --_refs == 0) StopLocked(); } }
+    public void Stop()
+    {
+        Svc.Media.Changed -= OnMediaChanged;
+        lock (_lock) { _refs = 0; StopLocked(); }
+    }
 
     /// <summary>
     /// O app da sessão de mídia mudou (ou a sessão acabou). Troca/se reinicia a captura só se a captura viva

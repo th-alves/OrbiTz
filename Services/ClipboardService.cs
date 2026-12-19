@@ -33,6 +33,9 @@ public sealed class ClipboardService
     public ObservableCollection<ClipItem> Items { get; } = new();
     public event Action? Changed;
     int _suppress;
+    bool _vaultUnreadable, _dirty;
+    readonly HashSet<string> _deleteAfterCommit = new(StringComparer.OrdinalIgnoreCase);
+    static readonly HashSet<ClipboardService> DirtyVaults = new();
 
     static string ClipDir => System.IO.Path.Combine(Settings.DataDir, "clips");
     /// <summary>Índice dos fixados, cifrado com DPAPI (CurrentUser). Antes era clipboard.json em claro.</summary>
@@ -49,15 +52,36 @@ public sealed class ClipboardService
             else
                 pinned = _store.Data;                    // formato antigo (texto em claro): migra ao regravar
         }
-        catch (Exception e) { Log.Write(e); }
+        catch (Exception e) { _vaultUnreadable = true; Log.Write(e); return; }
 
         foreach (var it in pinned)
         {
-            if (it.Kind == ClipKind.Image) { it.Image = LoadPng(it.ImagePath); if (it.Image == null) continue; }
+            if (it.Kind == ClipKind.Image)
+            {
+                if (!Guid.TryParseExact(it.Id, "N", out _)) { _vaultUnreadable = true; continue; }
+                it.ImagePath = Path.Combine(ClipDir, it.Id + ".png");
+                it.Image = LoadPng(it.ImagePath);
+                if (it.Image == null) { _vaultUnreadable = true; continue; }
+            }
+            else it.ImagePath = "";
             it.Pinned = true;
             Items.Add(it);
         }
-        if (!File.Exists(VaultPath) && Items.Count > 0) Persist();
+        if (!_vaultUnreadable && !File.Exists(VaultPath) && Items.Count > 0) Persist();
+        if (!_vaultUnreadable && File.Exists(VaultPath) && !Settings.Ephemeral)
+            RetryOrphanCleanup();
+    }
+
+    void RetryOrphanCleanup()
+    {
+        if (!Directory.Exists(ClipDir)) return;
+        var referenced = Items.Where(i => i.Pinned && i.Kind == ClipKind.Image)
+            .Select(i => i.ImagePath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (string path in Directory.EnumerateFiles(ClipDir, "*.png"))
+            if (Guid.TryParseExact(Path.GetFileNameWithoutExtension(path), "N", out _) && !referenced.Contains(path))
+                try { File.Delete(path); }
+                catch (Exception e) { _deleteAfterCommit.Add(path); Log.Write(e); }
+        if (_deleteAfterCommit.Count > 0) { _dirty = true; DirtyVaults.Add(this); }
     }
 
     public bool Enabled => Settings.Current.IsOn("clipboard");
@@ -172,6 +196,11 @@ public sealed class ClipboardService
     // ---------------- ações ----------------
     public void TogglePin(ClipItem it)
     {
+        if (_vaultUnreadable)
+        {
+            if (Application.Current != null) Hub.Notify("Área de transferência", "Cofre indisponível", "Reabra o TzIsland para tentar ler os itens fixados.");
+            return;
+        }
         if (!it.Pinned && Items.Count(x => x.Pinned) >= MaxPinned) return;
         it.Pinned = !it.Pinned;
         Items.Remove(it);
@@ -183,6 +212,7 @@ public sealed class ClipboardService
 
     public void Remove(ClipItem it)
     {
+        if (_vaultUnreadable && it.Pinned) return;
         Items.Remove(it);
         if (it.Kind == ClipKind.Image) DeletePng(it);
         if (it.Pinned) Persist();
@@ -227,49 +257,106 @@ public sealed class ClipboardService
     // ---------------- disco (somente fixados) ----------------
     void Persist()
     {
+        if (Settings.Ephemeral) return;
+        if (_vaultUnreadable) throw new IOException("Cofre de fixados indisponível.");
+        _dirty = true;
+        DirtyVaults.Add(this);
         _store.Data.Clear();
-        _store.Data.AddRange(Items.Where(x => x.Pinned));
+        _store.Data.AddRange(Items.Where(x => x.Pinned && !PendingImages.ContainsKey(x.ImagePath)));
         try
         {
             Directory.CreateDirectory(Settings.DataDir);
             var json = JsonSerializer.SerializeToUtf8Bytes(_store.Data, Settings.JsonOpt);
-            File.WriteAllBytes(VaultPath, Dpapi.Protect(json));
+            AtomicFile.Write(VaultPath, Dpapi.Protect(json));
+            File.Delete(VaultPath + ".bak");
             var legacy = System.IO.Path.Combine(Settings.DataDir, "clipboard.json");
             if (File.Exists(legacy)) File.Delete(legacy);   // não deixa a cópia em claro para trás
+            foreach (string path in _deleteAfterCommit.ToArray())
+            {
+                // Uma gravação pode ter falhado antes de criar a pasta ou o PNG.
+                // A ausência do caminho encerra a exclusão; bloqueios reais continuam pendentes.
+                try { File.Delete(path); }
+                catch (DirectoryNotFoundException) { }
+                _deleteAfterCommit.Remove(path);
+            }
+            _dirty = false;
+            DirtyVaults.Remove(this);
         }
         catch (Exception e) { Log.Write(e); }
     }
 
-    static void SavePng(ClipItem it)
+    // Só o dispatcher altera o índice. O worker grava a imagem antes de publicar a referência.
+    static readonly Dictionary<string, (ClipboardService Owner, Task Work)> PendingImages = new();
+
+    public static void WaitForImages()
     {
-        if (it.Image == null) return;
-        var img = it.Image;
-        string path;
-        try
-        {
-            Directory.CreateDirectory(ClipDir);
-            path = it.ImagePath = System.IO.Path.Combine(ClipDir, it.Id + ".png");
-        }
-        catch (Exception e) { Log.Write(e); return; }
-        void Write()
+        Exception? failure = null;
+        foreach (var (path, entry) in PendingImages.ToArray())
         {
             try
             {
-                var enc = new PngBitmapEncoder(); enc.Frames.Add(BitmapFrame.Create(img));
-                using var ms = new MemoryStream();
-                enc.Save(ms);
-                File.WriteAllBytes(path, Dpapi.Protect(ms.ToArray()));
+                entry.Work.GetAwaiter().GetResult();
+                PendingImages.Remove(path);
+                entry.Owner.Persist();
             }
-            catch (Exception e) { Log.Write(e); }
+            catch (Exception e) { failure = e; }
         }
-        // Codificar o PNG de uma captura de tela leva centenas de ms: fixar travava a ilha. Congelada, a imagem pode
-        // ser lida de qualquer thread; senão (CanFreeze falhou) segue no caminho antigo para não perder o arquivo.
-        if (img.IsFrozen) Task.Run(Write); else Write();
+        foreach (var service in DirtyVaults.ToArray()) service.Persist();
+        if (failure != null || DirtyVaults.Any(s => s._dirty))
+            throw new IOException("Não foi possível gravar os itens fixados.", failure);
     }
 
-    static void DeletePng(ClipItem it)
+    void SavePng(ClipItem it)
     {
-        try { if (it.ImagePath.Length > 0 && File.Exists(it.ImagePath)) File.Delete(it.ImagePath); } catch { }
+        if (Settings.Ephemeral || it.Image == null || !Guid.TryParseExact(it.Id, "N", out _)) return;
+        var img = it.Image;
+        string path = it.ImagePath = Path.Combine(ClipDir, it.Id + ".png");
+        _deleteAfterCommit.Remove(path);
+        void Write()
+        {
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(img));
+            using var ms = new MemoryStream();
+            enc.Save(ms);
+            AtomicFile.Write(path, Dpapi.Protect(ms.ToArray()));
+            File.Delete(path + ".bak");
+        }
+
+        Task work;
+        try
+        {
+            if (img.IsFrozen) work = Task.Run(Write);
+            else { Write(); return; }
+        }
+        catch (Exception e) { work = Task.FromException(e); }
+        PendingImages[path] = (this, work);
+        _ = FinishImageAsync(path, work, Dispatcher.CurrentDispatcher);
+    }
+
+    async Task FinishImageAsync(string path, Task work, Dispatcher dispatcher)
+    {
+        try
+        {
+            await work.ConfigureAwait(false);
+            await dispatcher.InvokeAsync(() =>
+            {
+                if (PendingImages.TryGetValue(path, out var entry) && entry.Work == work)
+                {
+                    PendingImages.Remove(path);
+                    Persist();
+                }
+            });
+        }
+        catch (OperationCanceledException) when (dispatcher.HasShutdownStarted) { }
+        catch (Exception e) { Log.Write(e); }
+    }
+
+    void DeletePng(ClipItem it)
+    {
+        if (Settings.Ephemeral) return;
+        if (PendingImages.Remove(it.ImagePath, out var pending))
+            try { pending.Work.GetAwaiter().GetResult(); } catch (Exception e) { Log.Write(e); }
+        if (it.ImagePath.Length > 0) _deleteAfterCommit.Add(it.ImagePath);
         it.ImagePath = "";
     }
 

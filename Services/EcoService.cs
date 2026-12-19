@@ -13,19 +13,36 @@ public static class Eco
 
     static readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMinutes(1) };
     static bool _started;
+    static volatile bool _stopped;
 
     public static void Start()
     {
-        if (_started) return;
+        if (_started || _stopped) return;
         _started = true;
-        try { Microsoft.Win32.SystemEvents.PowerModeChanged += (_, _) => Application.Current?.Dispatcher.InvokeAsync(Evaluate); } catch { }
-        _t.Tick += (_, _) => Evaluate();
+        try { Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged; } catch { }
+        _t.Tick += OnTick;
         _t.Start();
         Evaluate();
     }
 
+    static void OnPowerModeChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (!_stopped) Application.Current?.Dispatcher.InvokeAsync(Evaluate);
+    }
+
+    static void OnTick(object? sender, EventArgs e) => Evaluate();
+
+    public static void Stop()
+    {
+        _stopped = true;
+        _t.Stop();
+        _t.Tick -= OnTick;
+        try { Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged; } catch (Exception e) { Log.Write(e); }
+    }
+
     public static void Evaluate()
     {
+        if (_stopped) return;
         bool on = false;
         string why = "";
         try

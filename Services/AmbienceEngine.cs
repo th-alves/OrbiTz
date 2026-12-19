@@ -312,7 +312,7 @@ sealed class WavesLayer : AmbLayer
 {
     readonly Rng _r = new(71); readonly Pink _p = new();
     readonly Biquad _lp = Biquad.Low(600), _foam = Biquad.High(3800);
-    double _ph1, _ph2 = 0.37; int _k; float _cut = 600, _gain = 0.2f, _foamG;
+    double _ph1, _ph2 = 0.37; int _k; float _gain = 0.2f, _foamG;
     protected override void Fill(float[] b, int n)
     {
         for (int i = 0; i < n; i++)

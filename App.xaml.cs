@@ -5,10 +5,13 @@ namespace TzIsland;
 public partial class App : Application
 {
     Mutex? _mutex;
+    Task _backup = Task.CompletedTask;
+    string? _toolData, _reportDir;
     System.Windows.Forms.NotifyIcon? _tray;
     internal bool RestartForUpdate;   // o app está saindo para o Velopack aplicar a atualização
     bool _primary;                    // esta é a instância dona da ilha (só ela mexe na marca de abertura)
     bool _runningMark;                // esta sessão gravou running.state (aviso de fechamento inesperado)
+    volatile bool _exiting;
     int _bench;                       // segundos de medição (--bench); 0 = execução normal
     (double w, double h)? _benchSize; // tamanho expandido usado só na medição (--size), nunca gravado
     readonly List<BenchRun> _runs = new();   // rodadas da medição atual (--bench)
@@ -17,13 +20,22 @@ public partial class App : Application
     // Tetos do gate sem flags: os medidos em 06/12/2026 (docs/PERF.md) com margem para a variação da máquina.
     double _gateP95 = 50, _gateWork = 2, _gateRam = 230, _gateCpu = 3;
     bool _doctor;                     // --doctor: despeja o diagnóstico e encerra
+    internal bool DeleteDataOnExit;
     (bool expanded, double settleSec, double openP95, long openFrames) _benchCtx;   // preenchido quando a ilha assenta
 
     protected override void OnStartup(StartupEventArgs e)
     {
-        // Velopack: precisa ser a primeira coisa do app (trata --velopack-* de instalação/atualização e hooks)
-        Velopack.VelopackApp.Build().SetAutoApplyOnStartup(true).Run();
+        // Ferramentas nunca aplicam uma atualização pendente da instalação real.
+        bool tool = e.Args.Contains("--doctor") || e.Args.Contains("--bench") || e.Args.Contains("--smoke")
+            || Shot.Parse(e.Args) != null;
+        if (!tool) Velopack.VelopackApp.Build().SetAutoApplyOnStartup(true).Run();
         base.OnStartup(e);
+        if (tool)
+        {
+            _reportDir = Settings.DataDir;
+            _toolData = Path.Combine(Path.GetTempPath(), "tzisland-tool-" + Guid.NewGuid().ToString("N"));
+            Settings.LoadToolSession(_toolData, e.Args.Contains("--defaults"));
+        }
 
         // Harness de verificação visual (dev): não passa pelo mutex/bandeja/serviços.
         if (Shot.Parse(e.Args) is Shot.Args shot) { RunShot(shot, e.Args); return; }
@@ -38,6 +50,7 @@ public partial class App : Application
         // Medição de custo (dev): roda o app de verdade por N segundos e imprime CPU/RAM/p95.
         int bi = Array.IndexOf(e.Args, "--bench");
         if (bi >= 0 && bi + 1 < e.Args.Length && int.TryParse(e.Args[bi + 1], out var secs)) _bench = Math.Clamp(secs, 1, 600);
+        if (bi >= 0 && _bench == 0) { Shutdown(2); return; }
 
         var cli = Cli.Parse(e.Args);
 
@@ -65,18 +78,41 @@ public partial class App : Application
 
         // Proteção de abertura: conta a tentativa antes de ler os ajustes. Duas mortes seguidas abrem em modo
         // seguro, para um valor ruim não trancar o app fora das Configurações para sempre.
+        int restored = 0;
+        if (_bench == 0 && !_doctor)
+        {
+            try { restored = Backup.ApplyPending(Settings.DataDir); }
+            catch (Exception error)
+            {
+                Log.Write(error);
+                MessageBox.Show("Restauração interrompida. Feche programas usando os arquivos e tente novamente.\n" + error.Message, "TzIsland");
+                Shutdown(1);
+                return;
+            }
+        }
         _primary = true;
         // Ferramentas de medição (--doctor, --bench) não participam do aviso de fechamento inesperado.
         _runningMark = _bench == 0 && !_doctor;
         bool crashedLast = _runningMark && BootGuard.WasRunning(Settings.DataDir);
         string? crashReason = crashedLast ? BootGuard.LastReason(Settings.DataDir) : null;
         if (_runningMark) BootGuard.MarkRunning(Settings.DataDir);
-        int bootFails = BootGuard.RegisterAttempt(Settings.DataDir, UpdateService.CurrentText);
+        int bootFails = _runningMark ? BootGuard.RegisterAttempt(Settings.DataDir, UpdateService.CurrentText) : 0;
         bool safeMode = e.Args.Contains("--safe-mode") || bootFails >= BootGuard.Limit;
         if (safeMode) Log.Write($"abertura em modo seguro ({bootFails} tentativas seguidas sem fechar)");
         // Ferramentas não gravam ajustes: --no-media/--size/--look valem só nesta execução.
-        Settings.Ephemeral = _bench > 0 || _doctor;
-        Settings.Load(safeMode);
+        if (!Settings.Ephemeral) Settings.Load(safeMode);
+        // Instancia os stores antes de permitir edições ou iniciar serviços.
+        _ = Svc.Tasks;
+        if (!Settings.Ephemeral && AtomicFile.HasUnreadableFiles)
+        {
+            Settings.Ephemeral = true;
+            _primary = false;
+            BootGuard.Healthy(Settings.DataDir);
+            BootGuard.CleanExit(Settings.DataDir);
+            MessageBox.Show("Não foi possível ler os dados locais. Feche outros programas que estejam usando os arquivos e abra novamente.", "TzIsland");
+            Shutdown(1);
+            return;
+        }
         // "Reduzir movimento" do Windows: lido na abertura e de novo quando a preferência muda.
         SystemMotion.RefreshFromWindows();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, _) => SystemMotion.RefreshFromWindows();
@@ -99,16 +135,22 @@ public partial class App : Application
                 Hub.Notify("TzIsland", "A ilha estava escondida", $"Ela estava {ilha.Text} — já corrigi.",
                     important: true, bypassDnd: true);
         }, System.Windows.Threading.DispatcherPriority.Loaded);
-        Ipc.StartServer(m => Dispatcher.Invoke(() => Hub.HandleIpc(m)));
-        SetupTray();
+        if (_runningMark) Ipc.StartServer(m => Dispatcher.InvokeAsync(() => Hub.HandleIpc(m)));
+        if (!Settings.Ephemeral) SetupTray();
         // Erro repetido deixa de degradar em silêncio: avisa na ilha e aponta o caminho do relatório.
         // No máximo 3 avisos por sessão — uma tempestade de erros não pode virar uma tempestade de banners.
         int errorAlerts = 0;
         Diagnostics.Recurring += (sig, n) =>
         {
-            if (errorAlerts++ >= 3) return;
-            Hub.Notify("TzIsland", "Algo está falhando em segundo plano",
-                $"{n}× {sig}. Configurações → Diagnóstico → Copiar relatório.", important: true, bypassDnd: true);
+            if (_exiting || Dispatcher.HasShutdownStarted) return;
+            // Um erro de gravação pode chegar de um worker que ainda segura WriteGate.
+            Dispatcher.InvokeAsync(() =>
+            {
+                if (_exiting || errorAlerts >= 3) return;
+                errorAlerts++;
+                Hub.Notify("TzIsland", "Algo está falhando em segundo plano",
+                    $"{n}× {sig}. Configurações → Diagnóstico → Copiar relatório.", important: true, bypassDnd: true);
+            });
         };
         if (safeMode)
             Hub.Notify("TzIsland", "Aberto em modo seguro",
@@ -119,11 +161,22 @@ public partial class App : Application
         // Depois de 15 s de vida a abertura conta como boa: o marcador deixa de acusar esta sessão.
         var bootT = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         bootT.Tick += (_, _) => { bootT.Stop(); BootGuard.Healthy(Settings.DataDir); };
-        bootT.Start();
-        if (Settings.Current.StartWithWindows != Autostart.IsOn()) Autostart.Set(Settings.Current.StartWithWindows);
-        if (cli != null) Hub.HandleIpc(cli);
+        if (_runningMark) bootT.Start();
+        if (_runningMark && Settings.Current.StartWithWindows != Autostart.IsOn()) Autostart.Set(Settings.Current.StartWithWindows);
+        if (cli != null && !Settings.Ephemeral) Hub.HandleIpc(cli);
         // Proteção contra esquecimento: um zip por dia, sem bloquear a abertura.
-        Task.Run(() => Backup.AutoBackupIfDue());
+        if (restored > 0) Hub.Notify("TzIsland", "Restauração concluída", $"{restored} arquivos restaurados.");
+        if (restored < 0) Hub.Notify("TzIsland", "Restauração cancelada", "Os dados anteriores foram mantidos. Confira o backup e tente novamente.", important: true);
+        if (_runningMark && Settings.Current.AutoBackup)
+        {
+            try
+            {
+                Settings.FlushAll();
+                ClipboardService.WaitForImages();
+                _backup = Task.Run(() => Backup.AutoBackupIfDue());
+            }
+            catch (Exception error) { Log.Write(error); }
+        }
         if (_doctor) StartDoctor();
         else if (_bench > 0) StartBench(e.Args.Contains("--expanded"), e.Args);
     }
@@ -261,7 +314,7 @@ public partial class App : Application
         }
         try { foreach (var l in lines) Console.WriteLine(l); } catch { }
         string text = string.Join(Environment.NewLine, lines) + Environment.NewLine;
-        try { File.WriteAllText(Path.Combine(Settings.DataDir, "bench.txt"), text); } catch (Exception ex) { Log.Write(ex); }
+        try { WriteToolReport("bench.txt", text); } catch (Exception ex) { Log.Write(ex); }
         if (_benchOut is { Length: > 0 } output)
             try { File.WriteAllText(output, text); } catch (Exception ex) { Log.Write(ex); }
     }
@@ -347,8 +400,7 @@ public partial class App : Application
     void RunShot(Shot.Args shot, string[] args)
     {
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        Settings.Ephemeral = true;   // flags como --look/--size/--nav/--welcome não vão para o settings.json
-        Settings.Load();
+        // O diretório e a cópia dos ajustes já foram preparados na abertura.
         int si = Array.IndexOf(args, "--style");
         if (si >= 0 && si + 1 < args.Length)
             Settings.Current.Style = args[si + 1].Equals("floating", StringComparison.OrdinalIgnoreCase) ? IslandStyle.Floating : IslandStyle.Classic;
@@ -626,13 +678,14 @@ public partial class App : Application
                     win.ApplyShotState(shot.State);
                     win.UpdateLayout();
                     string name = $"dpi{dpi}-{mode}-{shot.State}{(shot.Page != null ? "-" + shot.Page : "")}";
-                    var path = Shot.Save((FrameworkElement)win.Content, win.Width, win.Height, shot.Dir, name, dpi / 100.0);
-                    int pw = (int)Math.Ceiling(win.Width * dpi / 100), ph = (int)Math.Ceiling(win.Height * dpi / 100);
+                    double scale = dpi / 100.0;
+                    var path = Shot.Save((FrameworkElement)win.Content, win.Width, win.Height, shot.Dir, name, scale);
+                    var (pw, ph) = Shot.PixelSize(win.Width, win.Height, scale);
                     var info = Shot.Inspect(path);
                     // Fundo transparente = a janela foi criada mas nada foi desenhado: o arquivo existir não prova nada.
                     bool ok = info.Width == pw && info.Height == ph && info.Ink >= 0.05;
                     if (!ok) failures++;
-                    lines.Add($"{dpi,3}% · {mode,-9} · {win.Width:0}x{win.Height:0} dip · {pw}x{ph} px · tinta {info.Ink:P0} · {Path.GetFileName(path)}{(ok ? "" : "  FALHOU")}");
+                    lines.Add($"{dpi,3}% · {mode,-9} · {win.Width:0}x{win.Height:0} dip · {info.Width}x{info.Height} px (esperado {pw}x{ph}) · tinta {info.Ink:P0} · {Path.GetFileName(path)}{(ok ? "" : "  FALHOU")}");
                     win.Close();
                 }
         }
@@ -643,7 +696,7 @@ public partial class App : Application
         if (failures > 0) Log.Write($"shot: matriz falhou em {failures} caso(s)");
         // Código de saída explícito: é o que o workflow lê. O Main gerado pelo WPF é void, então
         // Shutdown() sempre sairia com 0 e a matriz nunca falharia no CI.
-        Environment.Exit(failures == 0 ? 0 : 1);
+        ExitHarness(failures == 0 ? 0 : 1);
     }
 
     /// <summary>
@@ -654,8 +707,6 @@ public partial class App : Application
     async void RunSmoke()
     {
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        Settings.Ephemeral = true;
-        Settings.Load();
         var lines = new List<string> { "smoke: a ilha abre (RenderOnly) em recolhido e expandido" };
         int failures = 0;
         string dir = Path.Combine(Path.GetTempPath(), "tzsmoke-" + Guid.NewGuid().ToString("N"));
@@ -667,6 +718,7 @@ public partial class App : Application
                     string mode = style == IslandStyle.Floating ? "flutuante" : "classico";
                     try
                     {
+                        Settings.Current.Style = style;
                         var win = new IslandWindow { RenderOnly = true, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
                         win.Show();
                         await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
@@ -674,9 +726,15 @@ public partial class App : Application
                         win.UpdateLayout();
                         string path = Shot.Save((FrameworkElement)win.Content, win.Width, win.Height, dir, $"smoke-{state}-{mode}", 1);
                         var info = Shot.Inspect(path);
-                        bool ok = win.Content != null && info.Width > 0 && info.Ink >= 0.02;
+                        // O bitmap inclui o espaço reservado para expandir, mesmo com a pílula recolhida.
+                        var s = Settings.Current;
+                        double area = state == "collapsed" ? s.CollapsedWidth * s.CollapsedHeight
+                                                           : s.ExpandedWidth * s.ExpandedHeight;
+                        bool dpiV2 = Native.IsPerMonitorV2(new WindowInteropHelper(win).Handle);
+                        bool ok = dpiV2 && win.Content != null && info.Width > 0 && info.Height > 0 && area > 0
+                            && info.Ink * info.Width * info.Height >= area * 0.5;
                         if (!ok) failures++;
-                        lines.Add($"  {(ok ? "ok  " : "FALHOU")} {state} {mode} · {info.Width}x{info.Height} · tinta {info.Ink:P0}");
+                        lines.Add($"  {(ok ? "ok  " : "FALHOU")} {state} {mode} · {info.Width}x{info.Height} · tinta {info.Ink:P0} · DPI PerMonitorV2={dpiV2}");
                         win.Close();
                     }
                     catch (Exception e)
@@ -690,8 +748,8 @@ public partial class App : Application
         catch (Exception e) { failures++; lines.Add("  FALHOU: " + e.Message); Log.Write(e); }
         finally { try { Directory.Delete(dir, true); } catch { } }
         try { foreach (var l in lines) Console.WriteLine(l); } catch { }
-        try { File.WriteAllLines(Path.Combine(Settings.DataDir, "smoke.txt"), lines); } catch { }
-        Environment.Exit(failures == 0 ? 0 : 1);
+        try { WriteToolReport("smoke.txt", string.Join(Environment.NewLine, lines)); } catch { }
+        ExitHarness(failures == 0 ? 0 : 1);
     }
 
     /// <summary>
@@ -772,7 +830,7 @@ public partial class App : Application
         catch (Exception e) { failures++; lines.Add("erro: " + e.Message); Log.Write(e); }
         try { File.WriteAllLines(Path.Combine(shot.Dir, "fixtures-report.txt"), lines); } catch (Exception e) { Log.Write(e); failures++; }
         try { foreach (var l in lines) Console.WriteLine(l); } catch { }
-        Environment.Exit(failures == 0 ? 0 : 1);
+        ExitHarness(failures == 0 ? 0 : 1);
     }
 
     async Task<IslandWindow> FixtureWindow(string page)
@@ -799,7 +857,7 @@ public partial class App : Application
             {
                 Perf.Sample();
                 string text = await Doctor.ReportAsync(IslandWindow.Instance);
-                try { File.WriteAllText(Path.Combine(Settings.DataDir, "doctor.txt"), text); } catch (Exception e) { Log.Write(e); }
+                try { WriteToolReport("doctor.txt", text); } catch (Exception e) { Log.Write(e); }
                 try { Console.WriteLine(text); } catch { }
                 Log.Write("doctor: relatório em doctor.txt");
             }
@@ -811,7 +869,7 @@ public partial class App : Application
 
     void OnSettings()
     {
-        Autostart.Set(Settings.Current.StartWithWindows);
+        if (!Settings.Ephemeral) Autostart.Set(Settings.Current.StartWithWindows);
         if (_tray != null) _tray.Visible = Settings.Current.ShowTrayIcon;
         Eco.Evaluate();
     }
@@ -834,21 +892,103 @@ public partial class App : Application
         _tray.DoubleClick += (_, _) => Dispatcher.Invoke(() => SettingsWindow.ShowSingle().Activate());
     }
 
+    void WriteToolReport(string name, string text)
+    {
+        string dir = _reportDir ?? Settings.DataDir;
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, name), text);
+    }
+
+    void CleanToolData()
+    {
+        if (_toolData == null) return;
+        try { Directory.Delete(_toolData, true); } catch (Exception error) { Log.Write(error); }
+    }
+
+    void ExitHarness(int code)
+    {
+        CleanToolData();
+        Environment.Exit(code);
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
-        if (_primary) BootGuard.Healthy(Settings.DataDir);   // fechou normalmente: a próxima abertura começa limpa
-        if (_runningMark) BootGuard.CleanExit(Settings.DataDir);
-        // A escrita dos ajustes é adiada (400 ms) e este processo pode terminar antes disso (atualização aplicada
-        // por outro processo): gravar agora é o que faz a posição e as preferências sobreviverem ao reinício.
-        if (_primary) Settings.Flush();
-        try { _tray?.Dispose(); _mutex?.ReleaseMutex(); } catch { }   // mutex é do thread da UI: soltar aqui, nunca dentro do Task.Run
-        // A atualização é aplicada AQUI, de forma síncrona, antes de qualquer espera. Com OnExit
-        // async void o processo podia encerrar no primeiro await e o Velopack nunca recebia o apply
-        // ("Atualizar agora" fechava o app e continuava na versão antiga).
-        if (RestartForUpdate) Svc.Updates.ApplyAndRestart();   // encerrou de vez → o Velopack aplica e reabre
-        // Serviços: melhor esforço com prazo e fora do dispatcher (que já está encerrando). Segurar a
-        // saída do app seria pior do que não liberar a câmera a tempo — o SO libera no fim do processo.
-        try { Task.Run(Svc.StopAsync).Wait(TimeSpan.FromSeconds(2)); } catch { }
-        base.OnExit(e);
+        _exiting = true;
+        try
+        {
+            try { _tray?.Dispose(); } catch (Exception error) { Log.Write(error); }
+            if (_primary)
+            {
+                bool saved = true, stopped = false;
+                try
+                {
+                    Svc.StopOnDispatcher();
+                    var stopping = Task.WhenAll(Ipc.StopServerAsync(), Task.Run(Svc.StopAsync));
+                    try { _backup.GetAwaiter().GetResult(); }
+                    catch (Exception error) { Log.Write(error); }
+                    try { ClipboardService.WaitForImages(); }
+                    catch (Exception error) { Log.Write(error); if (!DeleteDataOnExit) saved = false; }
+                    try
+                    {
+                        if (DeleteDataOnExit) Settings.FlushSettingsOrThrow();
+                        else Settings.FlushAll();
+                    }
+                    catch (Exception error) { Log.Write(error); saved = false; }
+                    try
+                    {
+                        stopped = stopping.Wait(TimeSpan.FromSeconds(5));
+                        if (!stopped) Log.Write("Encerramento: prazo de parada dos serviços excedido.");
+                    }
+                    catch (Exception error) { Log.Write(error); }
+                }
+                finally
+                {
+                    // O atualizador pode terminar este processo: a marca precisa sair primeiro.
+                    if (_runningMark)
+                    {
+                        BootGuard.Healthy(Settings.DataDir);
+                        BootGuard.CleanExit(Settings.DataDir);
+                    }
+                }
+                if (DeleteDataOnExit)
+                {
+                    try
+                    {
+                        if (!stopped) throw new IOException("Os serviços ainda estão em execução. Tente novamente.");
+                        Settings.WipeData();
+                        MessageBox.Show(saved ? "Dados locais removidos. Abra o TzIsland novamente."
+                            : "Dados locais removidos, mas não foi possível salvar os ajustes mais recentes. Abra o TzIsland novamente.", "TzIsland");
+                        if (!saved) e.ApplicationExitCode = 1;
+                    }
+                    catch (Exception error)
+                    {
+                        Log.Write(error);
+                        MessageBox.Show("Não foi possível excluir todos os dados. " + error.Message, "TzIsland");
+                        e.ApplicationExitCode = 1;
+                    }
+                }
+                else if (!saved || !stopped)
+                {
+                    if (_runningMark)
+                    {
+                        string message = !saved
+                            ? "Não foi possível salvar todos os dados. Confira os arquivos e o diagnóstico ao reabrir o TzIsland."
+                            : "Não foi possível encerrar todos os serviços. Confira o diagnóstico ao reabrir o TzIsland.";
+                        if (RestartForUpdate) message += " A atualização será retomada em outra abertura.";
+                        MessageBox.Show(message, "TzIsland");
+                    }
+                    e.ApplicationExitCode = 1;
+                }
+                else if (RestartForUpdate) Svc.Updates.ApplyAndRestart();
+            }
+        }
+        catch (Exception error) { Log.Write(error); e.ApplicationExitCode = 1; }
+        finally
+        {
+            if (_runningMark) _mutex?.ReleaseMutex();
+            _mutex?.Dispose();
+            CleanToolData();
+            base.OnExit(e);
+        }
     }
 }

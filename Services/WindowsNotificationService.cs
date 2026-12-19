@@ -10,73 +10,158 @@ namespace TzIsland;
 /// </summary>
 public sealed class WindowsNotificationService
 {
-    public string Status { get; private set; } = "Desativado";
-    public bool Active { get; private set; }
-    UserNotificationListener? _l;
-    readonly HashSet<uint> _seen = new();
-    DispatcherTimer? _t;
-    bool _busy;
-    bool _denied;   // permissão negada não é "quebrado": reiniciar não adianta
-
-    public WindowsNotificationService() => Health.Track("inbox", "Notificações do Windows",
-        enabled: () => Settings.Current.ListenWindowsNotifications,
-        broken: () => _l == null && !_denied,
-        restart: () => StartAsync());
-
-    public async Task StartAsync()
+    string _status = "Desativado";
+    public string Status
     {
-        if (!Settings.Current.ListenWindowsNotifications) { Status = "Desativado nas configurações"; return; }
-        try
+        get => _status;
+        private set
         {
-            _l = UserNotificationListener.Current;
-            var st = await _l.RequestAccessAsync();
-            if (st != UserNotificationListenerAccessStatus.Allowed)
-            {
-                Status = "Sem permissão do Windows (Configurações > Privacidade > Notificações) ou app sem identidade de pacote (MSIX).";
-                _denied = true;
-                Health.Fail("inbox", "sem permissão do Windows");
-                return;
-            }
-            foreach (var n in await _l.GetNotificationsAsync(NotificationKinds.Toast)) _seen.Add(n.Id);
-            Active = true; Status = "Ativo";
-            _denied = false;
-            Health.Ok("inbox");
-            _t?.Stop();   // um reinício não pode deixar o timer anterior rodando
-            _t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
-            _t.Tick += async (_, _) => await PollAsync();
-            _t.Start();
-        }
-        catch (Exception e)
-        {
-            Log.Write(e);
-            _l = null;   // deixa o supervisor tentar de novo, com espera crescente
-            Health.Fail("inbox", e.Message);
-            Status = "Indisponível: o Windows só libera esta API para apps empacotados (MSIX). Veja docs/MSIX.md.";
+            if (_status == value) return;
+            _status = value;
+            foreach (Action handler in StatusChanged?.GetInvocationList() ?? Array.Empty<Delegate>())
+                try { handler(); } catch (Exception e) { Log.Write(e); }
         }
     }
+    public event Action? StatusChanged;
+    public bool Active { get; private set; }
+    readonly HashSet<uint> _seen = new();
+    readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
+    bool _enabled, _retry, _initialized, _busy;
+    int _generation;
+    CancellationTokenSource? _cycle;
 
-    async Task PollAsync()
+    public WindowsNotificationService() => Health.Track("inbox", "Notificações do Windows",
+        enabled: () => _enabled, broken: () => _retry, restart: StartAsync);
+
+    public void Start()
     {
-        if (_busy || _l == null || !Settings.Current.ListenWindowsNotifications) return;
-        _busy = true;
+        Settings.Changed -= Configure;
+        Settings.Changed += Configure;
+        Configure();
+    }
+
+    void Configure()
+    {
+        bool enabled = Settings.Current.IsOn("inbox") && Settings.Current.ListenWindowsNotifications;
+        if (enabled == _enabled) return;
+        Reset();
+        _enabled = enabled;
+        if (enabled) _ = StartAsync();
+    }
+
+    public void Stop()
+    {
+        Settings.Changed -= Configure;
+        Reset();
+    }
+
+    void Reset()
+    {
+        ++_generation;
+        StopPolling();
+        _enabled = _retry = _initialized = false;
+        _seen.Clear();
+        Status = "Desativado";
+    }
+
+    void StopPolling()
+    {
+        _cycle?.Cancel();
+        _cycle?.Dispose();
+        _cycle = null;
+        _timer.Stop();
+        _timer.Tick -= Tick;
+        Active = _busy = false;
+    }
+
+    async Task StartAsync()
+    {
+        if (!_enabled) return;
+        int generation = ++_generation;
+        _retry = false;
+        Status = "Verificando acesso";
         try
         {
-            var list = await _l.GetNotificationsAsync(NotificationKinds.Toast);
-            var ids = new HashSet<uint>();
-            foreach (var n in list)
+            // Sem identidade de pacote, repetir a solicitação não resolve.
+            _ = Windows.ApplicationModel.Package.Current.Id;
+            var listener = UserNotificationListener.Current;
+            _cycle = new CancellationTokenSource();
+            var access = await listener.RequestAccessAsync().AsTask(_cycle.Token).WaitAsync(Health.RestartTimeout);
+            if (generation != _generation) return;
+            if (access != UserNotificationListenerAccessStatus.Allowed)
             {
-                ids.Add(n.Id);
-                if (!_seen.Add(n.Id)) continue;
+                Fail(new UnauthorizedAccessException());
+                return;
+            }
+            await ReadAsync(listener, generation);
+            if (generation != _generation) return;
+            Active = true;
+            Status = "Ativo";
+            Health.Ok("inbox");
+            _timer.Tick += Tick;
+            _timer.Start();
+        }
+        catch (Exception e) { if (generation == _generation) Fail(e); }
+    }
+
+    void Fail(Exception e)
+    {
+        StopPolling();
+        Status = e switch
+        {
+            { HResult: unchecked((int)0x80073D54) } => "Indisponível sem identidade de pacote (MSIX).",
+            UnauthorizedAccessException => "Sem permissão do Windows. Confira Privacidade > Notificações.",
+            _ => "Falha ao consultar o Windows. Veja Configurações > Diagnóstico."
+        };
+        _retry = e is not UnauthorizedAccessException && e.HResult != unchecked((int)0x80073D54);
+        if (_retry) Log.Write(e);
+        Health.Fail("inbox", Status);
+    }
+
+    async void Tick(object? sender, EventArgs args)
+    {
+        if (_busy || !Active) return;
+        int generation = _generation;
+        _busy = true;
+        try { await ReadAsync(UserNotificationListener.Current, generation); }
+        catch (Exception e) { if (generation == _generation) Fail(e); }
+        finally { if (generation == _generation) _busy = false; }
+    }
+
+    async Task ReadAsync(UserNotificationListener listener, int generation)
+    {
+        var list = await listener.GetNotificationsAsync(NotificationKinds.Toast).AsTask(_cycle!.Token).WaitAsync(Health.RestartTimeout);
+        if (generation != _generation) return;
+        var ids = new HashSet<uint>();
+        foreach (var n in list)
+        {
+            if (generation != _generation) return;
+            try
+            {
+                uint id = n.Id;
+                ids.Add(id);
+                if (!_initialized || _seen.Contains(id)) { _seen.Add(id); continue; }
                 string app = n.AppInfo?.DisplayInfo?.DisplayName ?? "Windows";
                 var texts = n.Notification?.Visual?.GetBinding(KnownNotificationBindings.ToastGeneric)?.GetTextElements();
                 string title = texts != null && texts.Count > 0 ? texts[0].Text : app;
                 string body = texts != null && texts.Count > 1 ? string.Join(" ", texts.Skip(1).Select(x => x.Text)) : "";
-                if (!Settings.Current.NotificationPreview) body = "Nova notificação";
-                Hub.Notify(app, title, body);
+                (title, body) = PreviewText(app, title, body, Settings.Current.NotificationPreview);
+                // Marca antes da publicação: mesmo que um assinante falhe, a Inbox já pode ter recebido o item.
+                PublishOnce(_seen, id, () => Hub.Notify(app, title, body));
+                if (generation != _generation) return;
             }
-            _seen.IntersectWith(ids);
+            catch (Exception e) { Log.Write($"Inbox: item inválido ({e.HResult:X8})"); }
         }
-        catch (Exception e) { Log.Write(e); Health.Fail("inbox", e.Message); }
-        finally { _busy = false; }
+        if (generation != _generation) return;
+        _seen.IntersectWith(ids);
+        _initialized = true;
     }
+
+    internal static void PublishOnce(HashSet<uint> seen, uint id, Action publish)
+    {
+        if (seen.Add(id)) publish();
+    }
+
+    internal static (string title, string body) PreviewText(string app, string title, string body, bool show) =>
+        show ? (title, body) : (app, "Nova notificação");
 }

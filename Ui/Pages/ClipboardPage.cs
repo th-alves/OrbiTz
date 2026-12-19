@@ -19,15 +19,13 @@ public sealed class ClipboardPage : PageBase
         Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var head = K.Cols("*", "auto", "auto", "auto");
-        head.Margin = new Thickness(2, 0, 2, 8);
-        head.Children.Add(FK.Header(Ico.Make("clipboard", 13, K.Faint, 1.8), "ÁREA DE TRANSFERÊNCIA"));
-        head.Children.Add(_count.At(col: 1).Vc().M(0, 0, 12, 0));
-        _filter.HorizontalAlignment = HorizontalAlignment.Right;
+        // Cabeçalho no padrão das outras páginas, com contagem, filtro e ação à direita.
         _filter.Picked += i => { _onlyPinned = i == 1; Rebuild(); };
-        head.Children.Add(_filter.At(col: 2).Vc().M(0, 0, 10, 0));
-        head.Children.Add(K.TextBtn("Limpar histórico", () => Svc.Clipboard.ClearUnpinned()).At(col: 3));
-        Root.Children.Add(head);
+        var right = new StackPanel { Orientation = Orientation.Horizontal };
+        right.Children.Add(_count.Vc().M(0, 0, 12, 0));
+        right.Children.Add(_filter.Vc().M(0, 0, 10, 0));
+        right.Children.Add(K.TextBtn("Limpar histórico", () => Svc.Clipboard.ClearUnpinned()).Vc());
+        Root.Children.Add(K.PageHead("clipboard", "Área de transferência", null, right));
 
         // Vazio centralizado na área útil: a mensagem de estado é um bloco por cima da lista, não o primeiro item dela
         // (como primeiro item ela ficava colada no topo).

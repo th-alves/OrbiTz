@@ -87,6 +87,8 @@ sealed class TasksView : PageBase
     readonly TextBox _when = MakeWhenBox();
     readonly TextBlock _count = K.T("", 11, K.Dim);
     readonly TextBlock _hint = K.T("", 11, K.Orange);
+    bool _shown;
+    TextBox? _editor;
     int _prio = 1, _repeat;
     readonly Button _prioBtn, _repeatBtn;
     static readonly string[] PrioName = { "Alta", "Média", "Baixa" };
@@ -258,10 +260,25 @@ sealed class TasksView : PageBase
         Root.Children.Add(K.Scroll(_list).At(row: 1));
         _input.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Add(); e.Handled = true; } };
         _when.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Add(); e.Handled = true; } };
-        SyncPrio(); SyncRepeat(); Refresh();
+        SyncPrio(); SyncRepeat();
     }
 
-    public override bool KeepOpen => _input.IsKeyboardFocusWithin || _when.IsKeyboardFocusWithin || _list.Children.OfType<Grid>().Any(g => g.Children.OfType<TextBox>().Any());
+    public override bool KeepOpen => _input.IsKeyboardFocusWithin || _when.IsKeyboardFocusWithin || _editor != null;
+
+    public override void Shown()
+    {
+        if (_shown) return;
+        _shown = true;
+        Svc.Tasks.Changed += Refresh;
+        Refresh();
+    }
+
+    public override void Hidden()
+    {
+        if (!_shown) return;
+        _shown = false;
+        Svc.Tasks.Changed -= Refresh;
+    }
 
     void SyncPrio() { _prioBtn.Content = K.T(PrioName[_prio], 12, PrioColor[_prio], true); }
     void SyncRepeat() { _repeatBtn.Content = K.T(RepeatOpts[_repeat].Label, 12, _repeat == 0 ? K.Dim : K.Fg, true); }
@@ -272,6 +289,7 @@ sealed class TasksView : PageBase
         if (t.Length == 0) return;
         var repeat = RepeatOpts[_repeat].Value;
         DateTime? remind = null;
+        int? monthlyDay = null;
         var whenText = _when.Text.Trim();
         if (whenText.Length > 0)
         {
@@ -279,11 +297,12 @@ sealed class TasksView : PageBase
             {
                 _hint.Text = "Hora inválida (use HH:mm)"; _when.Focus(); return;
             }
+            if (repeat == TaskRepeat.Monthly) monthlyDay = d.Day;
             var now = DateTime.Now;
             if (d <= now)
             {
                 if (repeat == TaskRepeat.None) d = d.AddDays(1);   // hora já passou hoje: agenda para amanhã
-                else do { d = TasksStore.NextRepeat(d, repeat); } while (d <= now);
+                else do { d = TasksStore.NextRepeat(d, repeat, monthlyDay); } while (d <= now);
             }
             remind = d;
         }
@@ -291,9 +310,8 @@ sealed class TasksView : PageBase
         {
             _hint.Text = "Informe a hora do lembrete"; _when.Focus(); return;
         }
-        Svc.Tasks.Add(t, _prio, repeat, remind);
+        Svc.Tasks.Add(t, _prio, repeat, remind, monthlyDay);
         _input.Text = ""; _when.Text = ""; _hint.Text = "";
-        Refresh();
     }
 
     static bool TryParseWhen(string s, out DateTime d)
@@ -315,15 +333,17 @@ sealed class TasksView : PageBase
         {
             TaskRepeat.Daily => $"Diária · {time}",
             TaskRepeat.Weekly => $"Semanal · {r.ToString("ddd", PtBr)} {time}",
-            TaskRepeat.Monthly => $"Mensal · dia {r.Day} {time}",
+            TaskRepeat.Monthly => $"Mensal · dia {TasksStore.MonthlyDayOf(t)} {time}",
             _ => $"Lembrete · {r.ToString("dd/MM", PtBr)} {time}"
         };
     }
 
     void Refresh()
     {
-        _list.Children.Clear();
         _count.Text = $"{Svc.Tasks.Pending} pendentes";
+        // Um alarme pode chegar enquanto o usuário edita. A lista é reposta ao sair da edição.
+        if (_editor != null) return;
+        _list.Children.Clear();
         if (Svc.Tasks.Items.Count == 0) _list.Children.Add(K.T("Nenhuma tarefa. Adicione sua primeira atividade acima.", 12, K.Dim).M(4, 12, 0, 0));
         foreach (var t in Svc.Tasks.Sorted()) _list.Children.Add(Row(t));
     }
@@ -331,7 +351,7 @@ sealed class TasksView : PageBase
     UIElement Row(TaskItem t)
     {
         var g = K.Cols("32", "*", "auto", "auto");
-        var check = K.IconBtn(t.Done ? "\uE73E" : "\uEA3A", "Concluir", () => { Svc.Tasks.ToggleDone(t); Refresh(); }, 15, 28, 28, t.Done ? K.Green : K.Dim);
+        var check = K.IconBtn(t.Done ? "\uE73E" : "\uEA3A", "Concluir", () => Svc.Tasks.ToggleDone(t), 15, 28, 28, t.Done ? K.Green : K.Dim);
         g.Children.Add(check);
         var col = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var txt = K.T(t.Text, 13, t.Done ? K.Faint : K.Fg);
@@ -342,9 +362,9 @@ sealed class TasksView : PageBase
         var meta = Meta(t);
         if (meta.Length > 0) col.Children.Add(K.T(meta, 10, K.Faint));
         g.Children.Add(col.At(col: 1));
-        var pb = K.IconBtn("\uE91F", "Prioridade: " + PrioName[t.Priority] + " (clique para alterar)", () => { t.Priority = (t.Priority + 2) % 3; Svc.Tasks.Save(); Refresh(); }, 10, 24, 28, PrioColor[t.Priority]);
+        var pb = K.IconBtn("\uE91F", "Prioridade: " + PrioName[t.Priority] + " (clique para alterar)", () => { t.Priority = (t.Priority + 2) % 3; Svc.Tasks.Save(); }, 10, 24, 28, PrioColor[t.Priority]);
         g.Children.Add(pb.At(col: 2));
-        g.Children.Add(K.IconBtn("\uE74D", "Excluir", () => { Svc.Tasks.Remove(t); Refresh(); }, 12, 28, 28, K.Dim).At(col: 3));
+        g.Children.Add(K.IconBtn("\uE74D", "Excluir", () => Svc.Tasks.Remove(t), 12, 28, 28, K.Dim).At(col: 3));
         return new Border
         {
             Background = K.Surface,
@@ -359,10 +379,28 @@ sealed class TasksView : PageBase
 
     void Edit(Grid row, TaskItem t)
     {
+        if (_editor != null) return;
         var tb = K.Box(); tb.Text = t.Text; tb.Padding = new Thickness(8, 4, 8, 4);
-        void Commit() { var v = tb.Text.Trim(); if (v.Length > 0) t.Text = v; Svc.Tasks.Save(); Refresh(); }
-        tb.KeyDown += (_, e) => { if (e.Key == Key.Enter) Commit(); else if (e.Key == Key.Escape) Refresh(); };
-        tb.LostKeyboardFocus += (_, _) => Commit();
+        _editor = tb;
+        void Finish(bool commit)
+        {
+            if (_editor != tb) return;
+            _editor = null;
+            var v = tb.Text.Trim();
+            if (commit && v.Length > 0 && v != t.Text && Svc.Tasks.Items.Contains(t))
+            {
+                t.Text = v;
+                Svc.Tasks.Save();
+                if (_shown) return; // Changed já atualizou a lista.
+            }
+            Refresh();
+        }
+        tb.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { e.Handled = true; Finish(true); }
+            else if (e.Key == Key.Escape) { e.Handled = true; Finish(false); }
+        };
+        tb.LostKeyboardFocus += (_, _) => Finish(true);
         row.Children.RemoveAt(1);
         row.Children.Add(tb.At(col: 1));
         IslandWindow.Instance?.EnableKeyboard();

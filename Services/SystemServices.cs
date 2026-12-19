@@ -15,12 +15,23 @@ public sealed class BatteryService
     public event Action? Changed;
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromSeconds(30) };
     int _lastNotified = 100;
+    bool _stopped;
 
     public void Start()
     {
-        _t.Tick += (_, _) => Poll();
+        if (_stopped || _t.IsEnabled) return;
+        _t.Tick += OnTick;
         _t.Start();
         Poll();
+    }
+
+    void OnTick(object? sender, EventArgs e) => Poll();
+
+    public void Stop()
+    {
+        _stopped = true;
+        _t.Stop();
+        _t.Tick -= OnTick;
     }
 
     void Poll()
@@ -55,25 +66,55 @@ public sealed class AudioService
     public bool MicInUse => MicApps.Count > 0;
     readonly DispatcherTimer _mic = new() { Interval = TimeSpan.FromSeconds(4) };
     bool _busy;
+    bool _started;
+    volatile bool _stopped;
 
     public void Start()
     {
+        if (_started || _stopped) return;
+        _started = true;
         try
         {
             _render = _en.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-            _render.AudioEndpointVolume.OnVolumeNotification += _ => Application.Current.Dispatcher.InvokeAsync(() => VolumeChanged?.Invoke());
+            _render.AudioEndpointVolume.OnVolumeNotification += OnVolumeNotification;
         }
         catch (Exception e) { Log.Write(e); }
-        _mic.Tick += async (_, _) => await PollMicAsync();
+        _mic.Tick += OnMicTick;
         Settings.Changed += SyncMicPolling;
         // Entrou ou saiu chamada: a regra do Não perturbar depende disso, então reavalia agora.
         MicChanged += Hub.EvaluateDnd;
         SyncMicPolling();
     }
 
+    void OnVolumeNotification(AudioVolumeNotificationData data)
+    {
+        if (!_stopped) Application.Current?.Dispatcher.InvokeAsync(() => { if (!_stopped) VolumeChanged?.Invoke(); });
+    }
+
+    async void OnMicTick(object? sender, EventArgs e) => await PollMicAsync();
+
+    public void Stop()
+    {
+        if (_stopped) return;
+        _stopped = true;
+        _mic.Stop();
+        _mic.Tick -= OnMicTick;
+        Settings.Changed -= SyncMicPolling;
+        MicChanged -= Hub.EvaluateDnd;
+        MicApps = Array.Empty<string>();
+        if (_render != null)
+        {
+            try { _render.AudioEndpointVolume.OnVolumeNotification -= OnVolumeNotification; } catch (Exception e) { Log.Write(e); }
+            try { _render.Dispose(); } catch (Exception e) { Log.Write(e); }
+            _render = null;
+        }
+        try { _en.Dispose(); } catch (Exception e) { Log.Write(e); }
+    }
+
     /// <summary>Só existe tique de microfone quando a vigilância está ligada (antes eram 15 acordadas/min à toa).</summary>
     void SyncMicPolling()
     {
+        if (_stopped) return;
         if (Settings.Current.MonitorMicrophone) { if (!_mic.IsEnabled) _mic.Start(); }
         else { _mic.Stop(); ClearMic(); }
         Hub.EvaluateDnd();     // a opção "microfone em uso" mudou: segura ou entrega os banners agora
@@ -101,7 +142,7 @@ public sealed class AudioService
 
     async Task PollMicAsync()
     {
-        if (_busy) return;
+        if (_stopped || _busy) return;
         if (!Settings.Current.MonitorMicrophone) { ClearMic(); return; }
         _busy = true;
         try
@@ -130,7 +171,7 @@ public sealed class AudioService
                 catch (Exception e) { Log.Write(e); }
                 return set.ToList();
             });
-            if (!apps.SequenceEqual(MicApps)) { MicApps = apps; MicChanged?.Invoke(); }
+            if (!_stopped && !apps.SequenceEqual(MicApps)) { MicApps = apps; MicChanged?.Invoke(); }
         }
         finally { _busy = false; }
     }
@@ -152,6 +193,35 @@ public sealed class BrightnessService
     public List<DisplayDevice> Devices { get; private set; } = new();
     readonly List<Native.PHYSICAL_MONITOR[]> _handles = new();
     readonly SemaphoreSlim _gate = new(1, 1);
+    volatile bool _stopping;
+
+    void ReleaseHandles()
+    {
+        foreach (var h in _handles)
+            try
+            {
+                if (!Native.DestroyPhysicalMonitors((uint)h.Length, h)) Log.Write("Falha ao liberar monitor físico.");
+            }
+            catch (Exception e) { Log.Write(e); }
+        _handles.Clear();
+    }
+
+    void ReleaseWmi()
+    {
+        if (_wmi != null)
+            foreach (var item in _wmi)
+                try { item.Dispose(); } catch (Exception e) { Log.Write(e); }
+        _wmi = null;
+        _wmiTried = false;
+    }
+
+    public async Task StopAsync()
+    {
+        _stopping = true;
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try { ReleaseHandles(); ReleaseWmi(); }
+        finally { _gate.Release(); }
+    }
 
     /// <summary>
     /// Relê os monitores. Serializado: a página de sistema e o painel podem chamar ao mesmo tempo, e as
@@ -160,16 +230,18 @@ public sealed class BrightnessService
     /// </summary>
     public async Task RefreshAsync()
     {
-        await _gate.WaitAsync();
-        try { Devices = await Task.Run(ScanDevices); }
-        finally { _gate.Release(); }
+        await Task.Run(async () =>
+        {
+            await _gate.WaitAsync().ConfigureAwait(false);
+            try { if (!_stopping) Devices = ScanDevices(); }
+            finally { _gate.Release(); }
+        });
     }
 
     List<DisplayDevice> ScanDevices()
     {
         var l = new List<DisplayDevice>();
-        foreach (var h in _handles) { try { Native.DestroyPhysicalMonitors((uint)h.Length, h); } catch { } }
-        _handles.Clear();
+        ReleaseHandles();
         try
         {
             using var s = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentBrightness FROM WmiMonitorBrightness");
@@ -232,7 +304,9 @@ public sealed class BrightnessService
             // Exchange em vez de ler e depois zerar: ler e zerar podia apagar um valor que chegou no meio.
             while (Interlocked.Exchange(ref _pending, null) is { } p)
             {
-                Write(p.D, p.V);
+                await _gate.WaitAsync().ConfigureAwait(false);
+                try { if (!_stopping && Devices.Contains(p.D)) Write(p.D, p.V); }
+                finally { _gate.Release(); }
                 await Task.Delay(90);
             }
         }
@@ -263,7 +337,7 @@ public sealed class BrightnessService
             Log.Write(e);
             // O objeto WMI pode ficar velho (troca de driver/monitor): sem descartar, o brilho interno ficaria
             // travado até reiniciar. A próxima gravação monta outro.
-            _wmi = null; _wmiTried = false;
+            ReleaseWmi();
         }
     }
 
@@ -284,8 +358,22 @@ public sealed class BrightnessService
 
     public void SetContrast(DisplayDevice d, uint v)
     {
-        try { if (d.HasContrast) { Native.SetMonitorContrast(d.Handle, v); d.CCur = v; } }
+        if (!d.HasContrast || _stopping) return;
+        d.CCur = v;
+        // Mesmo com o semáforo livre, DDC/CI pode bloquear por centenas de ms.
+        _ = Task.Run(() => ApplyContrastAsync(d, v));
+    }
+
+    async Task ApplyContrastAsync(DisplayDevice d, uint v)
+    {
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (!_stopping && Devices.Contains(d) && d.CCur == v && !Native.SetMonitorContrast(d.Handle, v))
+                Log.Write("Falha ao ajustar contraste.");
+        }
         catch (Exception e) { Log.Write(e); }
+        finally { _gate.Release(); }
     }
 }
 

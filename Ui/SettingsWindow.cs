@@ -1302,20 +1302,25 @@ public sealed class SettingsWindow : Window
         }
 
         Section(p, "Dados");
-        Note(p, "O backup leva ajustes, notas, tarefas, água e itens fixados da área de transferência. O log de diagnóstico fica de fora. Cada backup tem um manifest com a versão do esquema: um backup mais novo que este app é recusado em vez de importado pela metade. Depois de importar, feche e abra o TzIsland.");
-        Check(p, "Backup automático diário (mantém os 7 últimos)", () => S.AutoBackup, v => S.AutoBackup = v);
+        Note(p, "O backup portátil transfere ajustes, notas, tarefas, agenda, foco, água e referências da bandeja para outro computador ou perfil do Windows, sem os itens fixados da área de transferência. O backup local inclui esses itens, protegidos pelo perfil de origem.");
+        Note(p, "Importar sem fixados recupera os demais dados de um backup e mantém os fixados deste perfil. Reinicie para aplicar a restauração. Confira as pastas monitoradas e atalhos no destino, pois arquivos externos são guardados como referências.");
+        Check(p, "Backup local automático diário (mantém os 7 últimos)", () => S.AutoBackup, v => S.AutoBackup = v);
         var dataStatus = StatusText();
         var dataActs = BtnRow(p);
-        BtnIn(dataActs, "Exportar dados…", () =>
+        void Export(bool portable)
         {
-            string f = Backup.Export();
-            dataStatus.Text = f.Length > 0 ? $"Backup salvo ({Path.GetFileName(f)})." : "";
-        });
-        BtnIn(dataActs, "Importar dados…", () =>
+            string file = Backup.Export(portable);
+            dataStatus.Text = Backup.LastMessage ?? (file.Length > 0 ? $"Backup salvo ({Path.GetFileName(file)})." : "Exportação cancelada.");
+        }
+        void Import(bool withoutClipboard)
         {
-            int n = Backup.Import();
-            dataStatus.Text = n > 0 ? $"{n} arquivo(s) importado(s) — reinicie o TzIsland para aplicar. {Backup.LastMessage}" : (Backup.LastMessage ?? "");
-        });
+            int count = Backup.Import(withoutClipboard);
+            dataStatus.Text = Backup.LastMessage ?? (count > 0 ? $"Restauração agendada ({count} arquivos). Reinicie para aplicar." : "Importação cancelada.");
+        }
+        BtnIn(dataActs, "Exportar portátil…", () => Export(true));
+        BtnIn(dataActs, "Exportar local…", () => Export(false));
+        BtnIn(dataActs, "Importar dados…", () => Import(false));
+        BtnIn(dataActs, "Importar sem fixados…", () => Import(true));
         Host(p).Children.Add(dataStatus);
         return p;
     }
@@ -1796,7 +1801,11 @@ public sealed class SettingsWindow : Window
         Slide(p, "Duração do banner (s)", 2, 12, () => S.BannerSeconds, v => S.BannerSeconds = v, "0.0");
         Check(p, "Integrar à central de notificações do Windows", () => S.ListenWindowsNotifications, v => S.ListenWindowsNotifications = v);
         Check(p, "Exibir pré-visualização do conteúdo", () => S.NotificationPreview, v => S.NotificationPreview = v);
-        Note(p, "Status da API de notificações do Windows: " + Svc.WinNotifs.Status);
+        var status = Note(p, "");
+        void UpdateStatus() => status.Text = "Status da API de notificações do Windows: " + Svc.WinNotifs.Status;
+        status.Loaded += (_, _) => { Svc.WinNotifs.StatusChanged -= UpdateStatus; Svc.WinNotifs.StatusChanged += UpdateStatus; UpdateStatus(); };
+        status.Unloaded += (_, _) => Svc.WinNotifs.StatusChanged -= UpdateStatus;
+        UpdateStatus();
         return p;
     }
 
@@ -1870,11 +1879,12 @@ public sealed class SettingsWindow : Window
         Section(p, "Armazenamento Local");
         Note(p, "Todos os dados de produtividade ficam salvos exclusivamente no seu computador, numa pasta do seu próprio perfil de usuário (pasta \"TzIsland\"). Nada é enviado para a internet. Use o botão abaixo para abrir essa pasta.");
         Btn(p, "Abrir pasta de dados no Explorador", () => Process.Start("explorer.exe", Settings.DataDir));
-        Btn(p, "Limpar histórico do Inbox", () => Hub.Inbox.Clear());
-        Btn(p, "Excluir dados de tarefas, notas e agenda…", danger: true, click: () =>
+        Btn(p, "Limpar histórico do Inbox", Hub.ClearInbox);
+        Btn(p, "Excluir dados locais e backups…", danger: true, click: () =>
         {
-            if (MessageBox.Show("Deseja apagar permanentemente todas as anotações, tarefas e eventos locais?", "TzIsland", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes)
-            { Settings.WipeData(); MessageBox.Show("Dados removidos com sucesso."); }
+            if (MessageBox.Show("Apagar permanentemente notas, tarefas, agenda local, histórico de foco e água, bandeja, itens fixados, letras em cache, registros e backups automáticos? Os ajustes serão mantidos. O aplicativo será fechado.", "TzIsland", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes
+                && Application.Current is App app)
+            { app.DeleteDataOnExit = true; app.Shutdown(); }
         });
         return p;
     }

@@ -54,6 +54,7 @@ public class ProcessAdapter : IAgentAdapter
 public sealed class ClaudeCodeAdapter : ProcessAdapter
 {
     FileSystemWatcher? _w;
+    public void StopWatching() { _w?.Dispose(); _w = null; Pulse = null; }
     DateTime _lastWrite = DateTime.MinValue;
     public event Action? Pulse;
 
@@ -131,6 +132,12 @@ public sealed class AgentMonitor
     int _tick;
     bool _busy;
     ClaudeCodeAdapter? _claude;
+    public void Stop()
+    {
+        _t.Stop();
+        _claude?.StopWatching();
+        Hub.AgentEventRaised -= OnEvent;
+    }
 
     public event Action? Changed;
     public IReadOnlyList<AgentStatus> Statuses => _adapters.Select(a => _status[a.Id]).ToList();

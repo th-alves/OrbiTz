@@ -36,12 +36,12 @@ public static class Diagnostics
         string? alert = null; int alertCount = 0;
         try
         {
-            string sig = $"{e.GetType().Name}: {Short(e.Message)}";
+            string sig = $"{e.GetType().Name}: {Short(Sanitize(e.Message))}";
             lock (_lock)
             {
                 Errors++;
                 int n = _counts[sig] = _counts.TryGetValue(sig, out var c) ? c + 1 : 1;
-                _items.Insert(0, new Entry(DateTime.Now, sig, e.ToString()));
+                _items.Insert(0, new Entry(DateTime.Now, sig, Sanitize(e.ToString())));
                 if (_items.Count > Cap) _items.RemoveAt(Cap);
                 // Um caso isolado (dispositivo removido, arquivo em uso) não merece interromper o usuário;
                 // a repetição da mesma assinatura, sim.
@@ -129,7 +129,11 @@ public static class Diagnostics
     /// <summary>Tira caminhos do computador do relatório: stack trace com `C:\Users\nome\...` não vira link público.</summary>
     public static string Sanitize(string text)
     {
-        try { return Regex.Replace(text, @"\b[A-Za-z]:\\[^\s""'<>|]+", "<caminho>"); }
+        try
+        {
+            text = Regex.Replace(text, @"\b(?:https?|webcal)://[^\s""'<>]+", "<url>", RegexOptions.IgnoreCase);
+            return Regex.Replace(text, @"\b[A-Za-z]:\\[^\s""'<>|]+", "<caminho>");
+        }
         catch { return text; }
     }
 

@@ -3,6 +3,8 @@ namespace TzIsland;
 /// <summary>Registro dos serviços (singletons). Cada módulo só inicia se estiver habilitado.</summary>
 public static class Svc
 {
+    // Não carregar os arquivos antes de ApplyPending, mesmo com otimizações do JIT.
+    static Svc() { }
     public static readonly MediaService Media = new();
     public static readonly BatteryService Battery = new();
     public static readonly AudioService Audio = new();
@@ -33,23 +35,31 @@ public static class Svc
         var s = Settings.Current;
         Battery.Start();
         Audio.Start();
-        Files.Start();
-        Weather.Start();
-        Calendar.Start();
+        if (!Settings.Ephemeral)
+        {
+            Files.Start();
+            Weather.Start();
+            Calendar.Start();
+            Clipboard.Start();
+            Updates.Start();
+            WinNotifs.Start();
+            if (s.IsOn("ai")) Agents.Start();
+        }
         Water.Start();
         Tasks.Start();
-        Clipboard.Start();
-        Updates.Start();
         Eco.Start();
         if (!MediaService.Suppressed) _ = Media.StartAsync();
-        if (s.IsOn("inbox")) _ = WinNotifs.StartAsync();
-        if (s.IsOn("ai")) Agents.Start();
         Health.Start();   // vigia: 1 passo por minuto, reinicia só quem sabe se reiniciar
     }
 
-    public static async Task StopAsync()
+    public static void StopOnDispatcher()
     {
-        Health.Stop();
-        try { Ambience.Shutdown(); await Camera.StopAsync(); await Dictation.StopAsync(); } catch { }
+        foreach (var stop in new Action[] { Health.Stop, WinNotifs.Stop, Tasks.Stop, Files.Stop,
+                     Agents.Stop, Spectrum.Stop, Ambience.Shutdown, Eco.Stop, Weather.Stop, Calendar.Stop,
+                     Focus.Stop, Water.Stop, Downloads.Stop, Media.Stop, Updates.Stop, Mixer.Stop,
+                     Audio.Stop, Battery.Stop })
+            try { stop(); } catch (Exception e) { Log.Write(e); }
     }
+
+    public static Task StopAsync() => Task.WhenAll(Camera.StopAsync(), Dictation.StopAsync(), Brightness.StopAsync());
 }

@@ -113,8 +113,8 @@ public sealed class AmbiencePage : PageBase
     readonly TextBlock _volNum = K.Num("70", 13, K.Fg), _status = K.T("", 14, K.Label), _fadeInfo = K.T("", 11, K.Label);
     // Chips dimensionados para ESTE cartão: pílula de 34 DIP e rótulo de 12,5 (os 52x28 do Pomodoro ficavam
     // perdidos num cartão de 380 DIP de altura; o padrão do kit continua 52x28 para o resto do app).
-    // 3 x 58 + 2 x 8 = 190 dos 192,8 DIP úteis: com 62 o ChipRow pedia 202 e o WPF recortava o terceiro chip.
-    readonly ChipRow _chips = new(new[] { "15m", "30m", "60m" }, 58, 8, 34, 12.5) { HorizontalAlignment = HorizontalAlignment.Left };
+    // 3 chips de 51 + 2 vãos de 7 = 167 DIP: cabe nos 169,6 DIP úteis do cartão Mix sem cortar o "60m".
+    readonly ChipRow _chips = new(new[] { "15m", "30m", "60m" }, 51, 7, 34, 12.5) { HorizontalAlignment = HorizontalAlignment.Left };
     readonly Button _stop;
     readonly TextBlock _stopText = K.T("Parar tudo", 13, K.Red, true);
     int _chipSel = -2;

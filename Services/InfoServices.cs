@@ -12,18 +12,31 @@ public sealed class WeatherService
     public event Action? Changed;
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMinutes(20) };
+    bool _started, _stopped;
 
     public void Start()
     {
-        _t.Tick += async (_, _) => await RefreshAsync();
+        if (_started || _stopped) return;
+        _started = true;
+        _t.Tick += OnTick;
         _t.Start();
         Settings.Changed += OnSettings;
         _ = RefreshAsync();
     }
 
+    async void OnTick(object? sender, EventArgs e) => await RefreshAsync();
+
+    public void Stop()
+    {
+        _stopped = true;
+        _t.Stop();
+        _t.Tick -= OnTick;
+        Settings.Changed -= OnSettings;
+    }
+
     /// <summary>Modo economia: para de consultar a rede até voltar à tomada.</summary>
     public void Suspend() { _t.Stop(); }
-    public void Resume() { if (!_t.IsEnabled) _t.Start(); _ = RefreshAsync(); }
+    public void Resume() { if (_stopped) return; if (!_t.IsEnabled) _t.Start(); _ = RefreshAsync(); }
 
     double _lat, _lon;
     void OnSettings()
@@ -34,6 +47,7 @@ public sealed class WeatherService
 
     public async Task RefreshAsync()
     {
+        if (_stopped || Settings.Ephemeral) return;
         var s = Settings.Current;
         _lat = s.Latitude; _lon = s.Longitude;
         var url = string.Format(CultureInfo.InvariantCulture,
@@ -46,19 +60,23 @@ public sealed class WeatherService
             try { await LoadAsync(url); }
             catch (Exception e) when (Transient(e))
             {
+                if (_stopped || Settings.Ephemeral) return;
                 await Task.Delay(TimeSpan.FromSeconds(4));   // tempo de a rede voltar
+                if (_stopped || Settings.Ephemeral) return;
                 await LoadAsync(url);                        // se falhar de novo, sobe para o catch abaixo
             }
+            if (_stopped) return;
             Ok = true;
         }
         catch (Exception e) when (Transient(e))
         {
+            if (_stopped) return;
             // Continuar sem rede é um estado normal do computador, não um defeito do app: o cartão mostra "—" e o
             // próximo tique tenta de novo. Registrar isso no diagnóstico fazia um blip de DNS contar como erro e,
             // na terceira vez da mesma assinatura, acender o aviso de erro recorrente na ilha.
             Ok = false;
         }
-        catch (Exception e) { Log.Write(e); Ok = false; }
+        catch (Exception e) { if (_stopped) return; Log.Write(e); Ok = false; }
         Changed?.Invoke();
     }
 
@@ -70,6 +88,7 @@ public sealed class WeatherService
     async Task LoadAsync(string url)
     {
         using var doc = JsonDocument.Parse(await Http.GetStringAsync(url));
+        if (_stopped) return;
         var root = doc.RootElement;
         var cur = root.GetProperty("current");
         Temp = cur.GetProperty("temperature_2m").GetDouble();
@@ -138,29 +157,46 @@ public sealed class CalendarService
     public int ExternalCount => _ics.Count;
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMinutes(30) };
+    bool _started, _stopped;
 
     public void Start()
     {
-        _t.Tick += async (_, _) => await RefreshIcsAsync();
+        if (_started || _stopped) return;
+        _started = true;
+        _t.Tick += OnTick;
         _t.Start();
         _ = RefreshIcsAsync();
     }
 
+    async void OnTick(object? sender, EventArgs e) => await RefreshIcsAsync();
+
+    public void Stop()
+    {
+        _stopped = true;
+        _t.Stop();
+        _t.Tick -= OnTick;
+        _local.Flush();
+    }
+
     /// <summary>Modo economia: sem busca de ICS em segundo plano; ao sair, atualiza na hora.</summary>
     public void Suspend() => _t.Stop();
-    public void Resume() { if (!_t.IsEnabled) _t.Start(); _ = RefreshIcsAsync(); }
+    public void Resume() { if (_stopped) return; if (!_t.IsEnabled) _t.Start(); _ = RefreshIcsAsync(); }
 
     public async Task RefreshIcsAsync()
     {
+        if (_stopped || Settings.Ephemeral) return;
         var all = new List<CalEvent>();
         foreach (var raw in Settings.Current.IcsUrls.Where(u => !string.IsNullOrWhiteSpace(u)))
         {
+            if (_stopped || Settings.Ephemeral) return;
             try
             {
                 var url = raw.Trim().Replace("webcal://", "https://", StringComparison.OrdinalIgnoreCase);
-                all.AddRange(ParseIcs(await Http.GetStringAsync(url), "Calendário externo"));
+                var text = await Http.GetStringAsync(url);
+                if (_stopped) return;
+                all.AddRange(ParseIcs(text, "Calendário externo"));
             }
-            catch (Exception e) { Log.Write(e); }
+            catch (Exception e) { if (_stopped) return; Log.Write(e); }
         }
         _ics = all;
         Changed?.Invoke();
@@ -482,8 +518,9 @@ public class Note
 
 public enum TaskRepeat { None, Daily, Weekly, Monthly }
 
-public class TaskItem
+public class TaskItem : IJsonOnDeserialized
 {
+    bool? _firstOccurrencePending;
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Text { get; set; } = "";
     public bool Done { get; set; }
@@ -493,8 +530,32 @@ public class TaskItem
     public TaskRepeat Repeat { get; set; }
     /// <summary>Próximo dia/hora do lembrete (local). Null = sem lembrete.</summary>
     public DateTime? RemindAt { get; set; }
+    /// <summary>Dia original do ciclo mensal, inclusive quando o mês tem menos dias.</summary>
+    public int? MonthlyDay { get; set; }
+    /// <summary>Primeira ocorrência ainda não processada pelo lembrete ou pela conclusão antecipada.</summary>
+    public bool FirstOccurrencePending
+    {
+        get => _firstOccurrencePending == true;
+        set => _firstOccurrencePending = value;
+    }
+    /// <summary>Permite desfazer uma conclusão antecipada sem perder o lembrete original.</summary>
+    public DateTime? PreviousRemindAt { get; set; }
     /// <summary>Lembrete de tarefa única já avisado (não toca de novo).</summary>
     public bool Alerted { get; set; }
+
+    internal bool IsRecurring => Repeat is TaskRepeat.Daily or TaskRepeat.Weekly or TaskRepeat.Monthly;
+
+    void IJsonOnDeserialized.OnDeserialized()
+    {
+        if (_firstOccurrencePending.HasValue) return;
+        FirstOccurrencePending = false;
+        if (Done || !IsRecurring || RemindAt is not { } due || due <= Created) return;
+
+        // A UI antiga agendava para o dia da criação ou para o ciclo seguinte se a hora já passou.
+        var first = Created.Date.Add(due.TimeOfDay);
+        if (first <= Created) first = TasksStore.NextRepeat(first, Repeat, Created.Day);
+        FirstOccurrencePending = due == first;
+    }
 }
 
 public sealed class NotesStore
@@ -514,9 +575,14 @@ public sealed class TasksStore
     public event Action? Changed;
     DispatcherTimer? _timer;
 
-    public void Add(string text, int prio, TaskRepeat repeat = TaskRepeat.None, DateTime? remindAt = null)
+    public void Add(string text, int prio, TaskRepeat repeat = TaskRepeat.None, DateTime? remindAt = null, int? monthlyDay = null)
     {
-        Items.Add(new TaskItem { Text = text, Priority = prio, Repeat = repeat, RemindAt = remindAt });
+        Items.Add(new TaskItem
+        {
+            Text = text, Priority = prio, Repeat = repeat, RemindAt = remindAt,
+            MonthlyDay = repeat == TaskRepeat.Monthly ? monthlyDay ?? remindAt?.Day : null,
+            FirstOccurrencePending = repeat != TaskRepeat.None && remindAt.HasValue
+        });
         Save();
     }
     public void Remove(TaskItem t) { Items.Remove(t); Save(); }
@@ -527,33 +593,89 @@ public sealed class TasksStore
     /// </summary>
     public void ToggleDone(TaskItem t)
     {
-        t.Done = !t.Done;
-        if (t.Done && t.Repeat != TaskRepeat.None && t.RemindAt is { } due)
-        {
-            var next = due;
-            var now = DateTime.Now;
-            do { next = NextRepeat(next, t.Repeat); } while (next <= now);
-            t.RemindAt = next;
-        }
+        ToggleDone(t, DateTime.Now);
         Save();
     }
 
-    /// <summary>Próxima ocorrência do ciclo: +1 dia, +7 dias ou +1 mês (AddMonths ajusta o fim do mês).</summary>
-    public static DateTime NextRepeat(DateTime from, TaskRepeat repeat) => repeat switch
+    public static void ToggleDone(TaskItem t, DateTime now)
+    {
+        if (t.Done && t.IsRecurring && t.PreviousRemindAt is { } previous)
+        {
+            t.Done = false;
+            // Se a ocorrência original já passou, mantém o próximo vencimento para CheckDue processar o alerta.
+            if (previous > now)
+            {
+                t.RemindAt = previous;
+                t.FirstOccurrencePending = true;
+            }
+            t.PreviousRemindAt = null;
+            return;
+        }
+        t.Done = !t.Done;
+        if (t.Done && t.IsRecurring && t.RemindAt is { } due)
+        {
+            // Depois do primeiro alarme, RemindAt já aponta para a próxima ocorrência.
+            // Concluir (ou desfazer e concluir novamente) deve manter esse próximo ciclo.
+            if (t.FirstOccurrencePending || due <= now)
+            {
+                if (t.FirstOccurrencePending && due > now) t.PreviousRemindAt = due;
+                Advance(t, due, now);
+            }
+        }
+    }
+
+    /// <summary>Dia fixo do ciclo mensal. Tarefas antigas usam o dia de criação, quando a UI definia a recorrência.</summary>
+    public static int MonthlyDayOf(TaskItem t) => t.MonthlyDay is >= 1 and <= 31 ? t.MonthlyDay.Value : t.Created.Day;
+
+    /// <summary>Próxima ocorrência do ciclo, limitando o dia mensal aos dias disponíveis no mês.</summary>
+    public static DateTime NextRepeat(DateTime from, TaskRepeat repeat, int? monthlyDay = null) => repeat switch
     {
         TaskRepeat.Daily => from.AddDays(1),
         TaskRepeat.Weekly => from.AddDays(7),
-        TaskRepeat.Monthly => from.AddMonths(1),
+        TaskRepeat.Monthly => NextMonth(from, monthlyDay ?? from.Day),
         _ => from
     };
+
+    static DateTime NextMonth(DateTime from, int day)
+    {
+        var month = from.AddMonths(1);
+        return month.AddDays(Math.Clamp(day, 1, DateTime.DaysInMonth(month.Year, month.Month)) - month.Day);
+    }
+
+    static void Advance(TaskItem t, DateTime due, DateTime now)
+    {
+        if (t.Repeat == TaskRepeat.Monthly) t.MonthlyDay = MonthlyDayOf(t);
+        var next = due;
+        do { next = NextRepeat(next, t.Repeat, t.MonthlyDay); } while (next <= now);
+        t.RemindAt = next;
+        t.FirstOccurrencePending = false;
+    }
 
     /// <summary>Tique de 15 s para os lembretes; só dispara com o módulo Produtividade ligado.</summary>
     public void Start()
     {
         if (_timer != null) return;
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
-        _timer.Tick += (_, _) => { if (Settings.Current.IsOn("productivity")) CheckDue(DateTime.Now); };
+        _timer.Tick += Tick;
+        _timer.Dispatcher.ShutdownStarted += DispatcherShutdown;
         _timer.Start();
+    }
+
+    void Tick(object? sender, EventArgs e)
+    {
+        if (Settings.Current.IsOn("productivity")) CheckDue(DateTime.Now);
+    }
+
+    void DispatcherShutdown(object? sender, EventArgs e) => Stop();
+
+    public void Stop()
+    {
+        _s.Flush();
+        if (_timer == null) return;
+        _timer.Stop();
+        _timer.Tick -= Tick;
+        _timer.Dispatcher.ShutdownStarted -= DispatcherShutdown;
+        _timer = null;
     }
 
     /// <summary>
@@ -566,23 +688,28 @@ public sealed class TasksStore
         bool changed = false;
         foreach (var t in Items.ToList())
         {
-            if (t.RemindAt is not { } due || due > now) continue;
-            if (t.Repeat == TaskRepeat.None)
-            {
-                if (t.Done || t.Alerted) continue;
-                t.Alerted = true;
-            }
-            else
-            {
-                t.Done = false;                 // chegou o ciclo seguinte
-                var next = due;
-                do { next = NextRepeat(next, t.Repeat); } while (next <= now);
-                t.RemindAt = next;
-            }
+            if (t.RemindAt is not { } due || !AdvanceDue(t, now)) continue;
             changed = true;
             if (now - due <= TimeSpan.FromHours(1)) Fire(t);
         }
         if (changed) Save();
+    }
+
+    public static bool AdvanceDue(TaskItem t, DateTime now)
+    {
+        if (t.RemindAt is not { } due || due > now) return false;
+        if (!t.IsRecurring)
+        {
+            if (t.Done || t.Alerted) return false;
+            t.Alerted = true;
+        }
+        else
+        {
+            t.Done = false;                 // chegou o ciclo seguinte
+            Advance(t, due, now);
+            t.PreviousRemindAt = null;
+        }
+        return true;
     }
 
     static void Fire(TaskItem t)

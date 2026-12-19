@@ -27,6 +27,26 @@ static class Program
     [STAThread]                 // o RenderTargetBitmap do teste de silhueta precisa de STA
     static int Main()
     {
+        string previousDir = Settings.DataDir;
+        bool previousEphemeral = Settings.Ephemeral;
+        string dir = TempDir(); Directory.CreateDirectory(dir);
+        Settings.DataDir = dir;
+        try
+        {
+            FlushAllTests();
+            return RunTests();
+        }
+        finally
+        {
+            Settings.Ephemeral = true;
+            Settings.DataDir = previousDir;
+            Directory.Delete(dir, true);
+            Settings.Ephemeral = previousEphemeral;
+        }
+    }
+
+    static int RunTests()
+    {
         Springs();
         ReduceMotion();
         Intensity();
@@ -34,11 +54,24 @@ static class Program
         HitRegion();
         Silhouette();
         Radial();
+        AtomicFileTests();
         BackupRoundTrip();
         BackupRejectsTraversal();
         BackupManifest();
         BackupImages();
+        BackupRejectsInvalid();
+        BackupClipboardVault();
+        BackupPortable();
+        ClipboardImageFailure();
+        ClipboardVaultReadFailure();
+        ClipboardUnpinCommit();
+        BackupRollback();
+        BackupExportFailure();
+        BackupPending();
+        BackupInterruptedJournal();
         CalendarRecurrence();
+        TaskRecurrence();
+        TaskUndoAfterDue();
         LogRotation();
         Durations();
         DiagnosticsGroups();
@@ -63,8 +96,190 @@ static class Program
         MicDndTests();
         PageCacheTests();
         YouTubeTests();
+        WindowsNotificationDeduplication();
+        WindowsNotificationsWithoutPackage();
+        MediaPillTests();
+        RepairMediaTests();
+        DeleteUserDataTests();
+        FileTrayDetectionTests();
+        LoadToolSessionTests();
         Console.WriteLine($"\n{_pass} passaram, {_fail} falharam");
         return _fail == 0 ? 0 : 1;
+    }
+
+    static void WindowsNotificationDeduplication()
+    {
+        Console.WriteLine("notificações do Windows: deduplicação");
+        var seen = new HashSet<uint>();
+        int published = 0;
+        bool threw = false;
+        try
+        {
+            WindowsNotificationService.PublishOnce(seen, 17, () =>
+            {
+                published++;
+                throw new InvalidOperationException("falha do assinante");
+            });
+        }
+        catch (InvalidOperationException) { threw = true; }
+
+        Check("ID é marcado mesmo se a publicação lança", threw && published == 1 && seen.Contains(17));
+        WindowsNotificationService.PublishOnce(seen, 17, () => published++);
+        Check("ID que falhou após publicar não é repetido", published == 1);
+        WindowsNotificationService.PublishOnce(seen, 18, () => published++);
+        Check("outro ID ainda pode ser publicado", published == 2 && seen.Contains(18));
+    }
+
+    static void WindowsNotificationsWithoutPackage()
+    {
+        Console.WriteLine("notificações do Windows: execução sem MSIX");
+        if (Application.Current == null) _ = new Application();
+        var settings = Settings.Current;
+        bool ephemeral = Settings.Ephemeral;
+        bool listen = settings.ListenWindowsNotifications;
+        bool hadModule = settings.Modules.TryGetValue("inbox", out bool module);
+        Settings.Ephemeral = true;
+        WindowsNotificationService? service = null;
+        try
+        {
+            bool packaged = true;
+            try { _ = Windows.ApplicationModel.Package.Current.Id; }
+            catch (Exception e) when (e.HResult == unchecked((int)0x80073D54)) { packaged = false; }
+
+            if (packaged)
+                Console.WriteLine("  skip listener nativo (processo com identidade MSIX)");
+            else
+            {
+                settings.Modules["inbox"] = true;
+                settings.ListenWindowsNotifications = true;
+                service = new WindowsNotificationService();
+                var statuses = new List<string>();
+                service.StatusChanged += () => statuses.Add(service.Status);
+                service.Start();
+                var watch = Health.Get("inbox");
+                Check("StatusChanged avisa verificação e resultado da ativação", statuses.Count == 2
+                    && statuses[0] == "Verificando acesso" && statuses[1] == service.Status);
+                Check("sem MSIX, listener informa indisponibilidade", service.Status.Contains("MSIX") && !service.Active, service.Status);
+                Check("sem MSIX, supervisor não considera inbox quebrado", watch is { Enabled: true, Broken: false });
+
+                settings.Modules["inbox"] = false;
+                Settings.Apply(SettingsChange.Modules);
+                Check("desligar módulo interrompe listener", !service.Active && service.Status == "Desativado" && watch is { Enabled: false });
+                settings.Modules["inbox"] = true;
+                Settings.Apply(SettingsChange.Modules);
+                Check("religar módulo reavalia ausência de MSIX", service.Status.Contains("MSIX") && watch is { Enabled: true, Broken: false });
+
+                settings.ListenWindowsNotifications = false;
+                Settings.Apply(SettingsChange.Behavior);
+                Check("desligar captura interrompe listener", !service.Active && service.Status == "Desativado" && watch is { Enabled: false });
+                settings.ListenWindowsNotifications = true;
+                Settings.Apply(SettingsChange.Behavior);
+                Check("religar captura reavalia ausência de MSIX", service.Status.Contains("MSIX") && watch is { Enabled: true, Broken: false });
+
+                statuses.Clear();
+                service.Stop();
+                Check("StatusChanged avisa desativação por Stop", statuses.SequenceEqual(new[] { "Desativado" }));
+                settings.ListenWindowsNotifications = false;
+                Settings.Apply(SettingsChange.Behavior);
+                settings.ListenWindowsNotifications = true;
+                Settings.Apply(SettingsChange.Behavior);
+                Check("Stop remove inscrição e mantém listener desativado", !service.Active
+                    && service.Status == "Desativado" && watch is { Enabled: false, Broken: false });
+                service.Stop();
+                Check("Stop repetido não emite StatusChanged novamente", statuses.Count == 1);
+            }
+
+            Hub.Notify("Teste STA", "Mensagem sintética", "Inbox local", banner: false);
+            Check("notificação sintética chega ao Inbox", Hub.Inbox.FirstOrDefault() is
+                { Source: "Teste STA", Title: "Mensagem sintética", Text: "Inbox local" });
+        }
+        finally
+        {
+            service?.Stop();
+            if (hadModule) settings.Modules["inbox"] = module;
+            else settings.Modules.Remove("inbox");
+            settings.ListenWindowsNotifications = listen;
+            Settings.Ephemeral = ephemeral;
+        }
+    }
+
+    static void MediaPillTests()
+    {
+        Console.WriteLine("mídia: pílula e supressão");
+        Check("timeline sem sessão retorna posição e duração zero", MediaService.ReadTimeline(null, true) == (0.0, 0.0, false));
+        var media = Svc.Media;
+        var modules = Settings.Current.Modules;
+        bool hadModule = modules.TryGetValue("media", out bool module);
+        bool suppressed = MediaService.Suppressed;
+        var previous = (media.HasSession, media.Playing, media.Title, media.App);
+        try
+        {
+            MediaService.Suppressed = false;
+            media.HasSession = true;
+            media.Playing = true;
+            media.Title = "Faixa de teste";
+            media.App = "";
+            modules["media"] = true;
+            Check("mídia tocando aparece na pílula", media.ShowInPill);
+
+            modules["media"] = false;
+            Check("módulo desligado mantém mídia tocando na pílula", media.ShowInPill);
+            Check("módulo desligado mantém serviço de mídia habilitado", Health.Get("media") is { Enabled: true });
+            media.Playing = false;
+            Check("mídia pausada não aparece na pílula", !media.ShowInPill);
+            media.Playing = true;
+            media.HasSession = false;
+            Check("sem sessão, pílula não exibe mídia mesmo com estado tocando", !media.ShowInPill);
+
+            media.HasSession = true;
+            media.Title = "";
+            Check("sessão sem título nem aplicativo não aparece", !media.ShowInPill);
+            media.App = "Player de teste";
+            Check("aplicativo sem título basta para mostrar mídia tocando", media.ShowInPill);
+
+            MediaService.Suppressed = true; // mesma propriedade acionada por --no-media
+            Check("--no-media oculta mídia tocando com módulo desligado", !media.ShowInPill);
+            modules["media"] = true;
+            Check("--no-media oculta mídia tocando com módulo ligado", !media.ShowInPill);
+            Check("--no-media desabilita supervisão de mídia", Health.Get("media") is { Enabled: false, Broken: false });
+            MediaService.Suppressed = false;
+            Check("retirar supressão restaura mídia tocando", media.ShowInPill && Health.Get("media") is { Enabled: true });
+        }
+        finally
+        {
+            (media.HasSession, media.Playing, media.Title, media.App) = previous;
+            MediaService.Suppressed = suppressed;
+            if (hadModule) modules["media"] = module;
+            else modules.Remove("media");
+        }
+    }
+
+    static void RepairMediaTests()
+    {
+        Console.WriteLine("ajustes: reparo da mídia v5");
+        foreach (int version in new[] { 0, 1, 2, 3, 4 })
+        {
+            var legacy = new AppSettings { SettingsVersion = version, Modules = new() { ["media"] = false, ["inbox"] = false } };
+            Check($"v{version} migra e religa mídia", Settings.RepairMedia(legacy)
+                && legacy.SettingsVersion == 5 && legacy.IsOn("media") && !legacy.IsOn("inbox"));
+            legacy.Modules["media"] = false;
+            Check($"v{version} migrada respeita desligamento posterior", !Settings.RepairMedia(legacy)
+                && legacy.SettingsVersion == 5 && !legacy.IsOn("media"));
+        }
+
+        var enabled = new AppSettings { SettingsVersion = 4, Modules = new() { ["media"] = true } };
+        Check("mídia legada já ligada também migra a versão", Settings.RepairMedia(enabled)
+            && enabled.SettingsVersion == 5 && enabled.IsOn("media"));
+        var implicitMedia = new AppSettings { SettingsVersion = 4, Modules = new() };
+        Check("mídia legada sem chave migra preservando padrão ligado", Settings.RepairMedia(implicitMedia)
+            && implicitMedia.SettingsVersion == 5 && implicitMedia.IsOn("media") && !implicitMedia.Modules.ContainsKey("media"));
+        foreach (int version in new[] { 5, 6 })
+            foreach (bool choice in new[] { false, true })
+            {
+                var current = new AppSettings { SettingsVersion = version, Modules = new() { ["media"] = choice } };
+                Check($"v{version} preserva escolha de mídia ({choice})", !Settings.RepairMedia(current)
+                    && current.SettingsVersion == version && current.Modules["media"] == choice);
+            }
     }
 
     static void Springs()
@@ -354,19 +569,282 @@ static class Program
 
     static string TempDir() => Path.Combine(Path.GetTempPath(), "tzi-" + Guid.NewGuid().ToString("N"));
 
+    const string OldNotes = "[{\"Id\":\"old\",\"Text\":\"notas antigas\"}]";
+    const string NewNotes = "[{\"Id\":\"new\",\"Text\":\"notas novas\"}]";
+
+    static void FlushAllTests()
+    {
+        Console.WriteLine("persistência: FlushAll");
+        string previous = Settings.DataDir;
+        string dir = TempDir(); Directory.CreateDirectory(dir);
+        Settings.DataDir = dir;
+        try
+        {
+            string[] names = { "notes", "tasks", "events", "tray", "water", "focus-history" };
+            var stores = names.Select(name => new JsonStore<List<int>>(name)).ToArray();
+            // Impede que um timer de debounce satisfaça o teste no lugar de FlushAll.
+            lock (Settings.WriteGate)
+            {
+                for (int i = 0; i < stores.Length; i++)
+                {
+                    var store = stores[i];
+                    store.Data.Add(i);
+                    store.Save();
+                    store.Data.Add(i + 10);
+                    store.Save();
+                }
+                Check("gravações aguardam FlushAll", names.All(name => !File.Exists(Path.Combine(dir, name + ".json"))));
+                Settings.FlushAll();
+            }
+            for (int i = 0; i < stores.Length; i++)
+            {
+                string path = Path.Combine(dir, names[i] + ".json");
+                Check($"FlushAll persiste apenas o snapshot mais recente de {names[i]}", File.Exists(path)
+                    && JsonSerializer.Deserialize<List<int>>(File.ReadAllText(path))?.SequenceEqual(new[] { i, i + 10 }) == true);
+            }
+            Check("FlushAll grava ajustes no diretório temporário", File.Exists(Path.Combine(dir, "settings.json")));
+            GC.KeepAlive(stores);
+        }
+        finally
+        {
+            Settings.DataDir = previous;
+            Directory.Delete(dir, true);
+        }
+    }
+
+    static void DeleteUserDataTests()
+    {
+        Console.WriteLine("ajustes: excluir dados do usuário");
+        string root = TempDir(), dir = Path.Combine(root, "dados");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string[] data = { "notes.json", "tasks.json", "events.json", "tray.json", "water.json",
+                "focus-history.json", "clipboard.json", "clipboard.bin" };
+            string[] restore = { "restore.pending.zip", "restore.pending.zip.staged", "restore.journal", "restore.journal.tmp",
+                "restore.pending.zip." + Guid.NewGuid().ToString("N") + ".tmp",
+                "notes.json.restore-old", "notes.json.restore-new", "settings.json.restore-old", "settings.json.restore-new",
+                "notes.json.bak.restore-old", "notes.json.bak.restore-new", "settings.json.bak.restore-old", "settings.json.bak.restore-new" };
+            string[] logs = { "log.txt", "log.txt.1", "log.txt.2", "log.1.txt", "log.2.txt", "doctor.txt" };
+            string[] folders = { "clips", "backups", "lyrics" };
+            var files = data.Concat(data.Select(name => name + ".bak"))
+                .Concat(restore).Concat(logs).ToArray();
+            foreach (string name in files) File.WriteAllText(Path.Combine(dir, name), "dados");
+            string[] atomicTemps = data.Select(name => Path.Combine(dir, name + "." + Guid.NewGuid().ToString("N") + ".tmp")).ToArray();
+            foreach (string path in atomicTemps) File.WriteAllText(path, "dados privados interrompidos");
+            string legacy = Path.Combine(dir, Guid.NewGuid().ToString("N") + ".tmp");
+            CreateBackupZip(legacy, ("manifest.json", BackupManifestJson("notes.json")), ("notes.json", OldNotes));
+            string truncated = Path.Combine(dir, Guid.NewGuid().ToString("N") + ".tmp");
+            File.WriteAllBytes(truncated, File.ReadAllBytes(legacy)[..43]); // cabeçalho ZIP e nome manifest.json
+            string unrelatedZip = Path.Combine(dir, Guid.NewGuid().ToString("N") + ".tmp");
+            CreateBackupZip(unrelatedZip, ("relatorio.txt", "arquivo de outro app"));
+            string[] unrelated = { Path.Combine(dir, "notes.json.outro.tmp"),
+                Path.Combine(dir, "settings.json." + Guid.NewGuid().ToString("N") + ".tmp"),
+                Path.Combine(dir, Guid.NewGuid().ToString("N") + ".tmp") };
+            foreach (string path in unrelated) File.WriteAllText(path, "preservar");
+            foreach (string name in folders)
+            {
+                string nested = Path.Combine(dir, name, "cache");
+                Directory.CreateDirectory(nested);
+                File.WriteAllText(Path.Combine(nested, "arquivo"), "dados");
+            }
+
+            string settings = Path.Combine(dir, "settings.json");
+            string outside = Path.Combine(root, "notes.json");
+            File.WriteAllText(settings, "ajustes preservados");
+            File.WriteAllText(settings + ".bak", "backup dos ajustes");
+            File.WriteAllText(outside, "arquivo externo");
+
+            Settings.DeleteUserData(dir);
+
+            Check("exclui dados e backups dos stores", data.All(name => !File.Exists(Path.Combine(dir, name))
+                && !File.Exists(Path.Combine(dir, name + ".bak"))));
+            Check("exclui restauração pendente e arquivos do journal", restore.All(name => !File.Exists(Path.Combine(dir, name))));
+            Check("exclui temporários atômicos dos stores privados", atomicTemps.All(path => !File.Exists(path)));
+            Check("exclui ZIP de restauração antigo completo ou interrompido", !File.Exists(legacy) && !File.Exists(truncated));
+            Check("preserva temporários de ajustes e arquivos não relacionados", unrelated.All(path => File.ReadAllText(path) == "preservar")
+                && File.Exists(unrelatedZip));
+            Check("exclui logs e diagnóstico", logs.All(name => !File.Exists(Path.Combine(dir, name))));
+            Check("exclui clips, backups e letras recursivamente", folders.All(name => !Directory.Exists(Path.Combine(dir, name))));
+            Check("preserva conteúdo dos ajustes e seu backup", File.ReadAllText(settings) == "ajustes preservados"
+                && File.ReadAllText(settings + ".bak") == "backup dos ajustes");
+            Check("preserva arquivo com mesmo nome fora da pasta de dados", File.ReadAllText(outside) == "arquivo externo");
+
+            foreach (string name in folders) File.WriteAllText(Path.Combine(dir, name), "arquivo bloqueando a pasta");
+            Settings.DeleteUserData(dir);
+            Check("exclui arquivos que bloqueiam clips, backups e letras", folders.All(name =>
+                !File.Exists(Path.Combine(dir, name)) && !Directory.Exists(Path.Combine(dir, name))));
+            Check("exclusão de arquivos que bloqueiam pastas preserva os ajustes e dados externos",
+                File.ReadAllText(settings) == "ajustes preservados" && File.ReadAllText(outside) == "arquivo externo");
+
+            File.WriteAllText(atomicTemps[0], "bloqueado");
+            File.WriteAllText(atomicTemps[1], "disponível");
+            using (var locked = new FileStream(atomicTemps[0], FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                bool failed = false;
+                try { Settings.DeleteUserData(dir); }
+                catch (AggregateException) { failed = true; }
+                Check("temporário bloqueado informa falha e os demais são excluídos", failed
+                    && File.Exists(atomicTemps[0]) && !File.Exists(atomicTemps[1]));
+            }
+            Settings.DeleteUserData(dir);
+            Check("temporário liberado é excluído em nova tentativa", !File.Exists(atomicTemps[0]));
+
+            string previous = Settings.DataDir;
+            try
+            {
+                Settings.DataDir = dir;
+                Log.Write("antes da exclusão");
+                Log.SuppressFileWrites(true);
+                Settings.DeleteUserData(dir);
+                Log.Write("após a exclusão");
+                Check("log não reaparece após iniciar exclusão de dados", !File.Exists(Path.Combine(dir, "log.txt")));
+            }
+            finally { Log.SuppressFileWrites(false); Settings.DataDir = previous; }
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    static void FileTrayDetectionTests()
+    {
+        Console.WriteLine("bandeja de arquivos: detecção e cancelamento");
+        if (Application.Current == null) _ = new Application();
+        string dir = TempDir(); Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, "captura.png");
+        var service = new FileTrayService();
+        using var lifetime = new CancellationTokenSource();
+        try
+        {
+            service.DetectedAsync(path, "Capturas de tela", lifetime.Token).GetAwaiter().GetResult();
+            File.WriteAllText(path, "dados");
+            int inbox = Hub.Inbox.Count;
+            // Sem bombear o Dispatcher, a publicação fica pendente até o cancelamento.
+            var pending = service.DetectedAsync(path, "Capturas de tela", lifetime.Token);
+            Check("caminho é liberado após desaparecer e pode ser detectado novamente", !pending.IsCompleted);
+            Check("eventos duplicados aguardam uma única detecção",
+                service.DetectedAsync(path, "Capturas de tela", lifetime.Token).IsCompleted);
+            lifetime.Cancel();
+            pending.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            Check("cancelar detecção pendente impede publicação e gravação", service.Items.Count == 0 && Hub.Inbox.Count == inbox);
+            Check("eventos de um watcher cancelado são ignorados",
+                service.DetectedAsync(path, "Capturas de tela", lifetime.Token).IsCompleted);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    static void LoadToolSessionTests()
+    {
+        Console.WriteLine("ajustes: sessão de ferramenta isolada");
+        string previousDir = Settings.DataDir;
+        bool previousEphemeral = Settings.Ephemeral;
+        string root = TempDir(), source = Path.Combine(root, "origem"), isolated = Path.Combine(root, "isolado");
+        Directory.CreateDirectory(source);
+        try
+        {
+            string settingsPath = Path.Combine(source, "settings.json"), notesPath = Path.Combine(source, "notes.json");
+            string originalSettings = JsonSerializer.Serialize(new AppSettings { SettingsVersion = 5, Latitude = 42.125 }, Settings.JsonOpt);
+            File.WriteAllText(settingsPath, originalSettings);
+            File.WriteAllText(notesPath, OldNotes);
+            Settings.DataDir = source;
+            Settings.Ephemeral = false;
+
+            Settings.LoadToolSession(isolated);
+
+            Check("sessão carrega ajustes da origem e usa pasta efêmera", Settings.Ephemeral
+                && Settings.DataDir == isolated && Directory.Exists(isolated) && Settings.Current.Latitude == 42.125);
+            var notes = new JsonStore<List<Note>>("notes");
+            Check("store da ferramenta começa vazio mesmo com notas na origem", notes.Data.Count == 0);
+            notes.Data.Add(new Note { Text = "nota temporária" });
+            notes.Save();
+            Settings.Current.Latitude = 0;
+            Settings.Save();
+            Settings.FlushAll();
+            Check("sessão efêmera não grava ajustes nem stores", !Directory.EnumerateFileSystemEntries(isolated).Any());
+            Check("preserva conteúdo dos ajustes e do store original", File.ReadAllText(settingsPath) == originalSettings
+                && File.ReadAllText(notesPath) == OldNotes);
+        }
+        finally
+        {
+            Settings.Ephemeral = true;
+            Settings.DataDir = previousDir;
+            Settings.Ephemeral = previousEphemeral;
+            Directory.Delete(root, true);
+        }
+    }
+
+    static void AtomicFileTests()
+    {
+        Console.WriteLine("arquivo atômico");
+        string dir = TempDir(); Directory.CreateDirectory(dir);
+        string path = Path.Combine(dir, "notes.json");
+        try
+        {
+            byte[] oldBytes = System.Text.Encoding.UTF8.GetBytes(OldNotes);
+            byte[] newBytes = System.Text.Encoding.UTF8.GetBytes(NewNotes);
+            AtomicFile.Write(path, oldBytes);
+            Check("primeira escrita grava todos os bytes", File.ReadAllBytes(path).SequenceEqual(oldBytes));
+            AtomicFile.Write(path, newBytes);
+            Check("segunda escrita substitui todos os bytes", File.ReadAllBytes(path).SequenceEqual(newBytes));
+            Check("escrita conserva versão anterior em .bak", File.Exists(path + ".bak")
+                && File.ReadAllBytes(path + ".bak").SequenceEqual(oldBytes));
+            Check("leitura prioriza JSON atual válido", AtomicFile.ReadJson<List<Note>>(path)?.SingleOrDefault()?.Id == "new");
+
+            bool failed = false;
+            using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                try { AtomicFile.Write(path, oldBytes); }
+                catch (IOException) { failed = true; }
+            }
+            Check("escrita bloqueada falha sem alterar o conteúdo atual", failed && File.ReadAllBytes(path).SequenceEqual(newBytes));
+            Check("escrita bloqueada conserva o .bak e limpa temporários", File.ReadAllBytes(path + ".bak").SequenceEqual(oldBytes)
+                && Directory.GetFiles(dir).Length == 2);
+
+            File.WriteAllText(path, "[");
+            Check("JSON atual corrompido recupera .bak", AtomicFile.ReadJson<List<Note>>(path)?.SingleOrDefault()?.Id == "old");
+            File.Delete(path);
+            Check("JSON atual ausente não ressuscita .bak", AtomicFile.ReadJson<List<Note>>(path).Count == 0);
+
+            AtomicFile.Write(path, oldBytes);
+            AtomicFile.Write(path, newBytes);
+            using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                Check("leitura bloqueada retorna lista padrão", AtomicFile.ReadJson<List<Note>>(path).Count == 0);
+
+            failed = false;
+            try { AtomicFile.Write(path, oldBytes); }
+            catch (IOException) { failed = true; }
+            Check("escrita após leitura bloqueada exige nova leitura", failed);
+            Check("leitura bloqueada preserva conteúdo e backup", File.ReadAllBytes(path).SequenceEqual(newBytes)
+                && File.ReadAllBytes(path + ".bak").SequenceEqual(oldBytes));
+            Check("nova leitura recupera conteúdo atual", AtomicFile.ReadJson<List<Note>>(path).SingleOrDefault()?.Id == "new");
+            AtomicFile.Write(path, oldBytes);
+            Check("escrita liberada após leitura bem-sucedida", File.ReadAllBytes(path).SequenceEqual(oldBytes)
+                && File.ReadAllBytes(path + ".bak").SequenceEqual(newBytes));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     static void BackupRoundTrip()
     {
         Console.WriteLine("backup");
         string a = TempDir(), b = TempDir();
         Directory.CreateDirectory(a); Directory.CreateDirectory(b);
         File.WriteAllText(Path.Combine(a, "settings.json"), "{}");
-        File.WriteAllText(Path.Combine(a, "notes.json"), "notas");
+        File.WriteAllText(Path.Combine(a, "notes.json"), NewNotes);
+        File.WriteAllText(Path.Combine(a, "notes.json.bak"), OldNotes);
         File.WriteAllText(Path.Combine(a, "log.txt"), "fora do backup");
+        string restoredNotes = Path.Combine(b, "notes.json");
+        File.WriteAllText(restoredNotes, OldNotes);
+        File.WriteAllText(restoredNotes + ".bak", OldNotes);
         string zip = TempDir() + ".zip";
         Backup.ExportTo(zip, a);
         int n = Backup.ImportFrom(zip, b);
         Check("exporta 2 arquivos (sem o log)", n == 2, $"n={n}");
-        Check("conteúdo preservado", File.ReadAllText(Path.Combine(b, "notes.json")) == "notas");
+        Check("conteúdo preservado", File.ReadAllText(restoredNotes) == NewNotes);
+        Check("restauração atualiza cópia anterior e cria cópia ausente",
+            File.ReadAllText(restoredNotes + ".bak") == NewNotes && File.ReadAllText(Path.Combine(b, "settings.json.bak")) == "{}");
+        File.WriteAllText(restoredNotes, "{");
+        Check("JSON corrompido após restauração recupera os dados importados",
+            AtomicFile.ReadJson<List<Note>>(restoredNotes).SingleOrDefault()?.Id == "new");
         Check("log fora do backup", !File.Exists(Path.Combine(b, "log.txt")));
         Directory.Delete(a, true); Directory.Delete(b, true); File.Delete(zip);
     }
@@ -374,26 +852,27 @@ static class Program
     static void BackupRejectsTraversal()
     {
         Console.WriteLine("backup: zip malicioso");
-        string target = TempDir();
+        string root = TempDir();
+        string target = Path.Combine(root, "dados");
         Directory.CreateDirectory(target);
-        string zip = TempDir() + ".zip";
-        bool made = true;
+        string zip = Path.Combine(root, "backup.zip");
         try
         {
-            using var z = ZipFile.Open(zip, ZipArchiveMode.Create);
-            using (var w = new StreamWriter(z.CreateEntry("../escaped.txt").Open())) w.Write("x");
-            using (var w = new StreamWriter(z.CreateEntry("ok.json").Open())) w.Write("{}");
+            using (var z = ZipFile.Open(zip, ZipArchiveMode.Create))
+            {
+                using (var w = new StreamWriter(z.CreateEntry("../notes.json").Open())) w.Write(NewNotes);
+                using (var w = new StreamWriter(z.CreateEntry("settings.json").Open())) w.Write("{}");
+                using (var w = new StreamWriter(z.CreateEntry("settings.json.bak").Open())) w.Write("{\"SettingsVersion\":5}");
+                using (var w = new StreamWriter(z.CreateEntry("clipboard.json.bak").Open())) w.Write("[]");
+            }
+            int n = Backup.ImportFrom(zip, target);
+            Check("ignora caminho com \"..\"", !File.Exists(Path.Combine(root, "notes.json"))
+                && !File.Exists(Path.Combine(target, "notes.json")));
+            Check("importa só o arquivo simples", n == 1 && File.Exists(Path.Combine(target, "settings.json")), $"n={n}");
+            Check("ZIP não controla cópias de recuperação", File.ReadAllText(Path.Combine(target, "settings.json.bak")) == "{}"
+                && !File.Exists(Path.Combine(target, "clipboard.json.bak")));
         }
-        catch { made = false; }
-
-        if (!made) { Console.WriteLine("  skip (o runtime recusa criar entrada com \"..\")"); Directory.Delete(target, true); return; }
-
-        int n = Backup.ImportFrom(zip, target);
-        bool escaped = File.Exists(Path.Combine(Path.GetDirectoryName(target)!, "escaped.txt"));
-        Check("ignora caminho com \"..\"", !escaped);
-        Check("importa só o arquivo simples", n == 1, $"n={n}");
-        Directory.Delete(target, true);
-        try { File.Delete(zip); } catch { }
+        finally { Directory.Delete(root, true); }
     }
 
     static void BackupManifest()
@@ -401,7 +880,7 @@ static class Program
         Console.WriteLine("backup: manifest");
         string a = TempDir(), b = TempDir();
         Directory.CreateDirectory(a); Directory.CreateDirectory(b);
-        File.WriteAllText(Path.Combine(a, "notes.json"), "n");
+        File.WriteAllText(Path.Combine(a, "notes.json"), NewNotes);
         string zip = TempDir() + ".zip";
         Backup.ExportTo(zip, a);
 
@@ -416,8 +895,8 @@ static class Program
         using (var z = ZipFile.Open(newer, ZipArchiveMode.Create))
         {
             using (var w = new StreamWriter(z.CreateEntry("manifest.json").Open()))
-                w.Write("{\"Schema\":999,\"App\":\"TzIsland\",\"Version\":\"9\",\"Files\":1,\"Names\":[]}");
-            using (var w = new StreamWriter(z.CreateEntry("notes.json").Open())) w.Write("novo");
+                w.Write(JsonSerializer.Serialize(new Backup.Manifest(999, "TzIsland", "9", DateTime.UtcNow, 1, new[] { "notes.json" })));
+            using (var w = new StreamWriter(z.CreateEntry("notes.json").Open())) w.Write(NewNotes);
         }
         string c = TempDir(); Directory.CreateDirectory(c);
         Check("esquema mais novo é recusado", Backup.ImportFrom(newer, c) == 0);
@@ -432,8 +911,10 @@ static class Program
         string a = TempDir(), b = TempDir();
         Directory.CreateDirectory(Path.Combine(a, "clips"));
         Directory.CreateDirectory(b);
-        File.WriteAllText(Path.Combine(a, "notes.json"), "n");
-        File.WriteAllBytes(Path.Combine(a, "clips", "fixa.png"), new byte[] { 1, 2, 3 });
+        File.WriteAllText(Path.Combine(a, "notes.json"), NewNotes);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 0, 0, 0, 255 }, 4)));
+        using (var stream = File.Create(Path.Combine(a, "clips", "fixa.png"))) encoder.Save(stream);
         string zip = TempDir() + ".zip";
         Backup.ExportTo(zip, a);
         using (var z = ZipFile.OpenRead(zip))
@@ -443,13 +924,567 @@ static class Program
         Check("PNG restaurado em clips", File.Exists(Path.Combine(b, "clips", "fixa.png")));
 
         string outra = TempDir() + ".zip";
-        using (var z = ZipFile.Open(outra, ZipArchiveMode.Create))
-        using (var w = new StreamWriter(z.CreateEntry("outra/x.png").Open())) w.Write("x");
+        CreateBackupZip(outra, ("outra/x.png", "x"), ("outra/notes.json", NewNotes));
         string c = TempDir(); Directory.CreateDirectory(c);
-        Check("outra subpasta continua ignorada", Backup.ImportFrom(outra, c) == 0);
+        Check("outra subpasta continua ignorada", Backup.ImportFrom(outra, c) == 0
+            && !Directory.Exists(Path.Combine(c, "outra")) && !File.Exists(Path.Combine(c, "notes.json")));
 
         Directory.Delete(a, true); Directory.Delete(b, true); Directory.Delete(c, true);
         try { File.Delete(zip); File.Delete(outra); } catch { }
+    }
+
+    static void CreateBackupZip(string path, params (string Name, string Content)[] entries)
+    {
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        foreach (var (name, content) in entries)
+        {
+            using var writer = new StreamWriter(zip.CreateEntry(name).Open());
+            writer.Write(content);
+        }
+    }
+
+    static string BackupManifestJson(params string[] names) => JsonSerializer.Serialize(
+        new Backup.Manifest(Backup.SchemaVersion, "TzIsland", "test", DateTime.UtcNow, names.Length, names));
+
+    static void BackupRejectsInvalid()
+    {
+        Console.WriteLine("backup: rejeição integral de arquivos inválidos");
+        string root = TempDir(), dir = Path.Combine(root, "dados");
+        Directory.CreateDirectory(dir);
+        string notes = Path.Combine(dir, "notes.json"), settings = Path.Combine(dir, "settings.json");
+        string tasks = Path.Combine(dir, "tasks.json");
+        File.WriteAllText(notes, OldNotes);
+        File.WriteAllText(settings, "{\"SettingsVersion\":5}");
+        File.WriteAllText(tasks, "[{\"Priority\":0}]");
+        File.WriteAllText(notes + ".bak", "[]");
+        File.WriteAllText(settings + ".bak", "{}");
+        File.WriteAllText(tasks + ".bak", "[]");
+        try
+        {
+            void Reject(string name, params (string Name, string Content)[] entries)
+            {
+                string zip = Path.Combine(root, Guid.NewGuid().ToString("N") + ".zip");
+                CreateBackupZip(zip, entries);
+                Check(name, Backup.ImportFrom(zip, dir) == 0);
+                Check(name + " preserva dados anteriores", File.ReadAllText(notes) == OldNotes
+                    && File.ReadAllText(settings) == "{\"SettingsVersion\":5}" && File.ReadAllText(tasks) == "[{\"Priority\":0}]"
+                    && File.ReadAllText(notes + ".bak") == "[]" && File.ReadAllText(settings + ".bak") == "{}"
+                    && File.ReadAllText(tasks + ".bak") == "[]");
+            }
+
+            Reject("manifest JSON malformado retorna 0", ("manifest.json", "{"), ("notes.json", NewNotes));
+            Reject("manifest de outro aplicativo retorna 0", ("manifest.json", JsonSerializer.Serialize(
+                new Backup.Manifest(Backup.SchemaVersion, "Outro", "test", DateTime.UtcNow, 1, new[] { "notes.json" }))),
+                ("notes.json", NewNotes));
+            Reject("manifest com nomes divergentes retorna 0", ("manifest.json", BackupManifestJson("notes.json", "tasks.json")),
+                ("notes.json", NewNotes), ("settings.json", "{}"));
+            Reject("manifest com nomes duplicados retorna 0", ("manifest.json", BackupManifestJson("notes.json", "notes.json")),
+                ("notes.json", NewNotes), ("settings.json", "{}"));
+            Reject("entradas duplicadas retornam 0", ("notes.json", NewNotes), ("notes.json", "[]"));
+            Reject("entradas duplicadas com caixa diferente retornam 0", ("notes.json", NewNotes), ("NOTES.JSON", "[]"));
+            Reject("JSON de dados inválido retorna 0", ("manifest.json", BackupManifestJson("notes.json", "settings.json")),
+                ("notes.json", NewNotes), ("settings.json", "{"));
+            Reject("JSON inválido sem manifesto retorna 0", ("notes.json", NewNotes), ("settings.json", "{"));
+            Reject("JSON com tipo de dado inválido retorna 0", ("settings.json", "{}"), ("notes.json", "{}"));
+            Reject("ordem de cartões com seção nula retorna 0", ("notes.json", NewNotes), ("settings.json", "{\"CardOrder\":{\"home\":null}}"));
+            Reject("ordem de cartões com ID nulo retorna 0", ("notes.json", NewNotes), ("settings.json", "{\"CardOrder\":{\"home\":[null]}}"));
+            Reject("ordem de cartões com ID sem separador retorna 0", ("notes.json", NewNotes), ("settings.json", "{\"CardOrder\":{\"home\":[\"clock\"]}}"));
+            Reject("tarefa com prioridade negativa retorna 0", ("notes.json", NewNotes), ("tasks.json", "[{\"Priority\":-1}]"));
+            Reject("tarefa com prioridade acima de dois retorna 0", ("notes.json", NewNotes), ("tasks.json", "[{\"Priority\":3}]"));
+
+            string valid = Path.Combine(root, "valid.zip");
+            CreateBackupZip(valid, ("settings.json", "{\"CardOrder\":{\"home\":[\"future.new-card\"]}}"),
+                ("tasks.json", "[{\"Priority\":0},{\"Priority\":1},{\"Priority\":2}]"));
+            Check("IDs desconhecidos com separador e todas prioridades válidas são aceitos", Backup.ImportFrom(valid, dir) == 2);
+            string legacy = Path.Combine(root, "legacy.zip");
+            CreateBackupZip(legacy, ("settings.json", "{\"CardOrder\":null}"));
+            Check("ordem de cartões nula no nível superior continua aceita", Backup.ImportFrom(legacy, dir) == 1);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    static void BackupClipboardVault()
+    {
+        Console.WriteLine("backup: validação do cofre do clipboard");
+        string root = TempDir(), dir = Path.Combine(root, "dados");
+        Directory.CreateDirectory(dir);
+        string notes = Path.Combine(dir, "notes.json"), vault = Path.Combine(dir, "clipboard.bin");
+        File.WriteAllText(notes, OldNotes);
+        try
+        {
+            var text = new ClipItem { Kind = ClipKind.Text, Text = "texto fixado", Pinned = true };
+            byte[] validVault = Dpapi.Protect(JsonSerializer.SerializeToUtf8Bytes(new[] { text }, Settings.JsonOpt));
+            File.WriteAllBytes(vault, validVault);
+
+            string CreateVaultZip(byte[] bytes)
+            {
+                string path = Path.Combine(root, Guid.NewGuid().ToString("N") + ".zip");
+                using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+                using (var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
+                    writer.Write(BackupManifestJson("notes.json", "clipboard.bin"));
+                using (var writer = new StreamWriter(zip.CreateEntry("notes.json").Open())) writer.Write(NewNotes);
+                using (var stream = zip.CreateEntry("clipboard.bin").Open()) stream.Write(bytes);
+                return path;
+            }
+
+            void Reject(string name, byte[] bytes)
+            {
+                Check(name, Backup.ImportFrom(CreateVaultZip(bytes), dir) == 0);
+                Check(name + " preserva notas e cofre anteriores", File.ReadAllText(notes) == OldNotes
+                    && File.ReadAllBytes(vault).SequenceEqual(validVault));
+            }
+
+            Reject("cofre inválido é recusado", new byte[] { 1, 2, 3 });
+            var image = new ClipItem { Kind = ClipKind.Image, Pinned = true };
+            image.ImagePath = Path.Combine(dir, "clips", image.Id + ".png");
+            Reject("cofre DPAPI sem imagem referenciada é recusado",
+                Dpapi.Protect(JsonSerializer.SerializeToUtf8Bytes(new[] { image }, Settings.JsonOpt)));
+            string truncated = Path.Combine(root, "truncated.zip");
+            using (var z = ZipFile.Open(truncated, ZipArchiveMode.Create))
+            {
+                using (var entry = z.CreateEntry("clipboard.bin").Open())
+                    entry.Write(Dpapi.Protect(JsonSerializer.SerializeToUtf8Bytes(new[] { image }, Settings.JsonOpt)));
+                using (var entry = z.CreateEntry($"clips/{image.Id}.png").Open())
+                    entry.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+            }
+            Check("PNG truncado é recusado antes da restauração", Backup.ImportFrom(truncated, dir) == 0
+                && File.ReadAllBytes(vault).SequenceEqual(validVault));
+
+            text.Text = "texto restaurado";
+            byte[] restoredVault = Dpapi.Protect(JsonSerializer.SerializeToUtf8Bytes(new[] { text }, Settings.JsonOpt));
+            Check("cofre DPAPI de texto é aceito", Backup.ImportFrom(CreateVaultZip(restoredVault), dir) == 2);
+            Check("cofre de texto e notas são restaurados", File.ReadAllText(notes) == NewNotes
+                && File.ReadAllBytes(vault).SequenceEqual(restoredVault));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    static void BackupPortable()
+    {
+        Console.WriteLine("backup: portabilidade entre perfis do Windows");
+        string root = TempDir(), source = Path.Combine(root, "origem"), target = Path.Combine(root, "destino");
+        string sourceClips = Path.Combine(source, "clips"), targetClips = Path.Combine(target, "clips");
+        Directory.CreateDirectory(sourceClips);
+        Directory.CreateDirectory(targetClips);
+        try
+        {
+            var general = new Dictionary<string, string>
+            {
+                ["settings.json"] = "{\"SettingsVersion\":5,\"DownloadsPath\":\"C:\\\\Users\\\\Origem\\\\Downloads\"}",
+                ["notes.json"] = NewNotes,
+                ["tasks.json"] = "[{\"Text\":\"tarefa de origem\",\"Priority\":1}]",
+                ["events.json"] = "[{\"Title\":\"evento da origem\",\"Start\":\"2026-12-12T09:00:00\",\"End\":\"2026-12-12T10:00:00\"}]",
+                ["water.json"] = "{\"Date\":\"2026-12-12\",\"Glasses\":5,\"Goal\":8}",
+                ["focus-history.json"] = "{\"Days\":{\"2026-12-12\":25}}",
+                ["tray.json"] = "[{\"Path\":\"C:\\\\Users\\\\Origem\\\\arquivo.txt\"}]"
+            };
+            foreach (var (name, content) in general)
+                File.WriteAllText(Path.Combine(source, name), content);
+            File.WriteAllText(Path.Combine(source, "log.txt"), "registro excluído dos backups");
+            string foreignVault = Path.Combine(source, "clipboard.bin");
+            string foreignLegacy = Path.Combine(source, "clipboard.json");
+            string foreignImage = Path.Combine(sourceClips, "foreign.png");
+            File.WriteAllText(foreignVault, "CIFRA DE OUTRO PERFIL");
+            File.WriteAllText(foreignLegacy, "[{\"Text\":\"TEXTO LEGADO PRIVADO\"}]");
+            File.WriteAllText(foreignImage, "IMAGEM PRIVADA INVÁLIDA NESTE PERFIL");
+
+            // Mantém um cofre válido na máquina de destino e também um legado local como sentinela.
+            var localImage = new ClipItem { Kind = ClipKind.Image, Pinned = true };
+            string targetVault = Path.Combine(target, "clipboard.bin"), targetLegacy = Path.Combine(target, "clipboard.json");
+            string targetImage = Path.Combine(targetClips, localImage.Id + ".png");
+            localImage.ImagePath = targetImage;
+            byte[] localVault = Dpapi.Protect(JsonSerializer.SerializeToUtf8Bytes(new[] { localImage }, Settings.JsonOpt));
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 0, 0, 0, 255 }, 4)));
+            using var imageStream = new MemoryStream();
+            encoder.Save(imageStream);
+            byte[] localPng = Dpapi.Protect(imageStream.ToArray());
+            const string localLegacy = "[{\"Text\":\"legado local preservado\"}]";
+            File.WriteAllBytes(targetVault, localVault);
+            File.WriteAllBytes(targetImage, localPng);
+            File.WriteAllText(targetLegacy, localLegacy);
+            File.WriteAllText(Path.Combine(target, "notes.json"), OldNotes);
+            File.WriteAllText(Path.Combine(target, "notes.json.bak"), "[]");
+
+            bool LocalClipboardPreserved() => File.ReadAllBytes(targetVault).SequenceEqual(localVault)
+                && File.ReadAllBytes(targetImage).SequenceEqual(localPng) && File.ReadAllText(targetLegacy) == localLegacy
+                && Directory.GetFiles(targetClips).Length == 1;
+
+            bool ArchiveMatches(string zipPath, IEnumerable<string> names)
+            {
+                using var zip = ZipFile.OpenRead(zipPath);
+                using var manifestStream = zip.GetEntry("manifest.json")!.Open();
+                var manifest = JsonSerializer.Deserialize<Backup.Manifest>(manifestStream, Settings.JsonOpt);
+                var expected = names.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var actual = zip.Entries.Where(entry => entry.FullName != "manifest.json").Select(entry => entry.FullName).ToArray();
+                return manifest != null && manifest.Schema == Backup.SchemaVersion && manifest.App == "TzIsland"
+                    && manifest.Files == expected.Count && manifest.Names.Length == expected.Count && expected.SetEquals(manifest.Names)
+                    && actual.Length == expected.Count && expected.SetEquals(actual);
+            }
+
+            string portable = Path.Combine(root, "portatil.zip");
+            using (var lockedVault = File.Open(foreignVault, FileMode.Open, FileAccess.Read, FileShare.None))
+            using (var lockedLegacy = File.Open(foreignLegacy, FileMode.Open, FileAccess.Read, FileShare.None))
+            using (var lockedImage = File.Open(foreignImage, FileMode.Open, FileAccess.Read, FileShare.None))
+                Backup.ExportTo(portable, source, portable: true);
+            Check("exportação portátil lê todos os stores gerais sem acessar fixados bloqueados",
+                ArchiveMatches(portable, general.Keys));
+
+            byte[] portableBytes = File.ReadAllBytes(portable);
+            bool fullRejected = false;
+            try { Backup.ExportTo(portable, source); }
+            catch (Exception e) when (e is InvalidOperationException or InvalidDataException or IOException) { fullRejected = true; }
+            Check("exportação local recusa cofre ilegível e mantém ZIP anterior", fullRejected && File.ReadAllBytes(portable).SequenceEqual(portableBytes));
+
+            string pending = Path.Combine(target, "restore.pending.zip");
+            Check("backup portátil é agendado pela importação normal", Backup.StageRestore(portable, target) == general.Count);
+            Check("agendamento não muda dados ativos nem fixados locais", File.ReadAllText(Path.Combine(target, "notes.json")) == OldNotes
+                && File.ReadAllText(Path.Combine(target, "notes.json.bak")) == "[]" && LocalClipboardPreserved());
+            Check("backup portátil restaura após reiniciar", Backup.ApplyPending(target) == general.Count);
+            Check("restauração portátil mantém conteúdo e cópia de recuperação de todos os stores gerais", general.All(item =>
+                File.ReadAllText(Path.Combine(target, item.Key)) == item.Value && File.ReadAllText(Path.Combine(target, item.Key + ".bak")) == item.Value));
+            Check("restauração portátil preserva cofre, imagens e legado locais", LocalClipboardPreserved());
+
+            // Guarda um agendamento anterior para provar que uma tentativa recusada não o substitui.
+            Check("novo agendamento válido", Backup.StageRestore(portable, target) == general.Count);
+            byte[] previousPending = File.ReadAllBytes(pending);
+            bool PreviousStatePreserved() => File.ReadAllBytes(pending).SequenceEqual(previousPending)
+                && general.All(item => File.ReadAllText(Path.Combine(target, item.Key)) == item.Value
+                    && File.ReadAllText(Path.Combine(target, item.Key + ".bak")) == item.Value) && LocalClipboardPreserved();
+
+            string foreign = Path.Combine(root, "outro-perfil.zip");
+            const string foreignNotes = "[{\"Id\":\"outro\",\"Text\":\"notas de outro perfil\"}]";
+            CreateBackupZip(foreign,
+                ("manifest.json", BackupManifestJson("notes.json", "CLIPBOARD.BIN", "Clipboard.Json", "CLIPS/foreign.PNG")),
+                ("notes.json", foreignNotes), ("CLIPBOARD.BIN", "CIFRA DE OUTRO PERFIL"),
+                ("Clipboard.Json", "[{\"Text\":\"TEXTO LEGADO PRIVADO\"}]"), ("CLIPS/foreign.PNG", "IMAGEM INVÁLIDA"));
+            byte[] originalForeign = File.ReadAllBytes(foreign);
+            Check("importação completa recusa cofre ilegível de outro perfil", Backup.StageRestore(foreign, target) == 0);
+            Check("recusa completa sugere importação sem fixados", Backup.LastMessage?.Contains("sem fixados", StringComparison.OrdinalIgnoreCase) == true);
+            Check("recusa completa preserva agendamento anterior e dados locais", PreviousStatePreserved());
+
+            void RejectFiltered(string reason, params (string Name, string Content)[] entries)
+            {
+                string invalid = Path.Combine(root, Guid.NewGuid().ToString("N") + ".zip");
+                CreateBackupZip(invalid, entries);
+                Check(reason, Backup.StageRestore(invalid, target, withoutClipboard: true) == 0);
+                Check(reason + " preserva agendamento e dados locais", PreviousStatePreserved());
+            }
+
+            RejectFiltered("restauração seletiva rejeita store geral inválido",
+                ("manifest.json", BackupManifestJson("notes.json", "clipboard.bin")), ("notes.json", "{}"), ("clipboard.bin", "ilegível"));
+            RejectFiltered("restauração seletiva rejeita manifesto incompatível com as entradas",
+                ("manifest.json", BackupManifestJson("notes.json", "clipboard.bin")), ("notes.json", foreignNotes));
+            RejectFiltered("restauração seletiva rejeita duplicatas no cofre mesmo com caixa diferente",
+                ("notes.json", foreignNotes), ("clipboard.bin", "ilegível"), ("CLIPBOARD.BIN", "duplicado"));
+            RejectFiltered("restauração seletiva rejeita arquivo sem dados gerais",
+                ("manifest.json", BackupManifestJson("clipboard.bin")), ("clipboard.bin", "ilegível"));
+            string truncated = Path.Combine(root, "truncado.zip");
+            File.WriteAllBytes(truncated, new byte[] { 80, 75, 3, 4 });
+            Check("restauração seletiva rejeita ZIP truncado", Backup.StageRestore(truncated, target, withoutClipboard: true) == 0);
+            Check("ZIP truncado preserva agendamento anterior e dados locais", PreviousStatePreserved());
+
+            Check("importação sem fixados recupera dados de ZIP com cofre ilegível",
+                Backup.StageRestore(foreign, target, withoutClipboard: true) == 1);
+            Check("ZIP agendado contém manifesto consistente e só os dados gerais", ArchiveMatches(pending, new[] { "notes.json" }));
+            Check("agendamento seletivo preserva os dados ativos e o backup original",
+                File.ReadAllText(Path.Combine(target, "notes.json")) == NewNotes
+                && LocalClipboardPreserved() && File.ReadAllBytes(foreign).SequenceEqual(originalForeign));
+            File.Delete(foreign);
+            Check("restauração seletiva aplica após reiniciar sem depender do ZIP original", Backup.ApplyPending(target) == 1
+                && File.ReadAllText(Path.Combine(target, "notes.json")) == foreignNotes
+                && File.ReadAllText(Path.Combine(target, "notes.json.bak")) == foreignNotes);
+            Check("restauração seletiva preserva fixados e os demais stores locais", LocalClipboardPreserved()
+                && general.Where(item => item.Key != "notes.json").All(item => File.ReadAllText(Path.Combine(target, item.Key)) == item.Value));
+
+            string legacy = Path.Combine(root, "sem-manifesto.zip");
+            CreateBackupZip(legacy, ("notes.json", NewNotes), ("clipboard.json", "[{\"Text\":\"privado\"}]"), ("clips/foreign.png", "ilegível"));
+            Check("backup antigo sem manifesto pode ser agendado sem fixados", Backup.StageRestore(legacy, target, withoutClipboard: true) == 1
+                && ArchiveMatches(pending, new[] { "notes.json" }));
+            Check("backup antigo filtrado restaura dados e preserva cofre local", Backup.ApplyPending(target) == 1
+                && File.ReadAllText(Path.Combine(target, "notes.json")) == NewNotes && LocalClipboardPreserved());
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    static void ClipboardVaultReadFailure()
+    {
+        string previous = Settings.DataDir;
+        bool ephemeral = Settings.Ephemeral;
+        string dir = TempDir(); Directory.CreateDirectory(dir);
+        try
+        {
+            Settings.DataDir = dir;
+            Settings.Ephemeral = false;
+            string path = Path.Combine(dir, "clipboard.bin");
+            var bytes = Dpapi.Protect(JsonSerializer.SerializeToUtf8Bytes(new[] { new ClipItem { Text = "teste", Pinned = true } }, Settings.JsonOpt));
+            File.WriteAllBytes(path, bytes);
+            var service = new ClipboardService();
+            using (var locked = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                service.Start();
+            var item = new ClipItem { Text = "novo" };
+            service.Items.Add(item);
+            service.TogglePin(item);
+            Check("cofre ilegível bloqueia nova fixação e preserva dados", !item.Pinned && File.ReadAllBytes(path).SequenceEqual(bytes));
+            var readable = new ClipboardService();
+            readable.Start();
+            var newItem = new ClipItem { Text = "novo" };
+            readable.Items.Add(newItem);
+            using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                readable.TogglePin(newItem);
+                bool failed = false;
+                try { ClipboardService.WaitForImages(); } catch (IOException) { failed = true; }
+                Check("falha de gravação do índice impede exportação", failed);
+            }
+            ClipboardService.WaitForImages();
+            var saved = JsonSerializer.Deserialize<List<ClipItem>>(Dpapi.Unprotect(File.ReadAllBytes(path)), Settings.JsonOpt);
+            Check("índice pendente é regravado após liberar arquivo", saved?.Any(x => x.Text == "novo") == true);
+        }
+        finally
+        {
+            Settings.DataDir = previous;
+            Settings.Ephemeral = ephemeral;
+            Directory.Delete(dir, true);
+        }
+    }
+
+    static void ClipboardUnpinCommit()
+    {
+        string previous = Settings.DataDir;
+        bool ephemeral = Settings.Ephemeral;
+        string dir = TempDir(); Directory.CreateDirectory(dir);
+        try
+        {
+            Settings.DataDir = dir;
+            Settings.Ephemeral = false;
+            var service = new ClipboardService();
+            var bitmap = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 0, 0, 0, 255 }, 4);
+            bitmap.Freeze();
+            var item = new ClipItem { Kind = ClipKind.Image, Image = bitmap };
+            service.Items.Add(item);
+            service.TogglePin(item);
+            ClipboardService.WaitForImages();
+            string png = item.ImagePath;
+            using (var locked = new FileStream(Path.Combine(dir, "clipboard.bin"), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                service.TogglePin(item);
+                Check("desfixar com cofre bloqueado conserva imagem", File.Exists(png));
+            }
+            ClipboardService.WaitForImages();
+            Check("imagem só é apagada após confirmar índice", !File.Exists(png));
+
+            service.TogglePin(item);
+            ClipboardService.WaitForImages();
+            using (var locked = new FileStream(png, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                service.TogglePin(item);
+                bool failed = false;
+                try { ClipboardService.WaitForImages(); }
+                catch (IOException) { failed = true; }
+                Check("imagem bloqueada mantém exclusão pendente", failed && File.Exists(png));
+            }
+            ClipboardService.WaitForImages();
+            Check("liberar imagem permite concluir exclusão pendente", !File.Exists(png));
+        }
+        finally
+        {
+            Settings.DataDir = previous;
+            Settings.Ephemeral = ephemeral;
+            Directory.Delete(dir, true);
+        }
+    }
+
+    static void ClipboardImageFailure()
+    {
+        Console.WriteLine("clipboard: falha real ao persistir imagem fixada");
+        string previous = Settings.DataDir;
+        bool ephemeral = Settings.Ephemeral;
+        string dir = TempDir(); Directory.CreateDirectory(dir);
+        try
+        {
+            Settings.DataDir = dir;
+            Settings.Ephemeral = false;
+            File.WriteAllText(Path.Combine(dir, "clips"), "bloqueia a criação do diretório");
+            var service = new ClipboardService();
+            var bitmap = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 0, 0, 0, 255 }, 4);
+            bitmap.Freeze();
+            var item = new ClipItem { Kind = ClipKind.Image, Image = bitmap };
+            service.Items.Add(item);
+            try
+            {
+                service.TogglePin(item);
+                bool failed = false;
+                try { ClipboardService.WaitForImages(); }
+                catch (IOException) { failed = true; }
+                Check("WaitForImages propaga falha real de imagem", failed);
+            }
+            finally
+            {
+                if (item.Pinned) service.TogglePin(item);
+                service.ClearUnpinned();
+            }
+            ClipboardService.WaitForImages();
+            Check("desfixar imagem com falha limpa o estado pendente", !item.Pinned && service.Items.Count == 0
+                && item.ImagePath.Length == 0);
+
+            File.Delete(Path.Combine(dir, "clips"));
+            service.Items.Add(item);
+            service.TogglePin(item);
+            ClipboardService.WaitForImages();
+            var saved = JsonSerializer.Deserialize<List<ClipItem>>(
+                Dpapi.Unprotect(File.ReadAllBytes(Path.Combine(dir, "clipboard.bin"))), Settings.JsonOpt);
+            Check("corrigir o diretório permite fixar novamente", File.Exists(item.ImagePath)
+                && saved?.SingleOrDefault()?.Id == item.Id);
+        }
+        finally
+        {
+            Settings.DataDir = previous;
+            Settings.Ephemeral = ephemeral;
+            Directory.Delete(dir, true);
+        }
+    }
+
+    static void BackupRollback()
+    {
+        Console.WriteLine("backup: rollback de importação");
+        string root = TempDir(), dir = Path.Combine(root, "dados");
+        Directory.CreateDirectory(dir);
+        string notes = Path.Combine(dir, "notes.json"), settings = Path.Combine(dir, "settings.json");
+        File.WriteAllText(settings, "{\"SettingsVersion\":5}");
+        File.WriteAllText(settings + ".bak", "{\"SettingsVersion\":4}");
+        File.WriteAllText(notes, OldNotes);
+        try
+        {
+            string zip = Path.Combine(root, "backup.zip");
+            CreateBackupZip(zip, ("manifest.json", BackupManifestJson("settings.json", "notes.json")),
+                ("settings.json", "{}"), ("notes.json", NewNotes));
+            using (var locked = new FileStream(notes, FileMode.Open, FileAccess.Read, FileShare.None))
+                Check("segundo arquivo bloqueado faz importação retornar 0", Backup.ImportFrom(zip, dir) == 0);
+            Check("rollback restaura primeiro arquivo", File.ReadAllText(settings) == "{\"SettingsVersion\":5}");
+            Check("rollback preserva segundo arquivo", File.ReadAllText(notes) == OldNotes);
+            bool sawReplacement = false;
+            int imported = Backup.ImportFrom(zip, dir, count =>
+            {
+                if (count != 2) return;
+                sawReplacement = File.ReadAllText(settings) == "{}" && File.ReadAllText(settings + ".bak") == "{}"
+                    && File.ReadAllText(notes) == NewNotes && File.ReadAllText(notes + ".bak") == NewNotes;
+                throw new IOException("Falha simulada após substituir os dois arquivos.");
+            });
+            Check("rollback após substituição efetiva", sawReplacement && imported == 0
+                && File.ReadAllText(settings) == "{\"SettingsVersion\":5}"
+                && File.ReadAllText(notes) == OldNotes);
+            Check("rollback recupera cópia existente e remove cópia nova", File.ReadAllText(settings + ".bak") == "{\"SettingsVersion\":4}"
+                && !File.Exists(notes + ".bak"));
+
+            FileStream? lockedCopy = null;
+            bool interrupted = false;
+            try
+            {
+                Backup.ImportFrom(zip, dir, count =>
+                {
+                    if (count != 1) return;
+                    lockedCopy = new FileStream(settings + ".bak", FileMode.Open, FileAccess.Read, FileShare.None);
+                    throw new IOException("Falha de rollback simulada com cópia bloqueada.");
+                });
+            }
+            catch (IOException) { interrupted = true; }
+            finally { lockedCopy?.Dispose(); }
+            Check("rollback interrompido preserva diário e cópia anterior", interrupted
+                && File.Exists(Path.Combine(dir, "restore.journal")) && File.Exists(settings + ".bak.restore-old"));
+            Check("próxima abertura recupera também a cópia de recuperação", Backup.ApplyPending(dir) == 0
+                && File.ReadAllText(settings) == "{\"SettingsVersion\":5}"
+                && File.ReadAllText(settings + ".bak") == "{\"SettingsVersion\":4}");
+
+            FileStream? lockedTemp = null;
+            try
+            {
+                imported = Backup.ImportFrom(zip, dir, count =>
+                {
+                    if (count == 1) lockedTemp = new FileStream(settings + ".bak.restore-old", FileMode.Open, FileAccess.Read, FileShare.None);
+                });
+                Check("limpeza de temporário bloqueado não invalida restauração confirmada", imported == 2
+                    && File.ReadAllText(settings + ".bak") == "{}" && File.ReadAllText(notes + ".bak") == NewNotes);
+            }
+            finally { lockedTemp?.Dispose(); }
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    static void BackupExportFailure()
+    {
+        Console.WriteLine("backup: falha de exportação");
+        string root = TempDir(), dir = Path.Combine(root, "dados");
+        Directory.CreateDirectory(dir);
+        string notes = Path.Combine(dir, "notes.json"), zip = Path.Combine(root, "backup.zip");
+        File.WriteAllText(notes, OldNotes);
+        try
+        {
+            Backup.ExportTo(zip, dir);
+            byte[] previousZip = File.ReadAllBytes(zip);
+            File.WriteAllText(notes, NewNotes);
+            bool failed = false;
+            using (var locked = new FileStream(notes, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                try { Backup.ExportTo(zip, dir); }
+                catch (IOException) { failed = true; }
+            }
+            Check("exportação com origem bloqueada falha", failed);
+            Check("falha de exportação conserva ZIP anterior byte a byte", File.Exists(zip)
+                && File.ReadAllBytes(zip).SequenceEqual(previousZip));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    static void BackupPending()
+    {
+        Console.WriteLine("backup: restauração pendente");
+        string root = TempDir(), dir = Path.Combine(root, "dados");
+        Directory.CreateDirectory(dir);
+        string notes = Path.Combine(dir, "notes.json"), settings = Path.Combine(dir, "settings.json");
+        File.WriteAllText(notes, OldNotes);
+        File.WriteAllText(settings, "{\"SettingsVersion\":5}");
+        try
+        {
+            string zip = Path.Combine(root, "backup.zip");
+            CreateBackupZip(zip, ("manifest.json", BackupManifestJson("settings.json", "notes.json")),
+                ("settings.json", "{}"), ("notes.json", NewNotes));
+            Check("StageRestore agenda dois arquivos", Backup.StageRestore(zip, dir) == 2);
+            Check("agendamento preserva arquivos ativos", File.ReadAllText(notes) == OldNotes
+                && File.ReadAllText(settings) == "{\"SettingsVersion\":5}");
+
+            // Simula uma gravação atrasada do estado antigo durante o encerramento.
+            File.WriteAllText(notes, OldNotes);
+            File.WriteAllText(settings, "{\"SettingsVersion\":5}");
+            File.Delete(zip);
+            Check("ApplyPending aplica dois arquivos após a gravação antiga", Backup.ApplyPending(dir) == 2);
+            Check("restauração pendente vence a gravação antiga", File.ReadAllText(notes) == NewNotes
+                && File.ReadAllText(settings) == "{}");
+            Check("restauração pendente é consumida uma única vez", Backup.ApplyPending(dir) == 0);
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    static void BackupInterruptedJournal()
+    {
+        Console.WriteLine("backup: recuperação de journal interrompido");
+        string dir = TempDir(); Directory.CreateDirectory(dir);
+        string notes = Path.Combine(dir, "notes.json"), tasks = Path.Combine(dir, "tasks.json");
+        string journal = Path.Combine(dir, "restore.journal");
+        try
+        {
+            File.WriteAllText(journal, "{\"notes.json\":true,\"tasks.json\":false}");
+            File.WriteAllText(notes + ".restore-old", OldNotes);
+            File.WriteAllText(notes, NewNotes);
+            File.WriteAllText(tasks, "[]");
+
+            Check("ApplyPending sem ZIP pendente retorna 0 após recuperar journal", Backup.ApplyPending(dir) == 0);
+            Check("journal recupera arquivo original", File.ReadAllText(notes) == OldNotes);
+            Check("journal remove arquivo criado pela restauração interrompida", !File.Exists(tasks));
+            Check("journal recuperado e cópia anterior são removidos", !File.Exists(journal) && !File.Exists(notes + ".restore-old"));
+            Check("recuperação concluída pode ser repetida", Backup.ApplyPending(dir) == 0 && File.ReadAllText(notes) == OldNotes);
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     static string Ics(string body) => "BEGIN:VCALENDAR\r\n" + body + "END:VCALENDAR\r\n";
@@ -484,6 +1519,154 @@ static class Program
             Check("TZID converte para o fuso local", e.Count == 1 && Math.Abs((e[0].Start - expected).TotalMinutes) < 1, e.Count == 1 ? e[0].Start.ToString("s") : "sem evento");
         }
         else Console.WriteLine("  skip TZID (runtime sem fusos IANA)");
+    }
+
+    static void TaskRecurrence()
+    {
+        Console.WriteLine("tarefas: recorrência");
+        var due = new DateTime(2026, 1, 31, 9, 30, 0);
+        var daily = new TaskItem { Repeat = TaskRepeat.Daily, RemindAt = due, FirstOccurrencePending = true };
+        Check("lembrete diário abre a tarefa e agenda amanhã", TasksStore.AdvanceDue(daily, due)
+            && !daily.Done && daily.RemindAt == due.AddDays(1));
+        TasksStore.ToggleDone(daily, due.AddMinutes(5));
+        Check("concluir depois do lembrete não pula amanhã", daily.Done && daily.RemindAt == due.AddDays(1));
+        TasksStore.ToggleDone(daily, due.AddMinutes(10));
+        TasksStore.ToggleDone(daily, due.AddMinutes(15));
+        Check("desfazer e concluir novamente não avança o ciclo", daily.Done && daily.RemindAt == due.AddDays(1));
+        Check("novo ciclo reabre a tarefa", TasksStore.AdvanceDue(daily, due.AddDays(1))
+            && !daily.Done && daily.RemindAt == due.AddDays(2));
+        Check("tique repetido não avança uma segunda vez", !TasksStore.AdvanceDue(daily, due.AddDays(1)));
+        TasksStore.ToggleDone(daily, due.AddDays(4));
+        Check("conclusão antes do tique atrasado salta só os ciclos vencidos", daily.Done
+            && daily.RemindAt == due.AddDays(5) && !TasksStore.AdvanceDue(daily, due.AddDays(4)));
+
+        var weekly = new TaskItem { Repeat = TaskRepeat.Weekly, RemindAt = due, FirstOccurrencePending = true };
+        TasksStore.ToggleDone(weekly, due.AddHours(-1));
+        Check("conclusão antecipada da primeira tarefa semanal agenda a semana seguinte", weekly.Done
+            && weekly.RemindAt == due.AddDays(7) && !weekly.FirstOccurrencePending);
+        TasksStore.ToggleDone(weekly, due.AddMinutes(-30));
+        Check("desfazer antes do lembrete restaura a primeira ocorrência", !weekly.Done
+            && weekly.RemindAt == due && weekly.FirstOccurrencePending && weekly.PreviousRemindAt == null);
+        TasksStore.ToggleDone(weekly, due.AddMinutes(-15));
+        weekly = JsonSerializer.Deserialize<TaskItem>(JsonSerializer.Serialize(weekly, Settings.JsonOpt), Settings.JsonOpt)!;
+        TasksStore.ToggleDone(weekly, due);
+        Check("desfazer após o horário original mantém o próximo ciclo", !weekly.Done
+            && weekly.RemindAt == due.AddDays(7) && !weekly.FirstOccurrencePending && weekly.PreviousRemindAt == null);
+        TasksStore.ToggleDone(weekly, due);
+        Check("conclusão antecipada repetida conserva a próxima semana", weekly.Done && weekly.RemindAt == due.AddDays(7));
+        Check("ciclo posterior reabre sem restaurar o lembrete anterior", TasksStore.AdvanceDue(weekly, due.AddDays(7))
+            && !weekly.Done && weekly.RemindAt == due.AddDays(14) && weekly.PreviousRemindAt == null);
+        Check("ciclos semanais vencidos avançam até a próxima ocorrência futura", TasksStore.AdvanceDue(weekly, due.AddDays(20))
+            && !weekly.Done && weekly.RemindAt == due.AddDays(21));
+
+        var monthly = new TaskItem { Repeat = TaskRepeat.Monthly, RemindAt = due, MonthlyDay = 31 };
+        var feb = new DateTime(2026, 2, 28, 9, 30, 0);
+        var mar = new DateTime(2026, 3, 31, 9, 30, 0);
+        Check("dia 31 é limitado em fevereiro", TasksStore.AdvanceDue(monthly, due) && monthly.RemindAt == feb);
+        var reloaded = JsonSerializer.Deserialize<TaskItem>(JsonSerializer.Serialize(monthly, Settings.JsonOpt), Settings.JsonOpt)!;
+        Check("dia original sobrevive ao JSON e volta em março", reloaded.MonthlyDay == 31
+            && TasksStore.AdvanceDue(reloaded, feb) && reloaded.RemindAt == mar);
+        Check("meses perdidos preservam o dia original", TasksStore.AdvanceDue(monthly, new DateTime(2026, 4, 1))
+            && monthly.RemindAt == new DateTime(2026, 4, 30, 9, 30, 0));
+        Check("fevereiro bissexto preserva o dia e horário", TasksStore.NextRepeat(new DateTime(2028, 1, 30, 9, 30, 0), TaskRepeat.Monthly, 30)
+            == new DateTime(2028, 2, 29, 9, 30, 0));
+        var legacy = new TaskItem { Created = due, Repeat = TaskRepeat.Monthly, RemindAt = feb };
+        Check("tarefa mensal antiga recupera o dia original da criação", TasksStore.AdvanceDue(legacy, feb)
+            && legacy.RemindAt == mar && legacy.MonthlyDay == 31);
+        TasksStore.ToggleDone(legacy, feb);
+        Check("tarefa antiga não pula lembrete futuro ao concluir", legacy.Done && legacy.RemindAt == mar);
+
+        var legacyFirst = JsonSerializer.Deserialize<TaskItem>("""
+            {"Created":"2026-01-31T08:00:00","Repeat":"Daily","RemindAt":"2026-01-31T09:30:00"}
+            """, Settings.JsonOpt)!;
+        Check("JSON legado identifica primeira ocorrência no dia da criação", legacyFirst.FirstOccurrencePending);
+        TasksStore.ToggleDone(legacyFirst, due.AddMinutes(-10));
+        Check("conclusão antecipada da tarefa legada agenda o próximo ciclo", legacyFirst.Done
+            && legacyFirst.RemindAt == due.AddDays(1) && legacyFirst.PreviousRemindAt == due);
+        var legacyNext = JsonSerializer.Deserialize<TaskItem>("""
+            {"Created":"2026-01-31T10:00:00","Repeat":"Monthly","RemindAt":"2026-02-28T09:30:00"}
+            """, Settings.JsonOpt)!;
+        Check("JSON legado identifica primeira ocorrência mensal após horário passado", legacyNext.FirstOccurrencePending);
+        TasksStore.ToggleDone(legacyNext, due.AddDays(1));
+        Check("primeira ocorrência mensal legada mantém dia original", legacyNext.Done && legacyNext.RemindAt == mar);
+        var legacyLater = JsonSerializer.Deserialize<TaskItem>("""
+            {"Created":"2026-01-31T08:00:00","Repeat":"Daily","RemindAt":"2026-02-01T09:30:00"}
+            """, Settings.JsonOpt)!;
+        TasksStore.ToggleDone(legacyLater, due);
+        Check("JSON legado com ciclo já avançado conserva o lembrete", legacyLater.Done
+            && !legacyLater.FirstOccurrencePending && legacyLater.RemindAt == due.AddDays(1));
+        var explicitState = JsonSerializer.Deserialize<TaskItem>("""
+            {"Created":"2026-01-31T08:00:00","Repeat":"Daily","RemindAt":"2026-01-31T09:30:00","FirstOccurrencePending":false}
+            """, Settings.JsonOpt)!;
+        Check("JSON novo preserva primeira ocorrência explicitamente processada", !explicitState.FirstOccurrencePending);
+
+        var invalid = JsonSerializer.Deserialize<TaskItem>("""
+            {"Created":"2026-01-31T08:00:00","Repeat":99,"RemindAt":"2026-01-31T09:30:00"}
+            """, Settings.JsonOpt)!;
+        TasksStore.ToggleDone(invalid, due);
+        Check("recorrência inválida permite concluir sem avançar", invalid.Done && invalid.RemindAt == due);
+        TasksStore.ToggleDone(invalid, due);
+        Check("recorrência inválida processa como lembrete único", TasksStore.AdvanceDue(invalid, due)
+            && invalid.Alerted && !TasksStore.AdvanceDue(invalid, due.AddDays(1)) && invalid.RemindAt == due);
+
+        var once = new TaskItem { RemindAt = due };
+        Check("lembrete único avisa apenas uma vez", TasksStore.AdvanceDue(once, due) && once.Alerted
+            && !TasksStore.AdvanceDue(once, due.AddDays(1)) && once.RemindAt == due);
+        var completed = new TaskItem { RemindAt = due, Done = true };
+        Check("lembrete único concluído não dispara", !TasksStore.AdvanceDue(completed, due));
+        var noReminder = new TaskItem { Repeat = TaskRepeat.Daily };
+        TasksStore.ToggleDone(noReminder, due);
+        Check("tarefa sem lembrete conserva a conclusão normal", noReminder.Done && noReminder.RemindAt == null
+            && !TasksStore.AdvanceDue(noReminder, due));
+    }
+
+    static void TaskUndoAfterDue()
+    {
+        Console.WriteLine("tarefas: desfazer após o próximo vencimento");
+        if (Application.Current == null) _ = new Application();
+        string previousDir = Settings.DataDir;
+        bool previousEphemeral = Settings.Ephemeral;
+        bool previousBanner = Settings.Current.BannerEnabled;
+        string dir = TempDir(); Directory.CreateDirectory(dir);
+        const string text = "Regressão do próximo vencimento";
+        try
+        {
+            Settings.DataDir = dir;
+            Settings.Ephemeral = true;
+            Settings.Current.BannerEnabled = false;
+            var due = new DateTime(2026, 2, 1, 9, 30, 0);
+            var next = due.AddDays(1);
+            var now = next.AddMinutes(5);
+            var store = new TasksStore();
+            store.Add(text, 1, TaskRepeat.Daily, due);
+            var task = store.Items.Single();
+
+            TasksStore.ToggleDone(task, due.AddMinutes(-10));
+            Check("conclusão antecipada guarda o vencimento original", task.Done
+                && task.RemindAt == next && task.PreviousRemindAt == due);
+            TasksStore.ToggleDone(task, now);
+            Check("desfazer depois do próximo vencimento mantém o ciclo pendente", !task.Done
+                && task.RemindAt == next && task.PreviousRemindAt == null && !task.FirstOccurrencePending);
+
+            var copy = JsonSerializer.Deserialize<TaskItem>(JsonSerializer.Serialize(task, Settings.JsonOpt), Settings.JsonOpt)!;
+            Check("próximo vencimento ainda pode ser processado por AdvanceDue", TasksStore.AdvanceDue(copy, now)
+                && !copy.Done && copy.RemindAt == next.AddDays(1));
+
+            store.CheckDue(now);
+            Check("CheckDue publica o alerta do ciclo vencido", Hub.Inbox.Count(item => item.Source == "Tarefas"
+                && item.Text == text && item.Important) == 1 && task.RemindAt == next.AddDays(1));
+            store.CheckDue(now);
+            Check("tique repetido não duplica o alerta", Hub.Inbox.Count(item => item.Source == "Tarefas" && item.Text == text) == 1);
+        }
+        finally
+        {
+            foreach (var item in Hub.Inbox.Where(item => item.Source == "Tarefas" && item.Text == text).ToList())
+                Hub.Inbox.Remove(item);
+            Settings.Current.BannerEnabled = previousBanner;
+            Settings.DataDir = previousDir;
+            Settings.Ephemeral = previousEphemeral;
+            Directory.Delete(dir, true);
+        }
     }
 
     static void LogRotation()
