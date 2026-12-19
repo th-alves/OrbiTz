@@ -15,7 +15,7 @@ GitHub Releases e atualização automática (Velopack): **docs/VELOPACK.md**. O 
                 brilho (WMI + DDC/CI), Bluetooth, arquivos, notificações, câmera, ditado, clima, agenda, foco
     Ai/         monitor de agentes: um adaptador independente por provedor (IAgentAdapter)
     Ui/         janela da ilha, kit de estilos, páginas (uma por módulo) e janela de configurações
-Cada módulo é independente: desligue em Configurações > Módulos.
+Os módulos são configurados em Configurações > Módulos. O serviço de mídia também atende à pílula e ao Início, mesmo com a página desligada.
 
 ## Animação "estilo Apple"
 Tamanho, raio dos cantos, entrada do conteúdo e o indicador da barra inferior usam **molas amortecidas**
@@ -105,7 +105,7 @@ dotnet run --project Tests
 ```
 
 Runner próprio (sem pacote externo); o total de casos é o número que o `Tests/` imprime no rodapé
-(`dotnet run --project Tests -c Release`, hoje `318 passaram, 0 falharam`): molas, perfis de intensidade, geometria do notch, cascata
+(`dotnet run --project Tests -c Release`, total no rodapé): tarefas recorrentes, molas, perfis de intensidade, geometria do notch, cascata
 radial, backup (round-trip, zip malicioso, manifest e esquema mais novo), agenda (RRULE/COUNT/EXDATE/
 RECURRENCE-ID/TZID), rotação do log, durações da CLI e agrupamento do diagnóstico. Sai com código 0
 quando tudo passa. O workflow `.github/workflows/windows.yml` roda build + testes em `windows-latest`

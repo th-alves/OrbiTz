@@ -22,6 +22,9 @@ TzIsland.exe --bench 10 --expanded --size max
 # repouso recolhido sem SMTC (o player de quem mede não conta quadros)
 TzIsland.exe --bench 10 --no-media
 
+# mesma medição partindo dos ajustes padrão (não lê o settings.json do usuário)
+TzIsland.exe --bench 10 --no-media --defaults
+
 # portão de regressão: sai com código 1 se p95/RAM/CPU/trabalho passarem do teto
 TzIsland.exe --bench 10 --expanded --gate
 
@@ -83,7 +86,7 @@ perguntas diferentes.
 
 O recolhido sem mídia é o repouso de verdade: **0 consumidores, 0 quadros**. Com uma sessão SMTC tocando, o
 `EqBars` da pílula desenha a ~30 fps de propósito — p95 41,9 ms ali é o intervalo do compositor, não trabalho do app
-(o **trabalho p95 foi 0,33 ms**). `--no-media` desliga o módulo só na cópia em memória, para a linha ociosa ser
+(o **trabalho p95 foi 0,33 ms**). `--no-media` suprime o serviço SMTC só nesta execução, sem desligar o módulo persistido, para a linha ociosa ser
 reprodutível sem fechar o player de quem está medindo.
 
 A leitura de 30/11 **não se reproduz** nesta máquina: RAM 99 MB e abertura 16,7 ms foram medidas a 100% de DPI,
@@ -165,23 +168,29 @@ TzIsland.exe --bench 10 --expanded --gate --max-ram 250
 tratar isso como "p95 0" inventaria um ótimo que não existe. `--out caminho.txt` grava a mesma saída do bench num
 arquivo escolhido.
 
-## Memória em repouso — 15/12/2026 (10 s, 3 rodadas, ajustes salvos)
+## Memória em repouso — 18/12/2026 (10 s, 3 rodadas)
 
 | Caso | CPU | RAM privada | Pico |
 |---|---|---|---|
-| Recolhido, sem mídia (`--no-media`) | 0,1% | **85 MB** | 95 MB |
-| Expandido, padrão | 0,8% | **122 MB** | 160 MB |
-| Expandido `--look liquid` | — | 114 MB | 147 MB |
-| Expandido `--look solid` | — | 113 MB | 145 MB |
-| Expandido `--size min` (460×240) | 1,3% | 106 MB | 134 MB |
-| Expandido `--size max` (900×520) | 0,7% | 121 MB | 155 MB |
+| Recolhido, sem mídia (`--no-media`), padrão (`--defaults`) | 0,0% | **128 MB** | 134 MB |
+| Recolhido, sem mídia, ajustes do usuário | 0,0% | **132 MB** | 134 MB |
+| Expandido, padrão (`--defaults`, 760×430) | 0,3% | **238 MB** | 239 MB |
+| Expandido, ajustes do usuário | 0,2% | **234 MB** | 238 MB |
+| Expandido `--defaults --size min` (460×240) | 0,2% | 218 MB | 223 MB |
+| Expandido `--defaults --size max` (900×520) | 0,1% | 245 MB | 247 MB |
+| Expandido `--defaults --size 760x356` | 0,2% | 232 MB | 234 MB |
 
-A RAM do expandido acompanha a área da janela (~16 MB do mínimo para o padrão, ~0 do padrão para o máximo) e
-quase não muda com o tema; os 236 MB da tabela de 06/12 são de outra condição de tela/ajustes. Parte do que o
-expandido segurava ficava para sempre: cada página visitada (Mídia com a capa, Arquivos com as miniaturas, a área
-de transferência com as imagens) guardava a própria árvore visual mesmo escondida. Desde a Etapa 64, ao recolher
-o `IslandWindow` solta as páginas escondidas sem cartões (`Core/PageCache.cs`), e a captura crua do vidro deixa de
-ser guardada depois do desfoque.
+`--defaults` faz as ferramentas começarem dos padrões (como uma primeira execução) em vez de ler o
+`settings.json` do usuário; nada é gravado. A tabela de 15/12 (85 MB recolhido, 122 MB expandido, 106/121 no
+mínimo/máximo) não se reproduz nesta máquina: com os mesmos 10 s e 3 rodadas, a release 3.10.1 mediu 138 MB
+recolhido e 237 MB expandido, e a árvore atual mede 128/238 com padrões e 132/234 com os ajustes salvos.
+Os valores de hoje batem com a tabela de 06/12 (141/236, min 222, max 240): a diferença de 15/12 vem da
+condição de medição daquela rodada, não de uma regressão de código nem dos ajustes.
+A RAM do expandido acompanha a área da janela (218 MB no mínimo, 238 no padrão, 245 no máximo) e não muda com
+os ajustes do usuário. Parte do que o expandido segurava ficava para sempre: cada página visitada (Mídia com a
+capa, Arquivos com as miniaturas, a área de transferência com as imagens) guardava a própria árvore visual mesmo
+escondida. Desde a Etapa 64, ao recolher o `IslandWindow` solta as páginas escondidas sem cartões
+(`Core/PageCache.cs`), e a captura crua do vidro deixa de ser guardada depois do desfoque.
 
 ## O que já foi medido nesta rodada
 

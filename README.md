@@ -40,6 +40,7 @@ sem abrir janelas nem tirar o foco do que você está fazendo.
 | 🎙️ | **Ditado** e 📷 **Mirror** | Fale para digitar e veja sua câmera rapidinho |
 
 Cada módulo pode ser ligado, desligado e reordenado em **Configurações → Módulos**.
+Desligar Mídia oculta a página e o ícone da barra. A pílula recolhida e o cartão do Início continuam mostrando o que está tocando.
 
 ## 💫 Detalhes que fazem diferença
 

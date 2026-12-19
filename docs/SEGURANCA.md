@@ -20,11 +20,28 @@ baixa da internet. Este documento diz o que está coberto hoje e o que ainda nã
   próprio usuário, na pasta do perfil dele, e ficam legíveis para backup e suporte.
 - O cofre **DPAPI (CurrentUser)** cobre só o histórico **fixado** da área de transferência
   (`clipboard.bin` e as imagens fixadas). O resto do histórico vive em memória e não vai para o disco.
-- O log guarda erro e estado (título de mídia, nome do app, transições da pílula); não guarda conteúdo de
-  notas nem da área de transferência.
-- **Backup** (`.zip`) recusa entradas com `..` ou subpasta, leva manifest com esquema/versão e recusa um
-  backup de esquema mais novo em vez de importar pela metade.
-- "Apagar dados" remove o cofre DPAPI e os PNGs fixados, não só o índice.
+- O log guarda erros e estado da pílula, sem registrar título ou nome do player. Caminhos e URLs são
+  ocultados nos registros e relatórios de diagnóstico.
+- **Backup** (`.zip`) usa um manifesto com esquema/versão, valida os dados antes da restauração e limita os
+  arquivos elegíveis aos dados reconhecidos pelo TzIsland e às imagens fixadas em `clips/`. Os dados gerais
+  dentro do ZIP ficam legíveis, portanto guarde os backups em um local privado.
+  - **Local** (também usado pelo backup automático) inclui os itens fixados da área de transferência.
+    O cofre `clipboard.bin` e as imagens atuais são protegidos pelo DPAPI do perfil de origem. Backups
+    antigos podem conter `clipboard.json` e imagens em claro.
+  - **Portátil** funciona entre computadores e perfis do Windows. Leva ajustes, notas, tarefas, agenda,
+    históricos de foco e água e referências da bandeja. Exclui o cofre `clipboard.bin`, o formato legado
+    `clipboard.json` e todas as entradas de imagens em `clips/`. Usa o mesmo esquema 2 do backup local.
+  - Em **Configurações → Diagnóstico → Dados**, use **Importar sem fixados…** para recuperar os demais dados
+    de um backup local de outro perfil, inclusive se o cofre não puder ser aberto. A restauração seletiva
+    mantém os itens fixados já existentes no destino e aguarda o reinício do aplicativo para aplicar os dados.
+  - A bandeja, os atalhos e os caminhos das pastas monitoradas guardam referências ao computador de
+    origem. Confira essas configurações no destino, pois o backup do TzIsland não copia os arquivos externos.
+- A exclusão de dados locais fecha o app, termina o backup pendente e remove produtividade, histórico de
+  foco e água, bandeja, cofre e PNGs, cache de letras, logs, restaurações pendentes e backups automáticos.
+  Ajustes e backups exportados fora da pasta de dados são preservados. O app informa falhas de exclusão.
+- Ferramentas de desenvolvimento carregam a aparência em memória e usam um diretório temporário para os
+  stores. Não ativam atualizações, IPC, atalhos globais, captura de clipboard ou consultas externas.
+  Relatórios explícitos de benchmark, smoke e doctor continuam disponíveis na pasta do app.
 
 ## Atualização
 
@@ -41,9 +58,13 @@ baixa da internet. Este documento diz o que está coberto hoje e o que ainda nã
 
 | Destino | Quando | Dá para desligar |
 |---|---|---|
-| GitHub Releases | verificação de atualização (a cada N horas) e rollback | não (é o canal de atualização) |
+| GitHub Releases | verificação de atualização (a cada N horas) e rollback | sim, desativando a verificação automática |
 | Open-Meteo | clima nos widgets | sim, desligando o widget |
 | LRCLIB | letra sincronizada | sim, em Privacidade |
+| i.ytimg.com | miniatura do vídeo quando a sessão do Chrome não fornece capa | somente na sessão de mídia compatível |
+| URLs ICS configuradas | consulta de calendário externo | sim, removendo os links |
+| Endpoints locais/configurados | consulta de estado dos agentes | sim, desligando o módulo IA |
+| Serviço de reconhecimento do Windows | ditado online durante uso explícito | sim, desligando o ditado |
 
 Não há telemetria, análise de uso nem envio de notas, tarefas ou área de transferência para fora da máquina.
 
