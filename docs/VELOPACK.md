@@ -53,12 +53,14 @@ Instale a versão anterior pelo Setup, publique o Release novo e use Configuraç
 (ou espere o intervalo). O app baixa, avisa na ilha e aplica em "Atualizar agora" ou ao reabrir.
 
 O que precisa ser conferido, na ordem (é o caminho que todo usuário existente percorre):
+> Status em 19/12/2026: fluxo **3.10.1 → 3.11.0 testado numa instalação Velopack real** (Setup 3.10.1 → verificação →
+> delta de 33,5 MB baixado → aplicado ao reabrir → dados intactos → próxima verificação sem laço).
 
 1. **Verificação**: "Nova versão X disponível" e o download chega a 100%.
 2. **Aplicação**: "Atualizar agora" reinicia o app e a versão mostrada em Configurações muda.
 3. **Delta**: a mesma atualização partindo de uma instalação da versão imediatamente anterior deve baixar
-   o delta (poucos MB), não o pacote cheio (~70 MB). O log do Velopack (`%LocalAppData%\TzIsland\packages`)
-   mostra qual pacote foi usado.
+   o delta (poucos MB; 34 MB no 3.11.0), não o pacote cheio (180 MB no 3.11.0). A pasta
+   `%LocalAppData%\TzIsland\packages` mostra qual pacote foi usado.
 4. **Dados intactos**: notas, tarefas, layout e fixados continuam iguais depois do reinício.
 5. **Sem laço**: a próxima verificação diz "Você está na versão mais recente" e não baixa nada de novo.
 
@@ -84,7 +86,7 @@ sair antes.
 O botão (a) não aparece em build de desenvolvimento nem quando não há versão anterior registrada.
 
 ## Pendências conhecidas
-- Tags locais do Git param em `v3.8.2`, enquanto o `TzIsland.csproj` já está em `3.10.1`: as releases 3.9.x, 3.10.0 e 3.10.1 não têm tag local correspondente (não criar tag por conta própria; alinhar quando o usuário pedir).
+- As tags remotas vão até `v3.11.0`, alinhadas ao `<Version>` do `TzIsland.csproj` (`3.11.0`). Um clone local pode parar em `v3.8.2` porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
 
 ## Desinstalar
 Configurações do Windows > Aplicativos > TzIsland (o Velopack remove a instalação; `%AppData%\TzIsland`
