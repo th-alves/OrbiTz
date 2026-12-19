@@ -39,3 +39,9 @@ tools/browserless/node_modules/
 
 # .env local (token do Browserless): só o .env.example é versionado
 .env
+
+# Arquivos locais que não vão para o repositório
+gh_windows_amd64.msi
+tmp/
+.agents/
+.codex/
