@@ -13,7 +13,7 @@ sealed class NotesView : PageBase
 {
     static readonly CultureInfo Pt = new("pt-BR");
     static readonly Brush EditorBg = K.Card, EditorStroke = K.Stroke, Hover = K.Raised,
-        CodeBg = K.CardStrong, Selection = K.Hex("#66A5F52B");
+        CodeBg = K.CardStrong, Selection = K.AccentTint(0x66);
     const double HeadingSize = 17, BodySize = 13;
 
     readonly RichTextBox _edit = new();

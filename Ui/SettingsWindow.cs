@@ -1,4 +1,5 @@
 using System.Windows.Interop;
+using System.Runtime.InteropServices;
 using System.Windows.Markup;
 using System.Windows.Media.Effects;
 using System.Windows.Shell;
@@ -16,7 +17,8 @@ public sealed class SettingsWindow : Window
     {
         if (_inst == null) { _inst = new SettingsWindow(); _inst.Closed += (_, _) => _inst = null; }
         _inst.Show();
-        if (_inst.WindowState == WindowState.Minimized) _inst.WindowState = WindowState.Normal;
+        if (_inst.WindowState == WindowState.Minimized)
+            _inst.WindowState = _inst._fullScreen ? WindowState.Maximized : WindowState.Normal;
         return _inst;
     }
 
@@ -35,8 +37,8 @@ public sealed class SettingsWindow : Window
     const double ContentGap = 24;        // vão entre a sidebar e a coluna de conteúdo (ref 30 px)
     const double CardGap = 16;           // ref 20 px entre cartões
 
-    static readonly Brush NavOnFill = K.Hex("#1FA5F52B"), NavOnStroke = K.Hex("#8CA5F52B"),
-        SegOnFill = K.Hex("#1FA5F52B"), SegOnStroke = K.Hex("#8CA5F52B"),
+    static readonly Brush NavOnFill = K.AccentTint(0x1F), NavOnStroke = K.AccentTint(0x8C),
+        SegOnFill = NavOnFill, SegOnStroke = NavOnStroke,
         SegOffFill = K.Hex("#FF131417"), SegOffStroke = K.Hex("#1FFFFFFF"),
         SideBg = K.Hex("#FF0D0E10"), SideStroke = K.Hex("#14FFFFFF");
 
@@ -90,6 +92,7 @@ public sealed class SettingsWindow : Window
             try
             {
                 _hwnd = new WindowInteropHelper(this).Handle;
+                HwndSource.FromHwnd(_hwnd)?.AddHook(WindowMessage);
                 int on = 1, none = unchecked((int)0xFFFFFFFE);
                 Native.DwmSetWindowAttribute(_hwnd, 20, ref on, 4);        // barra de título escura
                 Native.DwmSetWindowAttribute(_hwnd, 34, ref none, 4);      // sem a borda de 1 px do sistema
@@ -122,6 +125,59 @@ public sealed class SettingsWindow : Window
         root.Children.Add(new FrameLine { Stroke = RimEdge(), Radius = WindowRadius, IsHitTestVisible = false });
         Content = root;
         SelectTab(0);
+    }
+
+    bool _fullScreen;
+    WindowState _beforeFullScreen;
+    WindowChrome? _savedChrome;
+
+    // O Windows espera pixels físicos e a posição relativa à origem do monitor.
+    IntPtr WindowMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg != Native.WM_GETMINMAXINFO || lParam == IntPtr.Zero) return IntPtr.Zero;
+        var screen = System.Windows.Forms.Screen.FromHandle(hwnd);
+        var bounds = screen.Bounds;
+        var area = _fullScreen ? bounds : screen.WorkingArea;
+        var info = Marshal.PtrToStructure<Native.MINMAXINFO>(lParam);
+        info.MaxPosition = new Native.POINT { X = area.Left - bounds.Left, Y = area.Top - bounds.Top };
+        info.MaxSize = new Native.POINT { X = area.Width, Y = area.Height };
+        Marshal.StructureToPtr(info, lParam, false);
+        // Deixa o WPF aplicar os limites de redimensionamento normal.
+        return IntPtr.Zero;
+    }
+
+    void ToggleFullScreen()
+    {
+        if (!_fullScreen)
+        {
+            _beforeFullScreen = WindowState;
+            _savedChrome = WindowChrome.GetWindowChrome(this);
+            WindowState = WindowState.Normal;
+            _fullScreen = true;
+            // WindowChrome recorta a janela maximizada na área útil, mesmo com o HWND na tela toda.
+            WindowChrome.SetWindowChrome(this, null);
+            ResizeMode = ResizeMode.NoResize;
+            WindowState = WindowState.Maximized;
+        }
+        else
+        {
+            _fullScreen = false;
+            WindowState = WindowState.Normal;
+            ResizeMode = ResizeMode.CanResize;
+            WindowChrome.SetWindowChrome(this, _savedChrome);
+            WindowState = _beforeFullScreen;
+        }
+    }
+
+    protected override void OnPreviewKeyDown(KeyEventArgs e)
+    {
+        if (e.Key == Key.F11 || (_fullScreen && e.Key == Key.Escape))
+        {
+            e.Handled = true;
+            if (!e.IsRepeat) ToggleFullScreen();
+            return;
+        }
+        base.OnPreviewKeyDown(e);
     }
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
@@ -175,12 +231,11 @@ public sealed class SettingsWindow : Window
     {
         var g = new LinearGradientBrush(new GradientStopCollection
         {
-            new GradientStop(Color.FromArgb(0x8C, 0xA5, 0xF5, 0x2B), 0),
-            new GradientStop(Color.FromArgb(0x2E, 0xA5, 0xF5, 0x2B), 0.28),
+            K.AccentStop(0x8C, 0),
+            K.AccentStop(0x2E, 0.28),
             new GradientStop(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF), 0.62),
             new GradientStop(Color.FromArgb(0x26, 0xFF, 0xFF, 0xFF), 1)
         }, new Point(0, 0), new Point(1, 0.35));
-        g.Freeze();
         return g;
     }
 
@@ -191,7 +246,8 @@ public sealed class SettingsWindow : Window
     {
         var b = new BitmapImage();
         b.BeginInit();
-        b.UriSource = new Uri("pack://application:,,,/Assets/icon-256.png");
+        // URI qualificada pelo assembly: resolve também quando a página é instanciada fora do exe do app (testes).
+        b.UriSource = new Uri("pack://application:,,,/TzIsland;component/Assets/icon-256.png");
         b.CacheOption = BitmapCacheOption.OnLoad;
         b.EndInit();
         b.Freeze();
@@ -212,7 +268,7 @@ public sealed class SettingsWindow : Window
 
     FrameworkElement TitleBar()
     {
-        var g = K.Cols("auto", "*", "auto", "auto", "auto");
+        var g = K.Cols("auto", "*", "auto", "auto", "auto", "auto");
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(FramePad, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         brand.Children.Add(LogoMark(26, 7));
         brand.Children.Add(K.T("TzIsland — Configurações", 12.8, K.Dim, true).M(12, 0, 0, 0).Vc());
@@ -221,9 +277,19 @@ public sealed class SettingsWindow : Window
         _maxBtn = max;
         _minBtn = WinBtn("\uE921", "Minimizar", () => WindowState = WindowState.Minimized);
         _closeBtn = WinBtn("\uE8BB", "Fechar", Close);
-        g.Children.Add(_minBtn.At(col: 2));
-        g.Children.Add(max.At(col: 3));
-        g.Children.Add(_closeBtn.At(col: 4));
+        var full = WinBtn("\uE740", "Tela cheia (F11)", ToggleFullScreen);
+        g.Children.Add(full.At(col: 2));
+        g.Children.Add(_minBtn.At(col: 3));
+        g.Children.Add(max.At(col: 4));
+        g.Children.Add(_closeBtn.At(col: 5));
+        StateChanged += (_, _) =>
+        {
+            max.Visibility = _fullScreen ? Visibility.Collapsed : Visibility.Visible;
+            full.Content = K.Glyph(_fullScreen ? "\uE73F" : "\uE740", 10, K.Dim);
+            string tip = _fullScreen ? "Sair da tela cheia (Esc)" : "Tela cheia (F11)";
+            full.ToolTip = tip;
+            FK.Accessible(full, tip);
+        };
         StateChanged += (_, _) => max.Content = K.Glyph(WindowState == WindowState.Maximized ? "\uE923" : "\uE922", 10, K.Dim);
         return g;
     }
@@ -262,7 +328,7 @@ public sealed class SettingsWindow : Window
         var mark = new Border
         {
             Width = 51, Height = 51, CornerRadius = new CornerRadius(14),
-            Background = K.Hex("#16A5F52B"), BorderBrush = K.Hex("#3DA5F52B"), BorderThickness = new Thickness(1),
+            Background = K.AccentTint(0x16), BorderBrush = K.AccentTint(0x3D), BorderThickness = new Thickness(1),
             VerticalAlignment = VerticalAlignment.Center, Child = K.Glyph("\uE713", 26, K.Accent)
         };
         brand.Children.Add(mark);
@@ -275,7 +341,8 @@ public sealed class SettingsWindow : Window
         grid.Children.Add(brand);
 
         var list = new StackPanel { Margin = new Thickness(10, 4, 10, 0) };
-        grid.Children.Add(list.At(row: 1));
+        var navScroll = K.Scroll(list, edgeFade: false);
+        grid.Children.Add(navScroll.At(row: 1));
 
         AddTab(list, "\uE706", "Aparência", Appearance);
         AddTab(list, "\uE713", "Comportamento", Behavior);
@@ -286,6 +353,17 @@ public sealed class SettingsWindow : Window
         AddTab(list, "\uE765", "Atalhos", Hotkeys);
         AddTab(list, "\uE72E", "Privacidade", Privacy);
         AddTab(list, "\uE9D9", "Diagnóstico", DiagnosticsTab);
+
+        // Comprima só os intervalos. Se nem as nove linhas couberem, a lista ainda aceita rolagem.
+        navScroll.SizeChanged += (_, _) =>
+        {
+            double dpi = VisualTreeHelper.GetDpi(navScroll).DpiScaleY;
+            double free = navScroll.ActualHeight - list.Margin.Top - _nav.Count * NavRowH;
+            double gap = Math.Clamp(Math.Floor(free * dpi / (_nav.Count - 1)) / dpi, 0, NavStep - NavRowH);
+            foreach (var tab in _nav)
+                tab.Pill.Margin = new Thickness(0, 0, 0, tab == _nav[^1] ? 0 : gap);
+            if (_tab >= 0) _nav[_tab].Pill.BringIntoView();
+        };
 
         // Rodapé: redefinir tudo, separado da lista e dentro da própria caixa com borda (ref).
         var rg = K.Glyph("\uE777", 14, K.Red).M(0, 0, 10, 0).Vc();
@@ -387,6 +465,7 @@ public sealed class SettingsWindow : Window
     {
         if (i == _tab) return;
         _tab = i;
+        _nav[i].Pill.BringIntoView();
         for (int k = 0; k < _nav.Count; k++) _nav[k].Paint(k == i, false);
         ClearCards();
         var body = _nav[i].Build();
@@ -562,8 +641,8 @@ public sealed class SettingsWindow : Window
 
     static void SetExpandSize(double pct)
     {
-        Settings.Current.ExpandedWidth = Math.Clamp(760 * pct / 100, Placement.ManualMinWidth, Placement.ManualMaxWidth);
-        Settings.Current.ExpandedHeight = Math.Clamp(356 * pct / 100, Placement.ManualMinHeight, Placement.ManualMaxHeight);
+        Settings.Current.ExpandedWidth = Math.Clamp(AppSettings.DefaultExpandedWidth * pct / 100, Placement.ManualMinWidth, Placement.ManualMaxWidth);
+        Settings.Current.ExpandedHeight = Math.Clamp(AppSettings.DefaultExpandedHeight * pct / 100, Placement.ManualMinHeight, Placement.ManualMaxHeight);
     }
 
     static void SetCollapsedSize(double pct)
@@ -892,6 +971,13 @@ public sealed class SettingsWindow : Window
         return t;
     }
 
+    /// <summary>Abre a página "Efeitos visuais" do Windows, onde fica "Efeitos de animação".</summary>
+    static void OpenWindowsAnimations()
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:easeofaccess-visualeffects") { UseShellExecute = true }); }
+        catch (Exception e) { Log.Write(e); }
+    }
+
     static Button Btn(StackPanel p, string text, Action click, bool danger = false)
     {
         var b = BtnLook(text, click, danger);
@@ -1057,9 +1143,60 @@ public sealed class SettingsWindow : Window
         preview.Margin = new Thickness(20, 2, 0, 0);
         outer.Children.Add(preview.At(col: 1));
         body.Children.Add(outer);
+        body.Children.Add(AccentPicker(Sync));
 
         void Sync() => preview.Sync(S.Style, S.Look);
         Sync();
+    }
+
+    static StackPanel AccentPicker(Action sync)
+    {
+        var box = new StackPanel { Margin = new Thickness(0, K.Gap, 0, 0) };
+        box.Children.Add(K.T("Cor de destaque", K.LabelSize, K.Fg));
+        var row = new WrapPanel();
+        box.Children.Add(row);
+        var template = (ControlTemplate)XamlReader.Parse("""
+            <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" TargetType="RadioButton">
+                <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </ControlTemplate>
+            """);
+        foreach (var (id, name, color) in K.Accents)
+        {
+            var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            content.Children.Add(new Shapes.Ellipse { Width = 12, Height = 12, Fill = new SolidColorBrush(color) });
+            content.Children.Add(K.Lbl(name, 12, K.Fg, true).M(8, 0, 0, 0).Vc());
+            var pill = new Border
+            {
+                Height = 30, CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 0, 12, 0),
+                BorderThickness = new Thickness(1), Child = content
+            };
+            var option = new RadioButton
+            {
+                Content = pill, Template = template, FocusVisualStyle = K.Ring,
+                Margin = new Thickness(0, K.GapLabel, 4, 0), Cursor = Cursors.Hand, IsChecked = id == S.AccentId
+            };
+            System.Windows.Automation.AutomationProperties.SetName(option, name);
+            void Paint()
+            {
+                pill.Background = option.IsChecked == true ? SegOnFill : option.IsMouseOver ? K.RowHover : SegOffFill;
+                pill.BorderBrush = option.IsChecked == true ? K.Accent : SegOffStroke;
+            }
+            option.Checked += (_, _) =>
+            {
+                S.AccentId = id;
+                K.SetAccent(id);
+                Paint();
+                sync();
+                Settings.Apply(SettingsChange.Look);
+            };
+            option.Unchecked += (_, _) => Paint();
+            option.MouseEnter += (_, _) => Paint();
+            option.MouseLeave += (_, _) => Paint();
+            option.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; option.IsChecked = true; } };
+            Paint();
+            row.Children.Add(option);
+        }
+        return box;
     }
 
     // ---- Tabs ----
@@ -1082,7 +1219,7 @@ public sealed class SettingsWindow : Window
 
         Section(p, "Dimensões");
         // Um controle por estado: a ilha cresce em largura e altura na mesma proporção, então o conteúdo nunca
-        // fica esticado. A porcentagem é sobre o tamanho padrão (760x356 expandida, 150x36 recolhida).
+        // fica esticado. A porcentagem é sobre o tamanho padrão (620x290 expandida, 150x36 recolhida).
         TextBlock? sizeNote = null;
         TextBlock? fitNote = null;
         void UpdateSize()
@@ -1103,7 +1240,7 @@ public sealed class SettingsWindow : Window
         var free = new StackPanel { Visibility = Visibility.Collapsed };
         Host(p).Children.Add(pct);
         Host(p).Children.Add(free);
-        var syncExpanded = Slide(pct, "Tamanho ao expandir (%)", 86, 118, () => Math.Clamp(S.ExpandedWidth / 760 * 100, 86, 118), v => { SetExpandSize(v); UpdateSize(); });
+        var syncExpanded = Slide(pct, "Tamanho ao expandir (%)", 86, 118, () => Math.Clamp(S.ExpandedWidth / AppSettings.DefaultExpandedWidth * 100, 86, 118), v => { SetExpandSize(v); UpdateSize(); });
         var syncCollapsed = Slide(pct, "Tamanho recolhida (%)", 95, 240, () => Math.Clamp(S.CollapsedWidth / 150 * 100, 95, 240), v => { SetCollapsedSize(v); UpdateSize(); });
         sizeNote = Note(pct, SizeSummary());
 
@@ -1146,7 +1283,7 @@ public sealed class SettingsWindow : Window
         // este não repete alinhamento, monitor nem aparência.
         Btn(p, "Restaurar layout padrão", () =>
         {
-            if (MessageBox.Show("Voltar o tamanho da ilha ao padrão (760×356 expandida, 150×36 recolhida)?",
+            if (MessageBox.Show("Voltar o tamanho da ilha ao padrão (620×290 expandida, 150×36 recolhida)?",
                     "TzIsland", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             var d = new AppSettings();
             S.ExpandedWidth = d.ExpandedWidth; S.ExpandedHeight = d.ExpandedHeight;
@@ -1186,7 +1323,8 @@ public sealed class SettingsWindow : Window
 
         Section(p, "Efeitos e Fluidez");
         Check(p, "Animações físicas baseadas em molas", () => S.Animations, v => S.Animations = v);
-        Note(p, "Com o \"reduzir movimento\" (efeitos de animação) desligado no Windows, as animações do TzIsland também ficam desligadas. Para religar: Configurações do Windows > Acessibilidade > Efeitos visuais > Efeitos de animação.");
+        Note(p, "Com o \"reduzir movimento\" (efeitos de animação) desligado no Windows, as animações do TzIsland também ficam desligadas. O botão abaixo abre a tela do Windows onde ela fica.");
+        Btn(p, "Abrir efeitos de animação do Windows", OpenWindowsAnimations);
         Combo(p, "Estilo da animação ao abrir e fechar", AnimProfiles.All, () => S.IslandAnim, v => S.IslandAnim = v);
         Combo(p, "Intensidade do movimento", AnimProfiles.AllIntensity, () => S.MotionIntensity, v => { S.MotionIntensity = v; Settings.Apply(SettingsChange.Motion); });
         Note(p, "Fluida: padrão, em morph.  Elástica: passa do ponto e volta, estilo Alcove.  Cristal: lenta e sem quicar.  Precisa: rápida e seca.  Bolha: cresce do centro, cartão por cartão. Ao trocar, a ilha faz uma prévia sozinha.");
@@ -1381,6 +1519,8 @@ public sealed class SettingsWindow : Window
             v => { S.ExpandOnHover = v != 0; S.ExpandOnClick = v != 1; });
         Slide(p, "Tempo de espera do hover (ms) — só vale em \"Passar o mouse\" e \"Os dois\"", 0, 600, () => S.HoverDelayMs, v => S.HoverDelayMs = (int)v);
         Note(p, "Com \"Clicar\" a ilha só abre quando você clica nela (recomendado: não abre sem querer e libera os gestos abaixo).");
+        Check(p, "Ilha fixa (não recolhe sozinha)", () => S.PinIsland, v => S.PinIsland = v);
+        Note(p, "Ligada, a ilha fica aberta mesmo com o mouse fora, com Esc ou por inatividade. O alfinete na barra superior das páginas e o menu da bandeja alternam a mesma opção.");
 
         Section(p, "Atualizações");
         Check(p, "Verificar atualizações automaticamente (Velopack + GitHub Releases)", () => S.UpdateCheckEnabled, v => { S.UpdateCheckEnabled = v; Svc.Updates.ApplyInterval(); });
@@ -1481,43 +1621,6 @@ public sealed class SettingsWindow : Window
             before => undoModules.Show("Ordem da barra alterada.", () => { ModuleDrag.Commit(before); FillModules(); }));
         Btn(p, "Restaurar ordem padrão da barra", () => { S.NavOrder = Modules.All.Select(m => m.Id).ToList(); Settings.Apply(SettingsChange.Modules); Close(); ShowSingle(); });
 
-        Section(p, "Cartões da página Início");
-        Note(p, "Os mesmos gestos da lista acima. Cada cartão ocupa na grade as colunas do seu tamanho — \"Tocando agora\" ocupa duas.");
-
-        // Prévia da grade com as três colunas reais e o "Tocando agora" ocupando duas: a ordem deixa de ser abstrata.
-        var homePreview = new ContentControl { Margin = new Thickness(0, 2, 0, 0) };
-        Host(p).Children.Add(PreviewBox("Prévia da grade", homePreview));
-        // Um cartão arrastado para outra seção não está na grade; sem esta linha a prévia parecia ter perdido o cartão.
-        var away = Note(p, "");
-        away.Visibility = Visibility.Collapsed;
-
-        // Grade de 3 colunas iguais, do tamanho da grade real do Início (a mesma da prévia logo acima): os cartões
-        // preenchem a largura útil de ponta a ponta. Antes era um WrapPanel de cartões do tamanho do próprio texto,
-        // que parava em ~743 px de uma largura útil de ~960 e deixava ~220 px vazios à direita das duas linhas.
-        var homeTiles = new Grid { Margin = new Thickness(-4, 0, -4, 0) };
-        Host(p).Children.Add(homeTiles);
-        var undoHome = UndoBar();
-        Host(p).Children.Add(undoHome.Box);
-        void FillHome()
-        {
-            var order = HomeWidgets.Order().ToList();
-            // A prévia mostra a grade de verdade: só os cartões que estão na seção Início. Um cartão levado para
-            // outra seção continua na lista (para poder ser desligado), mas não finge fazer parte da grade.
-            var inHome = order.Where(id => HomeWidgets.IsOn(id) && HomeWidgets.Section(id) == "home").ToList();
-            homePreview.Content = inHome.Count == 0
-                ? K.T("Nenhum cartão no Início — a página fica só com o cabeçalho.", 11.5, K.Label)
-                : HomePreview(inHome);
-            var elsewhere = order.Where(id => HomeWidgets.Section(id) != "home").ToList();
-            away.Text = elsewhere.Count == 0 ? ""
-                : "Fora da grade hoje: " + string.Join(", ", elsewhere.Select(id => HomeWidgets.Title(id) + " (em " + Modules.Title(HomeWidgets.Section(id)) + ")"))
-                  + ". A ordem daqui vale quando voltarem para o Início.";
-            away.Visibility = elsewhere.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-            FillColumns(homeTiles, order, 3, id => HomeTile(id, FillHome));
-        }
-        FillHome();
-        DragList.Attach(homeTiles, HomeDrag, false, DragList.Tint, FillHome,
-            before => undoHome.Show("Ordem do Início alterada.", () => { HomeDrag.Commit(before); FillHome(); }));
-        Btn(p, "Restaurar cartões padrão do Início e de todas as seções", () => { S.HomeOrder = HomeWidgets.All.Select(w => w.Id).ToList(); S.HomeHidden.Clear(); S.CardOrder.Clear(); CardCatalog.SyncHomeNatives(); Settings.Apply(SettingsChange.Modules); Close(); ShowSingle(); });
         return p;
     }
 
@@ -1536,59 +1639,6 @@ public sealed class SettingsWindow : Window
 
     static readonly DragGroup ModuleDrag = new("TzIsland.Module", Modules.Order, Modules.Commit, Modules.MoveTo, Modules.Move,
         "cima", "baixo", "o topo");
-    static readonly DragGroup HomeDrag = new("TzIsland.HomeCard", HomeWidgets.Order, HomeWidgets.Commit, HomeWidgets.MoveTo,
-        HomeWidgets.Move, "cima / esquerda", "baixo / direita", "o começo do Início");
-
-    /// <summary>Cartão de um widget do Início: mesmo desenho e mesmos gestos dos cartões de módulo.</summary>
-    static Border HomeTile(string id, Action refresh)
-    {
-        // Um cartão arrastado para outra seção continua na lista (é por aqui que ele é ligado e desligado), mas
-        // dizer onde ele está evita a lista prometer um lugar na grade que a grade não tem.
-        string where = HomeWidgets.Section(id);
-        return DragCard(HomeDrag, id, HomeWidgets.Title(id), HomeGlyph(id, 15, K.Fg), HomeWidgets.IsOn(id),
-            on => { S.HomeHidden[id] = !on; Settings.Apply(SettingsChange.Modules); }, refresh,
-            where == "home" ? null : $"Hoje este cartão está em {Modules.Title(where)}; a ordem daqui vale quando ele voltar para o Início.");
-    }
-
-    /// <summary>Ícone do widget: o mesmo glifo do cabeçalho do cartão no Início.</summary>
-    static FrameworkElement HomeGlyph(string id, double size, Brush tone)
-        => Ico.Make(id switch
-        {
-            "system" => "monitor",
-            "nowplaying" => "music",
-            "sound" => "volume",
-            "battery" => "battery",
-            "weather" => "cloud",
-            "agenda" => "calendar",
-            _ => "clock",
-        }, size, tone, 1.8);
-
-    /// <summary>Prévia da grade do Início: três colunas, com "Tocando agora" ocupando duas, como no quadro real.</summary>
-    static Grid HomePreview(IEnumerable<string> order)
-    {
-        var g = new Grid();
-        for (int c = 0; c < 3; c++) g.ColumnDefinitions.Add(new ColumnDefinition());
-        // O cursor está sempre na primeira célula livre (nada é colocado por cima de outro cartão), então basta
-        // quebrar a linha quando o span não couber à direita.
-        int row = 0, col = 0, rows = 0;
-        foreach (var id in order)
-        {
-            // O span vem do cartão registrado (MovableCard.ColSpan), não do id: quando outro cartão passar a
-            // ocupar duas colunas, a prévia acompanha sozinha.
-            int span = Math.Clamp(CardCatalog.ColSpanOf("home." + id), 1, 3);
-            if (col + span > 3) { row++; col = 0; }
-            if (rows <= row) { rows = row + 1; g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); }
-            var chip = HomeChip(id);
-            Grid.SetRow(chip, row); Grid.SetColumn(chip, col); Grid.SetColumnSpan(chip, span);
-            g.Children.Add(chip);
-            col += span;
-        }
-        return g;
-    }
-
-    static Border HomeChip(string id)
-        => Chip(HomeGlyph, id, 11, HomeWidgets.Title(id), new Thickness(9, 4, 9, 4), new Thickness(3));
-
     /// <summary>Ícone do módulo: a faísca da marca para IA, o traço fino da barra para os demais.</summary>
     static FrameworkElement ModuleGlyph(string id, double size, Brush tone)
         => id == "ai" ? Brand.Sparkle(size, tone) : Ico.Module(id, size, tone, 1.7);
@@ -1635,41 +1685,6 @@ public sealed class SettingsWindow : Window
     }
 
     /// <summary>
-    /// Preenche uma grade de <paramref name="cols"/> colunas iguais. Cada cartão ocupa as colunas do próprio tamanho
-    /// (<see cref="MovableCard.ColSpan"/>); se a linha termina com colunas livres, o último cartão da linha cresce até
-    /// a borda — nenhuma linha fica com faixa vazia à direita.
-    /// </summary>
-    static void FillColumns(Grid g, IReadOnlyList<string> ids, int cols, Func<string, FrameworkElement> make)
-    {
-        g.Children.Clear();
-        g.ColumnDefinitions.Clear();
-        g.RowDefinitions.Clear();
-        for (int c = 0; c < cols; c++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var placed = new List<(FrameworkElement El, int Row, int Span)>();
-        int row = 0, col = 0;
-        foreach (var id in ids)
-        {
-            var el = make(id);
-            int span = Math.Clamp(CardCatalog.ColSpanOf(id), 1, cols);
-            if (col + span > cols) { row++; col = 0; }
-            if (g.RowDefinitions.Count <= row) g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Grid.SetRow(el, row); Grid.SetColumn(el, col);
-            if (span > 1) Grid.SetColumnSpan(el, span);
-            placed.Add((el, row, span));
-            g.Children.Add(el);
-            col += span;
-            if (col >= cols) { row++; col = 0; }
-        }
-        foreach (var line in placed.GroupBy(x => x.Row))
-        {
-            int free = cols - line.Sum(x => x.Span);
-            if (free <= 0) continue;
-            var last = line.Last();
-            Grid.SetColumnSpan(last.El, last.Span + free);
-        }
-    }
-
-    /// <summary>
     /// Cartão de um módulo da barra. A ordem se muda arrastando o cartão sobre outro (metade esquerda = antes, direita =
     /// depois); o menu do botão direito repete o movimento sem arrastar. O cartão desligado fica apagado e continua no
     /// lugar, para não pular de posição quando for religado.
@@ -1679,12 +1694,12 @@ public sealed class SettingsWindow : Window
             on => { Settings.Current.Modules[id] = on; Settings.Apply(SettingsChange.Modules); }, refresh);
 
     /// <summary>
-    /// Cartão arrastável compartilhado pelas duas listas (barra da ilha e cartões do Início): alça, ícone, nome e
+    /// Cartão arrastável de um módulo da barra da ilha: alça, ícone, nome e
     /// interruptor. Quem aceita o drop é a lista (<see cref="DragList"/>), não o cartão: sem AllowDrop no painel o
     /// WPF pede o destino ao painel de trás (que só aceita arquivos) e o cursor vira o sinal de bloqueio.
     /// </summary>
     static Border DragCard(DragGroup group, string id, string title, FrameworkElement glyph, bool on,
-        Action<bool> onToggle, Action refresh, string? hint = null)
+        Action<bool> onToggle, Action refresh)
     {
         var g = K.Cols("auto", "auto", "*", "auto");
         var grip = Ico.Make("grip", 14, K.Faint, 2).M(0, 0, 8, 0).Vc();
@@ -1741,7 +1756,6 @@ public sealed class SettingsWindow : Window
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Mover para " + group.First, () => { group.MoveTo(id, 0); refresh(); }));
         tile.ContextMenu = menu;
-        if (hint != null) tile.ToolTip = hint;
         return tile;
     }
 
@@ -1903,14 +1917,14 @@ sealed class IslandPreview : Border
     {
         CornerRadius = new CornerRadius(14);
         Background = K.Hex("#FF0B0C0D");
-        BorderBrush = K.Hex("#26A5F52B");
+        BorderBrush = K.AccentTint(0x26);
         BorderThickness = new Thickness(1);
 
         var grid = new Grid();
         // Brilho lime de fundo: o painel escuro com luz verde da referência.
         grid.Children.Add(new Border
         {
-            Background = new RadialGradientBrush(Color.FromArgb(0x46, 0xA5, 0xF5, 0x2B), Color.FromArgb(0x00, 0xA5, 0xF5, 0x2B)),
+            Background = new RadialGradientBrush(new GradientStopCollection { K.AccentStop(0x46, 0), K.AccentStop(0, 1) }),
             IsHitTestVisible = false
         });
 
@@ -1950,7 +1964,7 @@ sealed class IslandPreview : Border
         _name.Foreground = look == IslandLook.LiquidGlass ? K.Ink : K.Fg;
         _pill.Effect = look == IslandLook.SolidBlack ? null : new DropShadowEffect
         {
-            Color = Color.FromRgb(0xA5, 0xF5, 0x2B), BlurRadius = 30, ShadowDepth = 0, Opacity = 0.32
+            Color = K.Accent.Color, BlurRadius = 30, ShadowDepth = 0, Opacity = 0.32
         };
     }
 }

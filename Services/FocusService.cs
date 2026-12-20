@@ -102,10 +102,50 @@ public sealed class FocusService
     }
 
     public bool AnyRunning => Pomo.Running || Timer.Running || Watch.Running;
+    internal static string FormatRemaining(TimeSpan t) =>
+        K.Fmt(TimeSpan.FromSeconds(Math.Ceiling(Math.Max(0, t.TotalSeconds))));
 
     // ---------- Pomodoro ----------
     public void PomoToggle() { if (Pomo.Running) Pomo.Pause(); else Pomo.Start(); Changed(); }
     public void PomoReset() { Pomo.Clear(); Changed(); }
+    public static (int Min, int Max) PomoRange(FocusPhase phase) => phase switch
+    {
+        FocusPhase.Focus => (5, 90),
+        FocusPhase.ShortBreak => (1, 30),
+        _ => (5, 60)
+    };
+
+    void RestartPhase()
+    {
+        bool running = Pomo.Running;
+        Pomo.Clear();
+        if (running) Pomo.Start();
+    }
+
+    public void PomoSelect(bool focus)
+    {
+        if ((Pomo.Phase == FocusPhase.Focus) == focus) return;
+        Pomo.Phase = focus ? FocusPhase.Focus : FocusPhase.ShortBreak;
+        RestartPhase();
+        Changed();
+    }
+
+    public void PomoSetMinutes(int minutes)
+    {
+        var (min, max) = PomoRange(Pomo.Phase);
+        minutes = Math.Clamp(minutes, min, max);
+        if (minutes == Pomo.Total.TotalMinutes) return;
+        var cfg = Settings.Current;
+        switch (Pomo.Phase)
+        {
+            case FocusPhase.Focus: cfg.FocusMinutes = minutes; break;
+            case FocusPhase.ShortBreak: cfg.ShortBreakMinutes = minutes; break;
+            case FocusPhase.LongBreak: cfg.LongBreakMinutes = minutes; break;
+        }
+        RestartPhase();
+        Settings.Apply(SettingsChange.Behavior);
+        Changed();
+    }
     public void PomoSkip() { CompletePomo(false); }
 
     // ---------- Timer ----------
@@ -196,8 +236,8 @@ public sealed class FocusService
         var top = running.OrderByDescending(r => r.at).First();
         return top.k switch
         {
-            LiveKind.Pomodoro => new LiveInfo(top.k, Pomo.PhaseLabel, K.Fmt(Pomo.Remaining), running.Count - 1),
-            LiveKind.Timer => new LiveInfo(top.k, "Timer", K.Fmt(Timer.Remaining), running.Count - 1),
+            LiveKind.Pomodoro => new LiveInfo(top.k, Pomo.PhaseLabel, FormatRemaining(Pomo.Remaining), running.Count - 1),
+            LiveKind.Timer => new LiveInfo(top.k, "Timer", FormatRemaining(Timer.Remaining), running.Count - 1),
             _ => new LiveInfo(top.k, "Cronômetro", K.Fmt(Watch.Elapsed), running.Count - 1)
         };
     }
@@ -207,6 +247,7 @@ public class WaterData
 {
     public string Date { get; set; } = "";
     public int Glasses { get; set; }
+    public int PreviousDaysMask { get; set; } // bits 1 a 6 relativos a Date; o dia 0 vem de Glasses
     public int Goal { get; set; } = 8;
     public bool Reminders { get; set; } = true;
     public int ReminderMinutes { get; set; } = 60;
@@ -225,12 +266,26 @@ public sealed class WaterTracker
     public bool Reminders => _s.Data.Reminders;
     public int ReminderMinutes => Math.Max(5, _s.Data.ReminderMinutes);
 
+    // O bit zero também funciona para arquivos antigos, que só guardavam Date e Glasses.
+    public int DrinkingDaysMask => (Glasses > 0 ? 1 : 0) | (_s.Data.PreviousDaysMask & 0x7E);
+
     public int Glasses
     {
         get
         {
-            var today = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-            if (_s.Data.Date != today) { _s.Data.Date = today; _s.Data.Glasses = 0; _s.Save(); }
+            var today = DateOnly.FromDateTime(DateTime.Today);
+            var date = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var data = _s.Data;
+            if (data.Date != date)
+            {
+                int days = DateOnly.TryParseExact(data.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+                    DateTimeStyles.None, out var previous) ? today.DayNumber - previous.DayNumber : 7;
+                int mask = (data.PreviousDaysMask & 0x7E) | (data.Glasses > 0 ? 1 : 0);
+                data.PreviousDaysMask = days is > 0 and < 7 ? (mask << days) & 0x7E : 0;
+                data.Date = date;
+                data.Glasses = 0;
+                _s.Save();
+            }
             return Math.Clamp(_s.Data.Glasses, 0, Goal);
         }
     }
@@ -252,6 +307,18 @@ public sealed class WaterTracker
         Changed?.Invoke();
     }
 
+    /// <summary>Define a meta diária de copos (1 a 12; cada copo = 250 ml) e guarda no mesmo JSON.</summary>
+    public void SetGoal(int n)
+    {
+        _ = Glasses;                       // normaliza a data antes de limitar os copos à nova meta
+        int goal = Math.Clamp(n, 1, 12);
+        if (goal == Math.Clamp(_s.Data.Goal, 1, 12)) return;
+        _s.Data.Goal = goal;
+        _s.Data.Glasses = Math.Clamp(_s.Data.Glasses, 0, goal);
+        _s.Save();
+        Changed?.Invoke();
+    }
+
     public void Start()
     {
         if (_stopped || _t.IsEnabled) return;
@@ -261,7 +328,10 @@ public sealed class WaterTracker
 
     void OnTick(object? sender, EventArgs e)
     {
-        if (!Reminders || Glasses >= Goal) return;
+        string previous = _s.Data.Date;
+        int glasses = Glasses;
+        if (previous != _s.Data.Date) Changed?.Invoke();
+        if (!Reminders || glasses >= Goal) return;
         var now = DateTime.Now;
         if (now.Hour < 8 || now.Hour >= 22) return;
         if ((now - _lastRemind).TotalMinutes < Math.Max(15, _s.Data.ReminderMinutes)) return;

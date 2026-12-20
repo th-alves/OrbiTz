@@ -7,6 +7,31 @@ namespace TzIsland;
 /// </summary>
 public static class Tz
 {
+    public const double VinylPeriod = 12; // segundos por volta, somente durante a reprodução
+
+    public static class Glide
+    {
+        public const double Duration = 0.5, Fast = 0.3, Reveal = 0.3, Delay = 0.12, Mini = 0.25;
+
+        // A coordenada horizontal da Bézier é tempo, não o parâmetro da curva.
+        public static double Progress(double time, bool fade, double? initialSlope)
+        {
+            static double Curve(double t, double a, double b)
+                => t * (3 * (1 - t) * ((1 - t) * a + t * b) + t * t);
+            double x1 = fade ? .25 : .3, x2 = fade ? .25 : .4;
+            double y1 = initialSlope.HasValue ? Math.Clamp(initialSlope.Value * x1, -.12, 1.25)
+                                               : fade ? .1 : 1.25;
+            double lo = 0, hi = 1;
+            for (int i = 0; i < 22; i++)
+            {
+                double mid = (lo + hi) / 2;
+                if (Curve(mid, x1, x2) < time) lo = mid;
+                else hi = mid;
+            }
+            return Curve((lo + hi) / 2, y1, 1);
+        }
+    }
+
     public static class Springs
     {
         public static readonly SpringSpec Form = new(320, 24);              // silhueta: largura/altura
@@ -16,6 +41,7 @@ public static class Tz
         public static readonly SpringSpec Lift = new(520, 30);              // hover/press
         public static readonly SpringSpec Lens = new(380, 21);              // lente da barra e dos chips
         public static readonly SpringSpec Sheet = new(300, 19);             // folhas e painéis
+        public static readonly SpringSpec Liquid = new(300, 24, 0.002);      // preenchimento em onda (blocos do foco)
         public static readonly SpringSpec Exit = new(640, 50);              // saídas rápidas
         public static readonly SpringSpec Settle = new(170, 24);            // assentamentos longos e discretos
     }
@@ -26,6 +52,8 @@ public static class Tz
         public const double Content = 0.03;   // conteúdo depois da forma
         public const double PageIn = 0.07;    // a página antiga sai antes da nova entrar
         public const double Stagger = 0.05;   // cascata
+        public const double Wave = 0.028;     // propagação de preenchimento (bloco a bloco)
+        public const double MinuteBar = 1.0 / 60; // um quadro a 60 Hz entre barras consecutivas
     }
 
     public static class Dist

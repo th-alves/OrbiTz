@@ -1,528 +1,653 @@
 namespace TzIsland;
 
 /// <summary>
-/// Foco: Pomodoro, Timer, Cronômetro e Água num painel só. Os três relógios são independentes e continuam
-/// rodando com a ilha recolhida — a pílula mostra o que foi iniciado por último.
+/// Foco no layout do app de referência: abas Timer / Pomodoro / Cronômetro / Água, blocos de 5 em 5 minutos
+/// (5 a 60), tempo grande no acento laranja e ajustes no pé. Água usa o anel e os segmentos no azul.
+/// Os três relógios continuam independentes e seguem rodando com a ilha recolhida (FocusService).
 /// </summary>
-public sealed class FocusPage : PageBase, IFrameSink
+public sealed class FocusPage : PageBase
 {
     static FocusService F => Svc.Focus;
     static WaterTracker W => Svc.Water;
+    static readonly CultureInfo Pt = new("pt-BR");
+    const int Blocks = 12;                 // 12 × 5 min = 60 min
+    const int Cell = 5;
+    static readonly Brush Orange = K.Orange, Blue = K.Sky;
+    // Água: o preenchimento sobe de baixo para cima (origem no pé da célula).
+    internal static readonly Point FillOrigin = new(.5, 1);
+    readonly AyaHeader _header = new("Foco", AyaKit.TitleLeft("timer", "Foco"));
+    readonly AyaTabs _tabs = new(new[] { "Timer", "Pomodoro", "Cronômetro", "Água" }, Orange);
+    readonly TimerAction _timerAction;
+    readonly Grid _picker = new() { Visibility = Visibility.Collapsed };
+    Button? _trigger;
+    public bool IsPickerOpen => _trigger != null;
+    readonly Grid _host = new();
+    readonly Grid _pPomo = new(), _pTimer = new(), _pWatch = new(), _pWater = new();
+    readonly Grid[] _panels;
+    int _tab;
 
-    // Pequeno "pulo" elástico aplicado aos números quando o estado muda
-    sealed class Pop
-    {
-        public readonly Spring S = new(1);
-        public readonly ScaleTransform T = new(1, 1);
-        public Pop(FrameworkElement el) { el.RenderTransformOrigin = new Point(0.5, 0.5); el.RenderTransform = T; }
-        public void Hit(double amp = 1.14) { S.Snap(amp); S.To(1, 0, 240, 9); }
-        public void Step(double dt)
-        {
-            if (S.Settled) { if (T.ScaleX != 1) T.ScaleX = T.ScaleY = 1; return; }
-            S.Step(dt); T.ScaleX = T.ScaleY = S.Value;
-        }
-    }
-
-    // ---- Pomodoro
-    readonly RingProgress _ring = new() { Width = 150, Height = 150, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-    public override FrameworkElement? Hero => _ring;   // recebe o portador que vem do tempo recolhido
-    readonly TextBlock _pTime = K.Num("25:00", 34), _pPhase = K.T("Foco", 12.5, K.Label), _pFoot = K.T("", 11.5, K.Label);
-    // Histórico do dia no pé do cartão: hoje, semana e sequência (ver FocusLog.Describe).
-    readonly TextBlock _pHist = K.T("", 10.5, K.Dim);
-    // Selo e ação do Pomodoro na cor da referência: contorno lime sobre vidro lime, nunca preenchimento cheio.
-    static readonly Brush LimeGlass = K.Hex("#12A5F52B"), LimeEdge = K.Hex("#B3A5F52B");
-    readonly Button _pPlay;
-    // O play do Pomodoro vive dentro do anel lime: trocar só o glifo mantém o anel em volta intacto a cada pausa.
-    readonly TextBlock _pPlayGlyph = K.Glyph("\uE768", 13, K.Fg);
-
-    // ---- Timer
-    // Números do temporizador bem maiores, como na referência (o 10:00 domina o cartão) e no peso forte
-    // como ela — a versão leve ficava fina demais na comparação lado a lado.
-    readonly TextBlock _tTime = K.Num("10:00", 58);
-    // 10: a dica precisa caber numa linha no cartão estreito (com 11 ela quebrava em duas).
-    readonly TextBlock _tHint = K.T("Role o mouse nos minutos ou segundos", 10, K.Label);
-    readonly ChipRow _chips = new(new[] { "5m", "10m", "25m" });
-    readonly Button _tStart, _tReset;
-
-    // ---- Cronômetro
-    // 21,6 e não 30: o bloco do tempo dividia a linha com os três botões e o último dígito saía recortado
-    // (CLIP 112,8 → 96,8 no dump). Em 21,6 (27 px a 1,25) "99:59.99" mede 96,4 DIP e a caixa tem 101,6.
-    readonly TextBlock _sTime = K.Num("0:00.00", 21.6);
-    readonly StackPanel _lapList = new();
-    readonly Button _sPlay, _sFlag, _sReset;
-    readonly ColumnDefinition _cancelCol = new() { Width = new GridLength(0) };
-
-    // ---- Água
-    readonly SwitchToggle _sw = new SwitchToggle().Named("Lembretes de beber água");
-    readonly TextBlock _wCount = K.Num("0 de 8", 17), _wLabel = K.T("copos hoje", 14, K.Label), _wHint = K.T("", 11, K.Label);
-    // Fileira de gotas com altura própria: contador em cima, o respiro livre no meio e o grupo gotas + fio + dica
-    // ancorado na base do cartão (a composição da referência).
-    readonly System.Windows.Controls.Primitives.UniformGrid _dropsHost = new() { Rows = 1, Height = 40, Margin = new Thickness(0, 0, 0, 0) };
-    readonly List<DropGlyph> _drops = new();
-
-    // ---- Animação
-    readonly Spring _ringS = new(0), _glowS = new(0), _resetS = new(0);
-    readonly Pop _popP, _popT, _popS, _popW;
-    readonly Border[] _cards;
-    bool _shown, _hooked, _waterDirty;
-    double _textAcc;
-    bool? _lastP, _lastT, _lastS;
-    bool _lastTTouched;
-    int _lastChip = -2, _lastGlasses, _lastLaps = -1;
-    FocusPhase? _lastPhase;
-
-    static Button Circle(string glyph, string tip, Action click, double size, bool primary, double gs = 13)
-        => FK.RoundButton(glyph, tip, click, size, primary ? K.White : K.Track, primary ? K.Ink : K.Fg, gs);
-
-    /// <summary>Alvo redondo com anel lime: a ação principal do Pomodoro, como na referência. O anel é desenhado por
-    /// dentro (o template do botão só pinta o fundo), e o glifo é o mesmo objeto que o quadro troca de play para pause.</summary>
-    static Button CircleRing(TextBlock glyph, string tip, Action click, double size)
-    {
-        var face = new Grid { Width = size, Height = size, IsHitTestVisible = false };
-        face.Children.Add(new System.Windows.Shapes.Ellipse { Stroke = K.Accent, StrokeThickness = 1.6 });
-        face.Children.Add(glyph);
-        // Padding 0 é obrigatório: o Button herda 1,1,1,1 do tema, o que deixava 2 DIP a menos de slot para o
-        // conteúdo. Como o `face` tem o tamanho cheio, o WPF aplicava clip de LAYOUT (recorte só à direita e
-        // embaixo, 0,4 DIP de arredondamento) — era esse o anel "cortado à direita e embaixo" na tela do Thiago.
-        // O mesmo padding descentralizava o glifo em 1 DIP para cima/esquerda.
-        var b = new Button { Style = K.Fill, Width = size, Height = size, Padding = new Thickness(0), Background = K.Clear, Tag = new CornerRadius(size / 2), Content = face, ToolTip = tip };
-        FK.Accessible(b, tip);
-        Interaction.Press(b);
-        b.Click += (_, _) => click();
-        return b;
-    }
+    // Pomodoro
+    readonly WaveFill _pBlocks = new(Blocks);
+    readonly TextBlock _pTime = K.Num("25:00", 54, Orange), _pPhase = K.T("Foco", 10.5, K.Dim);
+    readonly TextBlock _pShortV = K.T("", 13, Orange, true), _pLongV = K.T("", 13, Orange, true),
+                      _pCyclesV = K.T("", 13, Orange, true), _pDoneV = K.T("", 13, Orange, true);
+    // Timer
+    readonly WaveFill _tBlocks = new(Blocks);
+    readonly TextBlock _tTime = K.Num("10:00", 54, Orange);
+    // Cronômetro
+    readonly TextBlock _wTime = K.Num("0:00.00", 60, K.Fg);
+    readonly StackPanel _wLaps = new();
+    // Água
+    readonly WaterWeek _week = new() { Margin = new Thickness(0, K.Gap, 0, 0) };
+    readonly RingArc _wRing = new() { Width = 112, Height = 112, Stroke = Blue, Thickness = 8 };
+    readonly TextBlock _wLiters = K.Num("0 L", 20, K.Fg), _wGoal = K.T("de 2 L", 10, K.Dim);
+    readonly TextBlock _wGoalLabel = K.Lbl("Meta 2 L", 10.5, K.Dim, true);
+    readonly TextBlock _wPct = K.Num("0%", 24, Blue), _wLeft = K.T("", 10.5, K.Dim);
+    readonly WaterSurface _surface = new();
+    double _wRingTarget = double.NaN;
+    Button _wBell = null!, _wGoalMinus = null!, _wGoalPlus = null!;
+    bool _shown;
+    bool _watchTouched;
+    int _lastLapCount = -1;
 
     public FocusPage()
     {
+        _panels = new[] { _pTimer, _pPomo, _pWatch, _pWater };
+        foreach (var panel in _panels) panel.RenderTransform = new TranslateTransform();
+        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
-        Root.Children.Add(K.PageHead("timer", "Foco"));
-        // O Pomodoro carrega o anel: era a coluna mais estreita (188 DIP) e o anel encostava nas laterais,
-        // enquanto sobrava altura vazia. As larguras ficaram mais próximas (210/236/255 na ilha de 940).
-        var cols = K.Cols("1.12*", "1.26*", "1.36*");
-        // Respiro entre o título da página e a primeira fileira: o cabeçalho já dá 10, aqui entram mais 6.
-        cols.Margin = new Thickness(0, 6, 0, 0);
-        Root.Children.Add(cols.At(row: 1));
+        Root.Children.Add(_header.M(4, 2, 4, 0));
 
-        // ======== POMODORO ========
-        // Anel e controles formam UM grupo centrado no cartão (como na referência): o tempo e os botões ficam colados
-        // no anel, e o respiro que sobra vai para cima e para baixo do grupo em vez de abrir um vão no meio dele.
-        _pPlay = CircleRing(_pPlayGlyph, "Iniciar / pausar", () => F.PomoToggle(), 36);
-        // "Pomodoro" inteiro em qualquer largura. O selo de concluídos saiu por inteiro (pedido do print): o
-        // cabeçalho é só ícone + nome, sem contador e sem espaço reservado para ele.
-        var pTop = FK.Header(Ico.Make("timer", 13, K.Faint, 1.8), "Pomodoro");
+        _tabs.Picked += i => SelectTab(i);
+        _tabs.Select(1);
+        _timerAction = new TimerAction(OnStart, OnReset);
+        var tabsRow = K.Cols("*", "auto");
+        tabsRow.Margin = new Thickness(0, 2, 4, 8);
+        tabsRow.Children.Add(_tabs);
+        tabsRow.Children.Add(_timerAction.At(col: 1));
+        Root.Children.Add(tabsRow.At(row: 1));
 
-        var ringHost = new Grid { Background = Brushes.Transparent, Cursor = Cursors.Hand, ToolTip = "Clique para iniciar / pausar", HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        ringHost.Children.Add(_ring);
-        var center = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-        _pTime.HorizontalAlignment = HorizontalAlignment.Center; _pPhase.HorizontalAlignment = HorizontalAlignment.Center;
-        center.Children.Add(_pTime); center.Children.Add(_pPhase.M(0, 2, 0, 0));
-        ringHost.Children.Add(center);
-        ringHost.MouseLeftButtonDown += (_, _) => F.PomoToggle();
-        _popP = new Pop(_pTime);
+        _host.Margin = new Thickness(4, 0, 4, 2);
+        _host.Children.Add(_pPomo); _host.Children.Add(_pTimer); _host.Children.Add(_pWatch); _host.Children.Add(_pWater);
+        Root.Children.Add(_host.At(row: 2));
 
-        var pCtl = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        pCtl.Children.Add(_pPlay);
-        pCtl.Children.Add(Circle("\uE72C", "Reiniciar", () => F.PomoReset(), 36, false).M(12, 0, 0, 0));
-        pCtl.Children.Add(Circle("\uE893", "Pular fase", () => F.PomoSkip(), 36, false).M(12, 0, 0, 0));
-        // Anel e controles distribuídos na altura do cartão (vãos elásticos iguais): antes o grupo era um
-        // bloco centralizado, com ~58 DIP de ar acima, ~66 abaixo e só 20 entre o anel e os botões.
-        var pMid = K.Rows("*", "auto", "*", "auto", "*");
-        pMid.Children.Add(ringHost.At(row: 1));
-        pMid.Children.Add(pCtl.At(row: 3));
-        var pFootRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
-        pFootRow.Children.Add(Ico.Make("clock", 12, K.Muted, 1.9).M(0, 0, 7, 0));
-        pFootRow.Children.Add(_pFoot);
-        _pHist.HorizontalAlignment = HorizontalAlignment.Center;
-        var pFootCol = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-        pFootCol.Children.Add(pFootRow);
-        pFootCol.Children.Add(_pHist.M(0, 3, 0, 0));
-        var pGrid = K.Rows("auto", "*", "auto");
-        pGrid.SizeChanged += (_, _) => FitRing(pGrid);
-        pGrid.Children.Add(pTop);
-        pGrid.Children.Add(pMid.At(row: 1));
-        pGrid.Children.Add(pFootCol.At(row: 2));
-        var cPomo = FK.Card(pGrid); cPomo.Margin = new Thickness(0, 0, 4, 0);
+        BuildPomo();
+        BuildTimer();
+        BuildWatch();
+        BuildWater();
+        SelectTab(1);
+    }
 
-        // ======== TIMER ========
-        var tGrid = K.Rows("auto", "*", "auto", "auto");
-        tGrid.Children.Add(FK.Header(Ico.Make("hourglass", 13, K.Faint, 1.8), "Temporizador"));
-        _tTime.HorizontalAlignment = HorizontalAlignment.Center;
-        var tDigits = new Border { Background = Brushes.Transparent, Cursor = Cursors.SizeNS, ToolTip = "Role o mouse para ajustar (Shift = de 5 em 5)", Child = _tTime, VerticalAlignment = VerticalAlignment.Center };
-        tDigits.PreviewMouseWheel += (_, e) =>
+    internal sealed class WaveFill(int cells)
+    {
+        internal readonly WaterSurface[] Fill = Enumerable.Range(0, cells)
+            .Select(_ => new WaterSurface(Orange, 8)).ToArray();
+        int _count = -1;
+        bool _animated;
+
+        internal void Set(int count, bool visible)
         {
-            if (F.Timer.Running || F.Timer.Touched) return;
-            int step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 5 : 1;
-            F.TimerAdjust(e.Delta > 0 ? step : -step, 0);
-            _popT!.Hit(1.06); e.Handled = true;
-        };
-        _popT = new Pop(_tTime);
-        // Segundos: um alvo invisível do mesmo tamanho do texto, por cima da parte dos segundos, com a roda do mouse
-        // (não usa o MouseWheel do ScrollViewer, que às vezes engole o evento).
-        var tSecWheel = new Border { Background = Brushes.Transparent, Cursor = Cursors.SizeNS, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, ToolTip = "Role o mouse aqui para ajustar os segundos" };
-        tSecWheel.PreviewMouseWheel += (_, e) =>
-        {
-            if (F.Timer.Running || F.Timer.Touched) return;
-            int step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 5 : 1;
-            F.TimerAdjust(0, e.Delta > 0 ? step : -step);
-            _popT!.Hit(1.06); e.Handled = true;
-        };
-        void PlaceSecWheel()
-        {
-            double w = Math.Max(8, _tTime.ActualWidth), h = Math.Max(8, _tTime.ActualHeight);
-            tSecWheel.Width = w * 0.36; tSecWheel.Height = h;
-            tSecWheel.Margin = new Thickness(w * 0.62, 0, 0, 0);
+            count = Math.Clamp(count, 0, Fill.Length);
+            bool animate = visible && Settings.Current.Animations && !SystemMotion.Reduced && _count >= 0;
+            if (_count == count && (animate || !_animated)) return;
+            for (int i = 0; i < Fill.Length; i++)
+            {
+                if (animate && (i < _count) == (i < count)) continue;
+                int order = count > _count ? i - _count : _count - 1 - i;
+                Fill[i].Set(i < count ? 1 : 0, animate, animate ? Tz.Stagger(order, Tz.Delays.MinuteBar) : 0);
+            }
+            _count = count;
+            _animated = animate;
         }
-        _tTime.SizeChanged += (_, _) => PlaceSecWheel();
-        PlaceSecWheel();
-        var tTimeHost = new Grid { Background = Brushes.Transparent };
-        tTimeHost.Children.Add(tDigits);
-        tTimeHost.Children.Add(tSecWheel);
-        // números e dica empilhados (a dica fica abaixo dos números, nunca por trás)
-        _tHint.HorizontalAlignment = HorizontalAlignment.Center; _tHint.TextAlignment = TextAlignment.Center;
-        _tHint.TextWrapping = TextWrapping.Wrap; _tHint.Margin = new Thickness(0, 4, 0, 0);
-        var tTimeStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        tTimeStack.Children.Add(tTimeHost);
-        tTimeStack.Children.Add(_tHint);
-        tGrid.Children.Add(tTimeStack.At(row: 1));
-        _chips.Margin = new Thickness(0, K.Gap, 0, 0);
-        _chips.Picked += i => F.TimerSet(i switch { 0 => 5, 1 => 10, _ => 25 });
-        tGrid.Children.Add(_chips.At(row: 2));
-        var tBtns = new Grid { Margin = new Thickness(0, K.Gap, 0, 0) };
-        tBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        tBtns.ColumnDefinitions.Add(_cancelCol);
-        _tStart = FK.PillButton("Iniciar", "\uE768", () => F.TimerToggle(), 42, 21);
-        // Ação principal da página como na referência: pílula de contorno lime com brilho suave, texto lime —
-        // não o preenchimento chapado. O efeito é estático (não é recalculado por quadro).
-        _tStart.Background = LimeGlass;
-        _tStart.BorderBrush = LimeEdge; _tStart.BorderThickness = new Thickness(1.5);
-        _tStart.Effect = new System.Windows.Media.Effects.DropShadowEffect
-        { BlurRadius = 16, ShadowDepth = 0, Opacity = 0.38, Color = Color.FromRgb(0xA5, 0xF5, 0x2B) };
-        FK.SetPillContent(_tStart, "Iniciar", "\uE768", K.Accent);
-        _tStart.HorizontalAlignment = HorizontalAlignment.Stretch;
-        _tStart.Padding = new Thickness(10, 0, 10, 0);
-        // Cartão estreito: "Pausar" e "Cancelar" lado a lado espremiam o texto. O cancelar virou um alvo redondo
-        // de 32 px (mesma linguagem dos controles do cronômetro), deixando a largura toda para o botão principal.
-        _tReset = FK.RoundButton(FK.Cross(11, 1.7, K.Fg), "Cancelar", () => F.TimerReset(), 32, K.Track);
-        _tReset.VerticalAlignment = VerticalAlignment.Center;
-        _tReset.Opacity = 0; _tReset.IsHitTestVisible = false;
-        tBtns.Children.Add(_tStart);
-        tBtns.Children.Add(_tReset.At(col: 1));
-        tGrid.Children.Add(tBtns.At(row: 3));
-        var cTimer = FK.Card(tGrid); cTimer.Margin = new Thickness(4, 0, 4, 0);
+    }
 
-        // ======== CRONÔMETRO ========
-        var sGrid = K.Rows("auto", "auto", "*");
-        sGrid.Children.Add(FK.Header(Ico.Make("clock", 13, K.Faint, 1.8), "Cronômetro"));
-        var sBody = K.Cols("*", "auto");
-        sBody.Margin = new Thickness(0, 6, 0, 0);
-        _sTime.VerticalAlignment = VerticalAlignment.Center;
-        _popS = new Pop(_sTime);
-        _sTime.HorizontalAlignment = HorizontalAlignment.Left;
-        sBody.Children.Add(_sTime);
-        var sCtl = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        _sFlag = Circle("\uE7C1", "Registrar volta", () => F.WatchLap(), 30, false);
-        _sReset = Circle("\uE72C", "Zerar", () => F.WatchReset(), 30, false);
-        _sPlay = Circle("\uE768", "Iniciar / pausar", () => F.WatchToggle(), 34, true, 14);
-        sCtl.Children.Add(_sFlag); sCtl.Children.Add(_sReset.M(4, 0, 0, 0)); sCtl.Children.Add(_sPlay.M(4, 0, 0, 0));
-        sBody.Children.Add(sCtl.At(col: 1));
-        sGrid.Children.Add(sBody.At(row: 1));
-        var lapScroll = K.Scroll(_lapList); lapScroll.Margin = new Thickness(0, 8, 0, 0);
-        sGrid.Children.Add(lapScroll.At(row: 2));
-        var cWatch = FK.Card(sGrid); cWatch.Margin = new Thickness(0, 0, 0, 4);
+    static Grid BuildBlocks(WaveFill wave, Action<int> pick)
+    {
+        var g = K.Rows("18", "*", "18");
+        g.UseLayoutRounding = true;
+        for (int i = 0; i < Blocks; i++)
+        {
+            if (i > 0) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+        }
+        foreach (int at in new[] { 2, 5, 8, 11 })
+        {
+            var lbl = K.T($"{Cell * (at + 1)}", 10, K.Dim, true);
+            lbl.HorizontalAlignment = HorizontalAlignment.Center;
+            g.Children.Add(lbl.At(col: 2 * at));
+        }
+        var track = AyaKit.Soft(Orange, 0x33);
+        for (int i = 0; i < Blocks; i++)
+        {
+            int minutes = Cell * (i + 1);
+            var b = new Button
+            {
+                Style = K.Ghost, Tag = new CornerRadius(8), Background = track, Cursor = Cursors.Hand,
+                Padding = new Thickness(0)
+            };
+            // O template Ghost centraliza o conteúdo. O preenchimento fica sobre o fundo
+            // do botão, na célula inteira, para que sua largura possa variar com a ilha.
+            var cell = new Grid { ClipToBounds = true };
+            cell.Children.Add(b);
+            cell.Children.Add(wave.Fill[i]);
+            b.Click += (_, _) => pick(minutes);
+            FK.Accessible(b, $"Definir {minutes} minutos");
+            g.Children.Add(cell.At(row: 1, col: 2 * i));
+        }
+        return g;
+    }
 
-        // ======== ÁGUA ========
-        var wGrid = K.Rows("auto", "auto", "*", "auto", "auto", "auto");
-        var wTop = K.Cols("*", "auto");
-        // Cabeçalho próprio só para o vão ícone→texto da referência (19 px @1,5 = 12,7 DIP); o FK.Header usa 7.
-        var wHead = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        wHead.Children.Add(new DropGlyph { Width = 15, Height = 21, IsHitTestVisible = false, Cursor = Cursors.Arrow, Margin = new Thickness(0, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center });
-        wHead.Children.Add(K.Cap("Beber água", 11.5).Vc());   // mesmo tamanho de título dos outros cartões
-        wTop.Children.Add(wHead);
-        wTop.Children.Add(_sw.At(col: 1));
-        // Interruptor um pouco menor que o tamanho cheio: 0,88 mantém a proporção do cartão mais estreito (referência: 14,4 % da largura).
-        _sw.RenderTransformOrigin = new Point(1, 0.5); _sw.RenderTransform = new ScaleTransform(0.88, 0.88);
-        wGrid.Children.Add(wTop);
-        var wBody = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-        _popW = new Pop(_wCount);
-        wBody.Children.Add(_wCount.Vc());
-        wBody.Children.Add(_wLabel.M(8, 0, 0, 0).Vc());
-        wGrid.Children.Add(wBody.At(row: 1));
-        wGrid.Children.Add(_dropsHost.At(row: 3));
-        // A gota é desenhada 1,45× dentro de uma célula elástica, então o primeiro traço caía ~3 DIP para dentro da
-        // célula e a fileira começava deslocada em relação ao título e à dica. A margem negativa calculada põe o
-        // PRIMEIRO e o ÚLTIMO traço exatamente nas bordas do conteúdo: tudo na mesma coluna.
-        wGrid.SizeChanged += (_, _) => FitDrops();
-        // Fio hairline entre as gotas e a dica: sem ele a dica flutuava no vazio do cartão. Na referência é este fio que
-        // fecha o bloco de baixo e dá o ritmo do cartão.
-        var wRule = new Border { Height = 1, Background = K.Stroke, Margin = new Thickness(0, 26, 0, 18), IsHitTestVisible = false };
-        wGrid.Children.Add(wRule.At(row: 4));
-        _wHint.TextWrapping = TextWrapping.Wrap; _wHint.TextTrimming = TextTrimming.None;
-        // A dica fecha o cartão com a lâmpada lime ao lado, como na referência; o ícone fica no topo da primeira linha.
-        var wFoot = K.Cols("auto", "*");
-        var bulb = Ico.Make("bulb", 15, K.Accent, 1.8);
-        bulb.VerticalAlignment = VerticalAlignment.Top; bulb.Margin = new Thickness(0, 1, 9, 0);
-        wFoot.Children.Add(bulb);
-        wFoot.Children.Add(_wHint.At(col: 1));
-        wGrid.Children.Add(wFoot.At(row: 5));
-        _sw.Toggled += on => W.SetReminders(on);
-        // Respiro medido na referência (22 nas laterais, 18 no topo, 30 no pé): o cartão é mais estreito, mas a
-        // altura é a mesma, então os vãos verticais entram em DIP direto.
-        var cWater = FK.Card(wGrid); cWater.Margin = new Thickness(0, 4, 0, 0); cWater.Padding = new Thickness(22, 14, 22, 26);
+    static Grid Clock(TextBlock value, string icon, double maxSize)
+    {
+        var row = K.Cols("auto", "auto");
+        row.HorizontalAlignment = HorizontalAlignment.Center;
+        row.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(value);
+        row.Children.Add(Ico.Make(icon, 21, value.Foreground, 1.8).At(col: 1).M(6).Vc());
+        var slot = new Grid();
+        slot.Children.Add(row);
+        // Ajuste por espaço disponível e quantidade de dígitos, sem escalar a tinta.
+        int lastLength = value.Text.Length;
+        void Fit()
+        {
+            if (slot.ActualWidth <= 0 || slot.ActualHeight <= 0) return;
+            double em = value.Text.Sum(c => c is ':' or '.' ? .32 : .68);
+            double size = Math.Min(maxSize, Math.Min((slot.ActualWidth - 28) / em, slot.ActualHeight / 1.25));
+            value.FontSize = K.Snap(Math.Max(12, Math.Floor(size)));
+        }
+        slot.SizeChanged += (_, _) => Fit();
+        value.SizeChanged += (_, _) =>
+        {
+            if (lastLength == value.Text.Length) return;
+            lastLength = value.Text.Length;
+            Fit();
+        };
+        return slot;
+    }
 
-        // Cronômetro do tamanho do conteúdo (as voltas preenchem o que sobrar dele), e a água fica com o resto da
-        // coluna: os dois dividiam a altura em estrela e o cronômetro parado virava um cartão com meio vazio.
-        var right = K.Rows("auto", "*");
-        right.Margin = new Thickness(4, 0, 0, 0);
-        right.Children.Add(cWatch);
-        right.Children.Add(cWater.At(row: 1));
+    static Grid Countdown(Grid blocks, TextBlock value, TextBlock caption, string icon)
+    {
+        var body = K.Cols("3*", "2*");
+        body.MaxHeight = 112;
+        body.Children.Add(blocks);
+        var clock = K.Rows("18", "*", "18");
+        clock.Margin = new Thickness(K.Gap, 0, 0, 0);
+        clock.Children.Add(Clock(value, icon, 54).At(row: 1));
+        caption.HorizontalAlignment = HorizontalAlignment.Center;
+        clock.Children.Add(caption.At(row: 2));
+        body.Children.Add(clock.At(col: 1));
+        return body;
+    }
 
-        cols.Children.Add(cPomo);
-        cols.Children.Add(cTimer.At(col: 1));
-        cols.Children.Add(right.At(col: 2));
-        _cards = new[] { cPomo, cTimer, cWatch, cWater };
+    readonly List<Button> _triggers = new();
+    readonly List<Button> _choices = new();
+    int _choice;
+
+    FrameworkElement Setting(string label, TextBlock value, int column, double opticalX)
+    {
+        var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+        var title = K.T(label, 9.5, K.Dim);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        sp.Children.Add(title);
+        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(opticalX, 3, -opticalX, 0) };
+        row.Children.Add(value);
+        if (column < 3)
+        {
+            row.Children.Add(Ico.Make("chevron-down", 9, Orange, 1.8).M(4, 0, 0, 0).Vc());
+            sp.Children.Add(row);
+            var host = new Button { Style = K.Ghost, Tag = new CornerRadius(6), Padding = new Thickness(0, 1, 0, 1), Content = sp, HorizontalAlignment = HorizontalAlignment.Center };
+            FK.Accessible(host, label);
+            FK.SetOwnsArrows(host, true);
+            _triggers.Add(host);
+            host.Click += (_, _) => OpenPicker(column);
+            host.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key is not (Key.Up or Key.Down)) return;
+                e.Handled = true;
+                OpenPicker(column);
+            };
+            return host;
+        }
+        sp.Children.Add(row);
+        return sp;
+    }
+
+    void BuildPomo()
+    {
+        var blocks = BuildBlocks(_pBlocks, m =>
+        {
+            if (F.Pomo.Running) return;
+            Settings.Current.FocusMinutes = m;
+            Settings.Apply(SettingsChange.Behavior);
+            RefreshPomo();
+        });
+        var main = Countdown(blocks, _pTime, _pPhase, "hourglass");
+        _pPomo.Children.Add(main);
+
+        var opts = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+        for (int i = 0; i < 4; i++) opts.ColumnDefinitions.Add(new ColumnDefinition());
+        var cols = new (string, TextBlock)[]
+        {
+            ("Pausa curta", _pShortV), ("Pausa longa", _pLongV),
+            ("Por pausa longa", _pCyclesV), ("Concluídas hoje", _pDoneV)
+        };
+        for (int i = 0; i < cols.Length; i++)
+        {
+            _picker.ColumnDefinitions.Add(new ColumnDefinition());
+            // A seta nas duas colunas centrais deixa a tinta 1 px à esquerda a 125%.
+            opts.Children.Add(Setting(cols[i].Item1, cols[i].Item2, i, i is 1 or 2 ? .8 : 0).At(col: i));
+        }
+        _pPomo.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
+        _pPomo.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(main, 0);
+        _pPomo.Children.Add(opts.At(row: 1));
+        _pPomo.Children.Add(_picker);
+        Root.PreviewMouseDown += (_, _) =>
+        {
+            if (_trigger != null && !_picker.IsMouseOver && !_trigger.IsMouseOver) ClosePicker();
+        };
+        Root.PreviewKeyDown += PickerKeys;
+    }
+
+    // A lista cabe dentro da ilha, acima do campo. Nenhuma janela extra recebe foco.
+    internal void OpenPicker(int column)
+    {
+        if (_tab != 1 || column < 0 || column >= _triggers.Count) return;
+        var button = _triggers[column];
+        bool closing = _trigger == button;
+        ClosePicker();
+        if (closing) return;
+        _trigger = button;
+        var cfg = Settings.Current;
+        int[] options = column switch { 0 => [5, 10, 15], 1 => [15, 20, 30], _ => [2, 3, 4, 5, 6] };
+        int current = column switch { 0 => cfg.ShortBreakMinutes, 1 => cfg.LongBreakMinutes, _ => cfg.SessionsBeforeLongBreak };
+        _choice = Math.Max(0, Array.IndexOf(options, current));
+        var rows = new StackPanel();
+        foreach (int option in options)
+        {
+            bool selected = option == current;
+            string text = column == 2 ? option.ToString(Pt) : $"{option} min";
+            var row = AyaKit.Pill(text, () =>
+            {
+                ClosePicker(true);
+                if (column == 0) cfg.ShortBreakMinutes = option;
+                else if (column == 1) cfg.LongBreakMinutes = option;
+                else cfg.SessionsBeforeLongBreak = option;
+                Settings.Apply(SettingsChange.Behavior);
+                RefreshPomo();
+            }, selected ? Orange : K.Fg, Brushes.Transparent, 24, 11.5);
+            // A tinta de “10 min” fica 1 px à direita do centro a 125%.
+            if (option == 10 && row.Content is TextBlock textLabel)
+                textLabel.Margin = new Thickness(-.8, 0, .8, 0);
+            System.Windows.Automation.AutomationProperties.SetItemStatus(row, selected ? "Selecionado" : "");
+            FK.SetOwnsArrows(row, true);
+            _choices.Add(row);
+            rows.Children.Add(row);
+        }
+        var list = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+        var panel = new Border
+        {
+            Background = K.CardStrong, BorderBrush = K.StrokeHi, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12), Padding = new Thickness(4), Child = list,
+            VerticalAlignment = VerticalAlignment.Bottom
+        };
+        _picker.Children.Add(panel.At(col: column));
+        _picker.Visibility = Visibility.Visible;
+        if (button.IsKeyboardFocusWithin) _choices[_choice].Focus();
+    }
+
+    void PickerKeys(object sender, KeyEventArgs e)
+    {
+        if (_trigger == null) return;
+        if (e.Key is Key.Escape or Key.Tab)
+        {
+            ClosePicker(true);
+            e.Handled = true;
+        }
+        else if (e.Key is Key.Down or Key.Up)
+        {
+            _choice = (_choice + (e.Key == Key.Down ? 1 : -1) + _choices.Count) % _choices.Count;
+            _choices[_choice].Focus();
+            _choices[_choice].BringIntoView();
+            e.Handled = true;
+        }
+    }
+
+    void ClosePicker(bool restore = false)
+    {
+        if (_trigger == null) return;
+        if (restore && _picker.IsKeyboardFocusWithin) _trigger.Focus();
+        _trigger = null;
+        _picker.Visibility = Visibility.Collapsed;
+        _picker.Children.Clear();
+        _choices.Clear();
+    }
+
+    void BuildTimer()
+    {
+        var blocks = BuildBlocks(_tBlocks, m =>
+        {
+            if (F.Timer.Running) return;
+            F.TimerSet(m);
+            RefreshTimer();
+        });
+        _tTime.Cursor = Cursors.SizeNS;
+        _tTime.ToolTip = "Role o mouse ou use ↑↓ (Shift = de 5 em 5)";
+        FK.Focusable(_tTime, "Timer: minutos");
+        FK.SetOwnsArrows(_tTime, true);
+        _tTime.PreviewMouseWheel += (_, e) => { if (Adjust(true, e.Delta > 0 ? 1 : -1)) e.Handled = true; };
+        _tTime.KeyDown += (_, e) =>
+        {
+            int dir = e.Key switch { Key.Up or Key.Right => 1, Key.Down or Key.Left => -1, _ => 0 };
+            if (dir == 0) return;
+            e.Handled = true;
+            Adjust(true, dir);
+        };
+        var main = Countdown(blocks, _tTime, K.T("Timer", 10.5, K.Dim), "timer");
+        _pTimer.Children.Add(main);
+        var hint = K.T("Role o mouse ou use ↑↓ para ajustar", 10, K.Dim);
+        hint.HorizontalAlignment = HorizontalAlignment.Center;
+        _pTimer.Children.Add(hint.At(row: 1));
+        _pTimer.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
+        _pTimer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+    }
+
+    void BuildWatch()
+    {
+        var layout = K.Cols("3*", "2*");
+        var watch = K.Rows("*", "auto", "*");
+        var time = Clock(_wTime, "timer", 60);
+        time.Height = 80;
+        watch.Children.Add(time.At(row: 1));
+        var lap = AyaKit.Pill("Registrar volta", () => F.WatchLap(), K.Fg, K.CardStrong, 28, 11, 12);
+        lap.HorizontalAlignment = HorizontalAlignment.Center;
+        lap.VerticalAlignment = VerticalAlignment.Top;
+        watch.Children.Add(lap.At(row: 2));
+        layout.Children.Add(watch);
+        var scroll = K.Scroll(_wLaps);
+        scroll.Margin = new Thickness(K.Gap, 0, 0, 0);
+        layout.Children.Add(scroll.At(col: 1));
+        _pWatch.Children.Add(layout);
+    }
+
+    void BuildWater()
+    {
+        var ringGrid = new Grid { Width = 112, Height = 112, VerticalAlignment = VerticalAlignment.Center };
+        ringGrid.Children.Add(_surface);
+        ringGrid.Children.Add(_wRing);
+        // Compensação de 2 px a 125% para a linha de base da Inter no contador.
+        var center = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, -1.6, 0, 1.6) };
+        _wLiters.HorizontalAlignment = HorizontalAlignment.Center;
+        _wGoal.HorizontalAlignment = HorizontalAlignment.Center;
+        center.Children.Add(_wLiters);
+        center.Children.Add(_wGoal.M(0, 1, 0, 0));
+        ringGrid.Children.Add(center);
+
+        var right = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(22, 0, 0, 0) };
+        var pctRow = new StackPanel { Orientation = Orientation.Horizontal };
+        pctRow.Children.Add(_wPct.Vc());
+        pctRow.Children.Add(K.T("da meta de hoje", 10.5, K.Dim).M(8, 0, 0, 0).Vc());
+        right.Children.Add(pctRow);
+        right.Children.Add(_wLeft.M(0, 6, 0, 0));
+
+        right.Children.Add(_week);
+
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 16, 0, 0) };
+        btns.Children.Add(AyaKit.Pill("+ 250 ml", () =>
+        {
+            int g = W.Glasses, goal = W.Goal;
+            if (g >= goal) return;
+            W.Set(g + 1);
+            RefreshWater();
+        }, Blue, AyaKit.Soft(Blue), 30, 12, 14));
+        // Meta editável no próprio bloco da água: − / + num copo (250 ml), de 1 a 12 copos.
+        _wGoalMinus = AyaKit.Circle("minus", "Diminuir meta de água", () => StepGoal(-1), 30, K.CardStrong, K.Dim, 14);
+        _wGoalLabel.VerticalAlignment = VerticalAlignment.Center;
+        _wGoalLabel.Margin = new Thickness(7, 0, 7, 0);
+        _wGoalPlus = AyaKit.Circle("plus", "Aumentar meta de água", () => StepGoal(1), 30, K.CardStrong, K.Dim, 14);
+        var goalBox = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        goalBox.Children.Add(_wGoalMinus);
+        goalBox.Children.Add(_wGoalLabel);
+        goalBox.Children.Add(_wGoalPlus);
+        btns.Children.Add(goalBox);
+        _wBell = AyaKit.Circle("bell", "Lembretes de água", () => W.SetReminders(!W.Reminders), 30, K.CardStrong, K.Dim, 14);
+        _wBell.Margin = new Thickness(8, 0, 0, 0);
+        btns.Children.Add(_wBell);
+        right.Children.Add(btns);
+
+        var main = K.Cols("auto", "*");
+        main.Children.Add(ringGrid);
+        main.Children.Add(right.At(col: 1));
+        _pWater.Children.Add(main);
+    }
+
+    bool Adjust(bool minutes, int dir)
+    {
+        if (F.Timer.Running || dir == 0) return false;
+        int step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 5 : 1;
+        F.TimerAdjust(dir * step, 0);
+        RefreshTimer();
+        return true;
+    }
+
+    void OnStart()
+    {
+        switch (_tab)
+        {
+            case 0: F.TimerToggle(); break;
+            case 1: F.PomoToggle(); break;
+            case 2: F.WatchToggle(); break;
+        }
+        Refresh();
+    }
+
+    void OnReset()
+    {
+        switch (_tab)
+        {
+            case 0: F.TimerReset(); break;
+            case 1: F.PomoReset(); break;
+            case 2: _watchTouched = false; F.WatchReset(); break;
+        }
+        Refresh();
+    }
+
+    void StepGoal(int delta)
+    {
+        int goal = Math.Clamp(W.Goal, 1, 12);
+        if (goal + delta is < 1 or > 12) return;
+        W.SetGoal(goal + delta);
+    }
+
+    internal void SelectTab(int i)
+    {
+        if (i < 0 || i >= _panels.Length) return;
+        int prev = _tab;
+        bool changed = i != prev;
+        ClosePicker();
+        _tab = i;
+        _tabs.Select(i);
+        bool animate = changed && _shown && Settings.Current.Animations && !SystemMotion.Reduced;
+        double dir = i > prev ? 1 : -1;
+        for (int k = 0; k < _panels.Length; k++)
+        {
+            var panel = _panels[k];
+            var shift = (TranslateTransform)panel.RenderTransform;
+            if (k == i)
+            {
+                Panel.SetZIndex(panel, 1);
+                panel.Visibility = Visibility.Visible;
+                if (animate)
+                {
+                    // A aba nova entra deslizando no sentido do índice e assentando com a mola.
+                    MotionEngine.Jump(panel, UIElement.OpacityProperty, 0);
+                    MotionEngine.Jump(shift, TranslateTransform.XProperty, dir * 14);
+                    MotionEngine.To(panel, UIElement.OpacityProperty, 1, Tz.Springs.Fade);
+                    MotionEngine.To(shift, TranslateTransform.XProperty, 0, Tz.Springs.Content);
+                }
+                else
+                {
+                    MotionEngine.Jump(panel, UIElement.OpacityProperty, 1);
+                    MotionEngine.Jump(shift, TranslateTransform.XProperty, 0);
+                }
+            }
+            else if (panel.Visibility == Visibility.Visible)
+            {
+                Panel.SetZIndex(panel, 0);
+                if (animate)
+                {
+                    int leaving = k;
+                    MotionEngine.To(panel, UIElement.OpacityProperty, 0, Tz.Springs.Exit, 0, () =>
+                    {
+                        if (_tab == leaving) return;      // voltou para ela durante a saída: não recolher
+                        panel.Visibility = Visibility.Collapsed;
+                        MotionEngine.Jump(panel, UIElement.OpacityProperty, 1);
+                        MotionEngine.Jump(shift, TranslateTransform.XProperty, 0);
+                    });
+                    MotionEngine.To(shift, TranslateTransform.XProperty, -dir * 10, Tz.Springs.Exit);
+                }
+                else
+                {
+                    panel.Visibility = Visibility.Collapsed;
+                    MotionEngine.Jump(panel, UIElement.OpacityProperty, 1);
+                    MotionEngine.Jump(shift, TranslateTransform.XProperty, 0);
+                }
+            }
+        }
+        _timerAction.Visibility = i == 3 ? Visibility.Collapsed : Visibility.Visible;
+        if (i != 3)
+            _timerAction.SetResetLabel(i switch
+            {
+                1 => "Reiniciar Pomodoro",
+                2 => "Zerar cronômetro e limpar voltas",
+                _ => "Reiniciar timer"
+            });
+        SyncAction(false);
+        Refresh();
     }
 
     public override void Shown()
     {
+        if (_shown) return;
         _shown = true;
-        W.Changed += OnWater;
-        BuildDrops();
-        _lastGlasses = W.Glasses;
-        _ringS.Snap(F.Pomo.Progress);
-        _glowS.Snap(F.Pomo.Running ? 1 : 0);
-        _resetS.Snap(F.Timer.Touched ? 1 : 0);
-        _lastP = _lastT = _lastS = null; _lastChip = -2; _lastLaps = -1; _lastPhase = null;
-        SyncWater(true);
-        F.Tick += OnTick;
-        Frame(0);
-        Hook();
+        _header.Start();
+        F.Tick += OnTick; W.Changed += OnWater;
+        Refresh();
     }
 
     public override void Hidden()
     {
-        _shown = false;
-        W.Changed -= OnWater;
-        F.Tick -= OnTick;
-        if (_hooked) { MotionHost.Detach(this); _hooked = false; }
-    }
-
-    void Hook()
-    {
-        if (_hooked) return;
-        _hooked = true;
-        MotionHost.Attach(this);
-    }
-
-    /// <summary>
-    /// Passo por quadro. Só continua registrado enquanto algo se move ou um relógio está correndo:
-    /// com a página parada o laço se desliga e a CPU volta a zero (antes eram 60 quadros por segundo sempre).
-    /// </summary>
-    public bool Step(double dt)
-    {
-        if (!_shown) { _hooked = false; return false; }
-        Frame(dt);
-        if (Busy) return true;
-        _hooked = false;   // o MotionHost remove o sink ao receber false: sem isto Hook() nunca reanexava
-        return false;
-    }
-
-    bool Busy =>
-        !(_ringS.Settled && _glowS.Settled && _resetS.Settled
-          && _popP.S.Settled && _popT.S.Settled && _popS.S.Settled && _popW.S.Settled)
-        || F.Pomo.Running || F.Timer.Running || F.Watch.Running;
-
-    void OnTick()
-    {
         if (!_shown) return;
-        Frame(0);          // atualiza o texto uma vez; se nada se move, o laço se desliga sozinho
-        Hook();
+        _shown = false;
+        _surface.Set(_wRingTarget, false);
+        _week.Set(W.DrinkingDaysMask, false);
+        if (double.IsFinite(_wRingTarget))
+            MotionEngine.Jump(_wRing, RingArc.ValueProperty, _wRingTarget);
+        ClosePicker();
+        SyncAction(false);
+        _pBlocks.Set(Settings.Current.FocusMinutes / Cell, false);
+        _tBlocks.Set(F.Timer.Minutes / Cell, false);
+        _header.Stop();
+        F.Tick -= OnTick; W.Changed -= OnWater;
     }
 
-    void OnWater()
+    void OnTick() { if (_shown) Refresh(); }
+    void OnWater() { if (_shown) Root.Dispatcher.InvokeAsync(RefreshWater); }
+
+    void Refresh()
     {
-        _waterDirty = true;
-        void Apply()
-        {
-            if (!_shown || !_waterDirty) return;
-            SyncWater(false);   // aplica a gota na hora, sem depender de outro evento para gerar quadro
-            Hook();             // reativa o laço para o "pulo" do contador
-        }
-        var d = Root.Dispatcher;
-        if (d.CheckAccess()) Apply(); else d.BeginInvoke(Apply);
+        RefreshPomo();
+        RefreshTimer();
+        RefreshWatch();
+        RefreshWater();
+        SyncAction(_shown);
     }
 
-    // ---------------- helpers ----------------
-    /// <summary>
-    /// Diâmetro do anel a partir do texto que ele envolve. O traço fica a 9,5 DIP da borda do elemento (anel de 5
-    /// centrado com 7 de recuo); somando o degrau de 8 DIP de respiro, o raio nasce da caixa de "25:00"/"Foco".
-    /// Antes ele era metade da altura do cartão: nas ilhas baixas dava 108 DIP e o texto passava do traço. O piso é
-    /// o maior diâmetro que o anel já tinha (160, o teto antigo) e o teto é o espaço do cartão, podendo ocupar o
-    /// respiro interno dele.
-    /// </summary>
-    void FitRing(Grid host)
+    void SyncAction(bool animate)
     {
-        if (host.ActualWidth <= 0) return;
-        double tw = Math.Max(_pTime.ActualWidth, _pPhase.ActualWidth);
-        double th = _pTime.ActualHeight + 2 + _pPhase.ActualHeight;   // 2 = vão entre o tempo e o rótulo
-        double need = 2 * (Math.Max(tw, th) / 2 + 8 + 9.5);
-        double fit = Math.Min(host.ActualWidth + 16, host.ActualHeight * 0.66);
-        double d = Math.Round(Math.Min(Math.Max(160, need), Math.Max(96, fit)));
-        if (Math.Abs(_ring.Width - d) > 0.6) _ring.Width = _ring.Height = d;
+        ClockBase? clock = _tab switch { 0 => F.Timer, 1 => F.Pomo, 2 => F.Watch, _ => null };
+        _timerAction.Set(clock?.Running == true, clock?.Touched == true, animate && clock != null);
     }
 
-    static TimeSpan Ceil(TimeSpan t) => TimeSpan.FromSeconds(Math.Ceiling(Math.Max(0, t.TotalSeconds)));
-    static void Set(TextBlock t, string s) { if (t.Text != s) t.Text = s; }
+    void RefreshPomo()
+    {
+        var pm = F.Pomo; var cfg = Settings.Current;
+        _pTime.Text = FocusService.FormatRemaining(pm.Remaining);
+        _pPhase.Text = pm.PhaseLabel;
+        _pBlocks.Set(cfg.FocusMinutes / Cell, _shown && _tab == 1);
+        _pShortV.Text = $"{cfg.ShortBreakMinutes} min";
+        _pLongV.Text = $"{cfg.LongBreakMinutes} min";
+        _pCyclesV.Text = $"{cfg.SessionsBeforeLongBreak}";
+        int done = F.History.MinutesOn(DateOnly.FromDateTime(DateTime.Today)) / Math.Max(1, cfg.FocusMinutes);
+        _pDoneV.Text = $"{done}";
+    }
+
+    void RefreshTimer()
+    {
+        _tTime.Text = FocusService.FormatRemaining(F.Timer.Remaining);
+        _tBlocks.Set(F.Timer.Minutes / Cell, _shown && _tab == 0);
+    }
+
     static string Fmt2(TimeSpan t) => $"{(int)t.TotalMinutes}:{t.Seconds:00}.{t.Milliseconds / 10:00}";
 
-    void SetPlay(Button b, bool running, Brush fg, double size)
+    void RefreshWatch()
     {
-        b.Content = K.Glyph(running ? "\uE769" : "\uE768", size, fg);
-    }
-
-    // 1,45 ≈ 17,3 DIP de desenho: é o tamanho da gota da referência (26 px @1,5).
-    const double DropScale = 1.45;
-
-    void BuildDrops()
-    {
-        int goal = W.Goal;
-        if (_drops.Count == goal && _dropsHost.Children.Count == goal) return;
-        _drops.Clear(); _dropsHost.Children.Clear();
-        for (int i = 0; i < goal; i++)
-        {
-            int n = i + 1;
-            var d = new DropGlyph { HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, Width = double.NaN, Height = double.NaN, VisualScale = DropScale };
-            d.Clicked = () => W.Set(W.Glasses == n ? n - 1 : n);
-            _drops.Add(d); _dropsHost.Children.Add(d);
-        }
-        _dropsHost.Columns = goal;
-        FitDrops();
-    }
-
-    /// <summary>Põe o primeiro e o último traço da fileira de gotas nas bordas do conteúdo do cartão, para a dica
-    /// (lâmpada + texto) cair exatamente sob eles. Só recalcula quando a largura muda de verdade.</summary>
-    void FitDrops()
-    {
-        double w = _dropsHost.Parent is FrameworkElement host ? host.ActualWidth : 0;
-        int n = _drops.Count;
-        if (w <= 0 || n < 2) return;
-        double ink = _drops[0].InkWidth;
-        if (w <= ink + 4) return;
-        double cell = (w - ink) / (n - 1);
-        double inset = Math.Max(0, (cell - ink) / 2);
-        var m = new Thickness(-inset, 0, -inset, 0);
-        if (Math.Abs(_dropsHost.Margin.Left - m.Left) > 0.25) _dropsHost.Margin = m;
-    }
-
-    void SyncWater(bool snap)
-    {
-        _waterDirty = false;
-        BuildDrops();
-        int g = W.Glasses, goal = W.Goal;
-        Set(_wCount, $"{g} de {goal}");
-        for (int i = 0; i < _drops.Count; i++)
-        {
-            bool filled = i < g;
-            double delay = filled ? Math.Max(0, i - _lastGlasses) * 0.05 : Math.Max(0, _lastGlasses - 1 - i) * 0.03;
-            _drops[i].SetFilled(filled, !snap, delay);
-        }
-        if (!snap && g != _lastGlasses) _popW.Hit(1.16);
-        _lastGlasses = g;
-        if (snap) _sw.SnapTo(W.Reminders); else _sw.IsOn = W.Reminders;
-        Set(_wHint, W.Reminders ? $"Toque numa gota a cada copo. Lembrete a cada {W.ReminderMinutes} min." : "Toque numa gota a cada copo.");
-    }
-
-    void RebuildLaps(StopwatchClock sw)
-    {
-        _lapList.Children.Clear();
+        var sw = F.Watch;
+        if (sw.Running || sw.Touched) _watchTouched = true;
+        _wTime.Text = _watchTouched ? Fmt2(sw.Elapsed) : "0:00.00";
+        if (_wLaps.Children.Count > 0 && _lastLapCount == sw.Laps.Count) return;
+        _lastLapCount = sw.Laps.Count;
+        _wLaps.VerticalAlignment = sw.Laps.Count == 0 ? VerticalAlignment.Center : VerticalAlignment.Top;
+        _wLaps.Children.Clear();
         if (sw.Laps.Count == 0)
         {
-            _lapList.Children.Add(K.T("As voltas aparecem aqui", 10.5, K.Label).M(0, 4, 0, 0));
+            _wLaps.Children.Add(K.T("As voltas aparecem aqui", 10.5, K.Dim));
             return;
         }
         for (int i = sw.Laps.Count - 1; i >= 0; i--)
         {
             var prev = i > 0 ? sw.Laps[i - 1] : TimeSpan.Zero;
             var row = K.Cols("*", "auto");
-            row.Margin = new Thickness(0, 0, 0, 3);
-            row.Children.Add(K.T($"Volta {i + 1}", 10.5, K.Label));
-            row.Children.Add(FK.Mono(Fmt2(sw.Laps[i] - prev), 10.5, i == sw.Laps.Count - 1 ? K.Fg : K.Label, false).At(col: 1));
-            _lapList.Children.Add(row);
+            row.Margin = new Thickness(0, 0, 0, 4);
+            row.Children.Add(K.T($"Volta {i + 1}", 11, K.Dim));
+            row.Children.Add(FK.Mono(Fmt2(sw.Laps[i] - prev), 11, i == sw.Laps.Count - 1 ? K.Fg : K.Dim, false).At(col: 1));
+            _wLaps.Children.Add(row);
         }
-        if (_lastLaps != -1) K.FadeIn(_lapList.Children[0], 0, 6);
     }
 
-    // ---------------- frame ----------------
-    void Frame(double dt)
+    static string Liters(double v) => v.ToString("0.##", Pt) + " L";
+
+    void RefreshWater()
     {
-        // Texto não precisa ser reformatado a cada quadro: 16 Hz é mais que suficiente e evita alocação.
-        _textAcc += dt;
-        bool text = dt <= 0 || _textAcc >= 0.06;
-        if (text) _textAcc = 0;
-
-        var f = F;
-        if (_waterDirty) SyncWater(false);
-
-        // Pomodoro
-        var pm = f.Pomo;
-        bool pRun = pm.Running;
-        if (text)
+        int g = W.Glasses, goal = W.Goal;
+        double liters = g * 0.25, goalL = goal * 0.25;
+        _wLiters.Text = Liters(liters);
+        _wGoal.Text = $"de {Liters(goalL)}";
+        bool visible = _shown && _tab == 3;
+        bool animate = visible && Settings.Current.Animations && !SystemMotion.Reduced;
+        double pct = Math.Clamp(g / (double)goal, 0, 1);
+        if (double.IsNaN(_wRingTarget) || Math.Abs(pct - _wRingTarget) > 0.0005
+            || (!animate && MotionEngine.IsAnimating(_wRing, RingArc.ValueProperty)))
         {
-            Set(_pTime, K.Fmt(Ceil(pm.Remaining)));
-            Set(_pPhase, pm.PhaseLabel);
-            var cfg = Settings.Current;
-            Set(_pFoot, pm.Phase == FocusPhase.Focus ? $"{cfg.FocusMinutes}m foco / {cfg.ShortBreakMinutes}m pausa" : pm.Phase == FocusPhase.ShortBreak ? "Respire fundo" : "Pausa longa merecida");
-            Set(_pHist, f.History.Describe(DateOnly.FromDateTime(DateTime.Now)));
+            if (animate && !double.IsNaN(_wRingTarget))
+                MotionEngine.To(_wRing, RingArc.ValueProperty, pct, Tz.Springs.Liquid);
+            else
+                MotionEngine.Jump(_wRing, RingArc.ValueProperty, pct);
+            _wRingTarget = pct;
         }
-        if (pRun != _lastP) { _pPlayGlyph.Text = pRun ? "\uE769" : "\uE768"; if (_lastP != null) _popP.Hit(); _lastP = pRun; }
-        // Comparação de enum em vez de ToString(): isto roda a cada quadro e a string só servia para detectar mudança.
-        if (pm.Phase != _lastPhase) { if (_lastPhase != null) _popP.Hit(1.2); _lastPhase = pm.Phase; }
-        _ringS.To(pm.Progress, 0, 90, 17);
-        _ringS.Step(dt);
-        _ring.Progress = _ringS.Value;
-        _glowS.To(pRun ? 1 : 0, 0, 120, 14); _glowS.Step(dt);
-        _ring.Glow = _glowS.Value;
-
-        // Timer
-        var tm = f.Timer;
-        bool tRun = tm.Running;
-        if (text) Set(_tTime, K.Fmt(Ceil(tm.Remaining)));
-        int chip = tm.Minutes == 5 && tm.Seconds == 0 ? 0 : tm.Minutes == 10 && tm.Seconds == 0 ? 1 : tm.Minutes == 25 && tm.Seconds == 0 ? 2 : -1;
-        if (chip != _lastChip) { _chips.Select(chip, _lastChip != -2); _lastChip = chip; }
-        bool touched = tm.Touched;
-        if (tRun != _lastT || touched != _lastTTouched)
-        {
-            string label = tRun ? "Pausar" : touched ? "Continuar" : "Iniciar";
-            FK.SetPillContent(_tStart, label, tRun ? "\uE769" : "\uE768", K.Accent);
-            if (_lastT != null && tRun != _lastT) _popT.Hit(1.12);
-            _lastT = tRun; _lastTTouched = touched;
-        }
-        _resetS.To(touched ? 1 : 0, 0, 380, 17); _resetS.Step(dt);
-        double rr = Math.Clamp(_resetS.Value, 0, 1.12);
-        // A coluna reserva o botão MAIS o recuo esquerdo: com só 32 px o alvo de 32 px era espremido pelo Grid.
-        _cancelCol.Width = new GridLength((32 + 6) * Math.Min(1, Math.Max(0, rr)));
-        _tReset.Margin = new Thickness(6 * Math.Clamp(rr, 0, 1), 0, 0, 0);
-        _tReset.Opacity = Math.Clamp(rr, 0, 1);
-        _tReset.IsHitTestVisible = rr > 0.6;
-
-        // Cronômetro
-        var sw = f.Watch;
-        bool sRun = sw.Running;
-        if (text)
-        {
-            if (sRun || sw.Touched || _lastS == null) Set(_sTime, Fmt2(sw.Elapsed));
-            else Set(_sTime, "0:00.00");
-        }
-        if (sRun != _lastS) { SetPlay(_sPlay, sRun, K.Ink, 13); if (_lastS != null) _popS.Hit(1.1); _lastS = sRun; }
-        _sFlag.Opacity = sRun ? 1 : 0.35;
-        int laps = sw.Laps.Count;
-        if (laps != _lastLaps)
-        {
-            RebuildLaps(sw);
-            _lastLaps = laps;
-        }
-
-        // Pops
-        _popP.Step(dt); _popT.Step(dt); _popS.Step(dt); _popW.Step(dt);
+        _wPct.Text = $"{Math.Round(g * 100.0 / goal)}%";
+        double left = Math.Max(0, goalL - liters);
+        _wLeft.Text = left <= 0.001 ? "meta de hoje concluída" : $"faltam {Liters(left)}";
+        _wGoalLabel.Text = $"Meta {Liters(goalL)}";
+        _wGoalMinus.IsEnabled = goal > 1;
+        _wGoalPlus.IsEnabled = goal < 12;
+        _wGoalMinus.Opacity = goal > 1 ? 1 : .4;
+        _wGoalPlus.Opacity = goal < 12 ? 1 : .4;
+        _surface.Set(pct, animate);
+        _week.Set(W.DrinkingDaysMask, animate);
+        _wBell.Content = Ico.Make("bell", 14, W.Reminders ? Blue : K.Dim, 1.8);
+        ToolTipService.SetToolTip(_wBell, W.Reminders ? "Lembretes de água ligados" : "Lembretes de água desligados");
     }
 }

@@ -1,0 +1,260 @@
+using System.Windows.Automation;
+using System.Windows.Shapes;
+
+namespace TzIsland;
+
+/// <summary>
+/// Peças do layout de páginas inspirado no app de referência (Aya Notch): barra superior com anel, data, relógio
+/// e botão de fixar; cartões escuros; abas com sublinhado; botões em pílula e em círculo. Usa só os tokens K.*
+/// (o acento de cada página sai de K.Orange/K.Sky/K.Accent/K.Red) e mantém a barra lateral do TzIsland.
+/// </summary>
+public static class AyaKit
+{
+    public static readonly CultureInfo Pt = new("pt-BR");
+
+    /// <summary>Versão translúcida de um token de cor (fundo suave de pílula/cartão).</summary>
+    public static Brush Soft(Brush b, byte alpha = 0x26)
+    {
+        if (ReferenceEquals(b, K.Accent)) return K.AccentTint(alpha);
+        var c = ((SolidColorBrush)b).Color;
+        var s = new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
+        s.Freeze();
+        return s;
+    }
+
+    public static Border Card(UIElement child, double pad = 16, double radius = 20) => new()
+    {
+        Background = K.Card, BorderBrush = K.CardStroke, BorderThickness = new Thickness(1),
+        CornerRadius = new CornerRadius(radius), Padding = new Thickness(pad), Child = child
+    };
+
+    /// <summary>Caixa com contorno tracejado (estado vazio da Prateleira). Border não traceja: o traço é um Rectangle.</summary>
+    public static Border Dashed(UIElement child, double radius = 18)
+    {
+        var g = new Grid();
+        g.Children.Add(new Rectangle
+        {
+            Stroke = K.Stroke, StrokeThickness = 1, StrokeDashArray = new DoubleCollection { 4, 4 },
+            RadiusX = radius, RadiusY = radius, Fill = Brushes.Transparent, IsHitTestVisible = false
+        });
+        g.Children.Add(child);
+        return new Border { Child = g };
+    }
+
+    public static Button Pill(string text, Action click, Brush fg, Brush? bg = null, double h = 30, double size = 12, double padX = 14)
+    {
+        var b = new Button
+        {
+            Style = K.Ghost, Height = h, Padding = new Thickness(padX, 0, padX, 0), Tag = new CornerRadius(h / 2),
+            Background = bg ?? Soft(fg), Content = K.Lbl(text, size, fg, true), Cursor = Cursors.Hand
+        };
+        FK.Accessible(b, text);
+        Interaction.Press(b);
+        b.Click += (_, _) => click();
+        return b;
+    }
+
+    public static Button Circle(string icon, string tip, Action click, double size = 30, Brush? bg = null, Brush? fg = null, double iconSize = 14)
+    {
+        var b = new Button
+        {
+            Style = K.Ghost, Width = size, Height = size, Padding = new Thickness(0), Tag = new CornerRadius(size / 2),
+            Background = bg ?? K.CardStrong, Content = Ico.Make(icon, iconSize, fg ?? K.Fg, 1.8), ToolTip = tip, Cursor = Cursors.Hand
+        };
+        FK.Accessible(b, tip);
+        Interaction.Press(b);
+        b.Click += (_, _) => click();
+        return b;
+    }
+
+    public static FrameworkElement TitleLeft(string icon, string title)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        sp.Children.Add(Ico.Make(icon, 14, K.Fg, 1.8).Vc());
+        sp.Children.Add(K.T(title, 13, K.Fg, true).M(7, 0, 0, 0).Vc());
+        return sp;
+    }
+}
+
+/// <summary>
+/// Barra superior das páginas: à esquerda o título (ou um elemento próprio, como a pílula do Início); à direita
+/// o anel verde, a data, o relógio, o botão de fixar a ilha e a marca do app. O relógio só corre entre Start/Stop
+/// (a página chama em Shown/Hidden), então página fechada não acorda a UI.
+/// </summary>
+public sealed class AyaHeader : Grid
+{
+    readonly TextBlock _title, _date, _clock;
+    readonly Button _pin;
+    readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromSeconds(1) };
+    bool _active;
+    Action<SettingsChange>? _onSettings;
+
+    public AyaHeader(string title, UIElement? left = null, params UIElement[] extraRight)
+    {
+        Height = 30;
+        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        _title = K.T(title, 13, K.Fg, true);
+        var leftHost = new Grid { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
+        leftHost.Children.Add(left ?? _title);
+        Children.Add(leftHost);
+
+        var right = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        right.Children.Add(new Ellipse
+        {
+            Width = 15, Height = 15, Stroke = K.Accent, StrokeThickness = 2,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0)
+        });
+        _date = K.T("", 12, K.Dim).Vc();
+        right.Children.Add(_date);
+        _clock = K.Num("", 13, K.Fg).M(14, 0, 0, 0).Vc();
+        right.Children.Add(_clock);
+        foreach (var e in extraRight)
+        {
+            if (e is FrameworkElement fe) fe.VerticalAlignment = VerticalAlignment.Center;
+            right.Children.Add(e);
+        }
+        _pin = new Button
+        {
+            Style = K.Ghost, Width = 26, Height = 26, Padding = new Thickness(0), Tag = new CornerRadius(13),
+            Margin = new Thickness(8, 0, 0, 0), Cursor = Cursors.Hand
+        };
+        Interaction.Press(_pin);
+        _pin.Click += (_, _) =>
+        {
+            Settings.Current.PinIsland = !Settings.Current.PinIsland;
+            Settings.Apply(SettingsChange.Behavior);
+            SyncPin();
+        };
+        right.Children.Add(_pin);
+        right.Children.Add(SettingsWindow.LogoMark(20, 5).M(10, 0, 0, 0).Vc());
+        Children.Add(right.At(col: 1));
+        SyncPin();
+    }
+
+    public void SetTitle(string t) => _title.Text = t;
+
+    public void Start()
+    {
+        if (_active) return;
+        _active = true;
+        Tick();
+        _t.Tick += OnTick; _t.Start();
+        _onSettings = _ => SyncPin();
+        Settings.ChangedKind += _onSettings;
+        SyncPin();
+    }
+
+    public void Stop()
+    {
+        if (!_active) return;
+        _active = false;
+        _t.Stop(); _t.Tick -= OnTick;
+        if (_onSettings != null) { Settings.ChangedKind -= _onSettings; _onSettings = null; }
+    }
+
+    void OnTick(object? s, EventArgs e) => Tick();
+
+    void Tick()
+    {
+        var now = DateTime.Now;
+        _clock.Text = now.ToString("HH:mm", CultureInfo.InvariantCulture);
+        var s = now.ToString("ddd dd MMM yyyy", AyaKit.Pt).Replace(".", "");
+        _date.Text = s.Length > 0 ? char.ToUpper(s[0], AyaKit.Pt) + s[1..] : s;
+    }
+
+    void SyncPin()
+    {
+        bool on = Settings.Current.PinIsland;
+        _pin.Content = Ico.Make("pin", 14, on ? K.Accent : K.Faint, 1.8);
+        _pin.ToolTip = on ? "Soltar ilha (voltar a recolher sozinha)" : "Fixar ilha aberta";
+        AutomationProperties.SetName(_pin, on ? "Soltar ilha" : "Fixar ilha aberta");
+    }
+}
+
+/// <summary>Abas com sublinhado (Timer/Pomodoro/Cronômetro, Notas/Tarefas/…): a ativa fica branca com traço colorido.</summary>
+public sealed class AyaTabs : StackPanel
+{
+    readonly List<(Border Host, TextBlock Text, Border Line)> _items = new();
+    readonly Brush _accent;
+    public event Action<int>? Picked;
+    public int Selected { get; private set; } = -1;
+
+    public AyaTabs(IEnumerable<string> labels, Brush? accent = null)
+    {
+        Orientation = Orientation.Horizontal;
+        _accent = accent ?? K.Accent;
+        int i = 0;
+        foreach (var label in labels)
+        {
+            var text = K.T(label, 12.5, K.Dim, true);
+            var line = new Border { Height = 2, CornerRadius = new CornerRadius(1), Background = Brushes.Transparent, Margin = new Thickness(0, 4, 0, 0) };
+            var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            sp.Children.Add(text);
+            sp.Children.Add(line);
+            var host = new Border { Padding = new Thickness(10, 2, 10, 0), Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = sp };
+            int idx = i++;
+            host.MouseLeftButtonUp += (_, e) => { e.Handled = true; Pick(idx); };
+            host.MouseEnter += (_, _) => { if (idx != Selected) text.Foreground = K.Fg; };
+            host.MouseLeave += (_, _) => { if (idx != Selected) text.Foreground = K.Dim; };
+            host.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { e.Handled = true; Pick(idx); } };
+            FK.Focusable(host, label);
+            _items.Add((host, text, line));
+            Children.Add(host);
+        }
+    }
+
+    public void Select(int i, bool notify = false)
+    {
+        if (i < 0 || i >= _items.Count) return;
+        Selected = i;
+        for (int k = 0; k < _items.Count; k++)
+        {
+            bool on = k == i;
+            _items[k].Text.Foreground = on ? K.Fg : K.Dim;
+            _items[k].Line.Background = on ? _accent : Brushes.Transparent;
+        }
+        if (notify) Picked?.Invoke(i);
+    }
+
+    void Pick(int i) { if (i == Selected) return; Select(i, true); }
+}
+
+/// <summary>Anel de progresso sem texto (Água, Tarefas): trilho K.Track e arco no acento da página.</summary>
+public sealed class RingArc : FrameworkElement
+{
+    /// <summary>Valor animável (0..1) para o preenchimento do anel acompanhar a mola em vez de saltar.</summary>
+    public static readonly DependencyProperty ValueProperty = DependencyProperty.Register(
+        nameof(Value), typeof(double), typeof(RingArc),
+        new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public double Value { get => (double)GetValue(ValueProperty); set => SetValue(ValueProperty, Math.Clamp(value, 0, 1)); }
+    public Brush Stroke { get; set; } = K.Accent;
+    public double Thickness { get; set; } = 8;
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        double s = Math.Min(ActualWidth, ActualHeight), r = s / 2 - Thickness / 2;
+        if (r <= 0) return;
+        var c = new Point(ActualWidth / 2, ActualHeight / 2);
+        dc.DrawEllipse(null, new Pen(K.Track, Thickness), c, r, r);
+        double v = Math.Clamp(Value, 0, 1);
+        if (v <= 0.001) return;
+        var pen = new Pen(Stroke, Thickness) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        double ang = v * 359.9 - 90;
+        var start = new Point(c.X, c.Y - r);
+        var end = new Point(c.X + r * Math.Cos(ang * Math.PI / 180), c.Y + r * Math.Sin(ang * Math.PI / 180));
+        var g = new StreamGeometry();
+        using (var ctx = g.Open())
+        {
+            ctx.BeginFigure(start, false, false);
+            ctx.ArcTo(end, new Size(r, r), 0, v > 0.5, SweepDirection.Clockwise, true, false);
+        }
+        dc.DrawGeometry(null, pen, g);
+    }
+}

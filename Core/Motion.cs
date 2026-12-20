@@ -23,13 +23,36 @@ public sealed class Spring
     /// <summary>Tolerâncias próprias: comprimento em px, razão e opacidade usam valores diferentes.</summary>
     public double Epsilon = 0.01, VelocityEpsilon = 0.02;
     double _delay;
+    double _duration, _elapsed, _from;
+    double? _slope;
+    bool _fade;
 
     public Spring(double v) { Value = Target = v; }
 
-    public bool Settled => _delay <= 0 && Math.Abs(Value - Target) < Epsilon && Math.Abs(Velocity) < VelocityEpsilon;
+    public bool Settled => _duration <= 0 && _delay <= 0 && Math.Abs(Value - Target) < Epsilon && Math.Abs(Velocity) < VelocityEpsilon;
+
+    // Compartilha o passo e o ciclo de vida do MotionLoop com as molas.
+    public Spring Glide(double target, double duration = Tz.Glide.Duration, double delay = 0, bool fade = false)
+    {
+        if (SystemMotion.Reduced || duration <= 0 || Math.Abs(target - Value) < Epsilon)
+        {
+            Snap(target);
+            return this;
+        }
+        if (_duration > 0 && Target == target) return this;
+        _slope = Velocity == 0 ? null : Velocity * duration / (target - Value);
+        _delay = _slope.HasValue ? 0 : delay;
+        _duration = duration;
+        _elapsed = 0;
+        _from = Value;
+        Target = target;
+        _fade = fade;
+        return this;
+    }
 
     public Spring To(double target, double delay = 0, double stiffness = 0, double damping = 0)
     {
+        _duration = 0;
         Target = target;
         _delay = delay;
         if (stiffness > 0) Stiffness = stiffness;
@@ -44,10 +67,10 @@ public sealed class Spring
         return this;
     }
 
-    public void Snap(double v) { Value = Target = v; Velocity = 0; _delay = 0; }
+    public void Snap(double v) { Value = Target = v; Velocity = 0; _delay = _duration = 0; }
 
     /// <summary>Encerra no valor atual (sem saltar): usado quando outra animação assume a propriedade.</summary>
-    public void Cancel() { Target = Value; Velocity = 0; _delay = 0; }
+    public void Cancel() => Snap(Value);
 
     public void Step(double dt)
     {
@@ -56,6 +79,15 @@ public sealed class Spring
         {
             if (_delay >= dt) { _delay -= dt; return; }
             dt -= _delay; _delay = 0;      // a sobra do atraso já é movimento neste mesmo quadro
+        }
+        if (_duration > 0)
+        {
+            _elapsed += dt;
+            if (_elapsed >= _duration - 1e-9 || SystemMotion.Reduced) { Snap(Target); return; }
+            double next = _from + (Target - _from) * Tz.Glide.Progress(_elapsed / _duration, _fade, _slope);
+            Velocity = (next - Value) / dt;
+            Value = next;
+            return;
         }
         var (x, v) = Solve(Value - Target, Velocity, Stiffness, Damping, dt);
         Value = Target + x; Velocity = v;

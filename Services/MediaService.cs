@@ -334,10 +334,14 @@ public sealed class MediaService
             {
                 cover = await LoadAsync(p.Thumbnail, cancellation.Token);
                 if (_stopped || gen != _gen) return;
-                // Chrome manda o próprio logotipo no lugar da arte quando o site não publica uma (é o caso do
-                // YouTube): a URL da aba ativa dá o id e a miniatura vem de i.ytimg.com.
-                if (!Settings.Ephemeral && YouTubeArt.IsChrome(s.SourceAppUserModelId))
-                    cover = await YouTubeArt.CoverAsync(p.Title) ?? cover;
+                // Navegadores mandam o próprio logotipo ou uma miniatura pequena no lugar da arte quando o site
+                // não publica uma (é o caso do YouTube): a aba ativa/sessão dá o id e a miniatura HD vem de i.ytimg.com.
+                if (!Settings.Ephemeral && YouTubeArt.IsBrowser(s.SourceAppUserModelId))
+                {
+                    var video = await YouTubeArt.CoverAsync(p.Title, cancellation.Token);
+                    if (video != null && (cover == null || cover.PixelWidth <= cover.PixelHeight || video.PixelWidth > cover.PixelWidth))
+                        cover = video;
+                }
             }
             if (gen != _gen) return;        // pedido mais novo já partiu: não mistura capa nova com título velho
             cancellation.Token.ThrowIfCancellationRequested();
@@ -383,7 +387,7 @@ public sealed class MediaService
             using var ms = new MemoryStream();   // OnLoad já decodificou: o buffer pode ser liberado ao sair
             await st.CopyToAsync(ms, token);
             ms.Position = 0;
-            return Decode(ms);
+            return await Task.Run(() => Decode(ms), token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch { return null; }
@@ -393,10 +397,19 @@ public sealed class MediaService
     {
         try
         {
+            // Inspeciona apenas o cabeçalho e evita ampliar miniaturas pequenas na decodificação.
+            const int maxEdge = 1280;
+            var frame = BitmapFrame.Create(ms, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+            int width = frame.PixelWidth, height = frame.PixelHeight;
+            ms.Position = 0;
             var b = new BitmapImage();
             b.BeginInit();
             b.CacheOption = BitmapCacheOption.OnLoad;
-            b.DecodePixelWidth = 400;
+            if (Math.Max(width, height) > maxEdge)
+            {
+                if (width >= height) b.DecodePixelWidth = maxEdge;
+                else b.DecodePixelHeight = maxEdge;
+            }
             b.StreamSource = ms;
             b.EndInit();
             b.Freeze();

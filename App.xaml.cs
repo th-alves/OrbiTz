@@ -1,4 +1,4 @@
-﻿using System.Windows.Interop;
+using System.Windows.Interop;
 
 namespace TzIsland;
 
@@ -523,6 +523,35 @@ public partial class App : Application
             return;
         }
 
+        if (Settings.Ephemeral && args.Contains("--sample-event"))
+        {
+            Settings.Current.Modules["productivity"] = true;
+            var start = DateTime.Today.AddHours(14).AddMinutes(30);
+            Svc.Calendar.AddLocal(new CalEvent { Title = "Reunião de equipe", Start = start, End = start.AddHours(1) });
+        }
+        if (args.Contains("--live-timer"))
+        {
+            Settings.Current.Modules["focus"] = true;
+            Settings.Current.TimerMinutes = 10;
+            Svc.Focus.Timer.Start();
+        }
+        if (args.Contains("--live-pomo"))
+        {
+            Settings.Current.Modules["focus"] = true;
+            Svc.Focus.Pomo.Start();
+        }
+        if (args.Contains("--live-watch"))
+        {
+            Settings.Current.Modules["focus"] = true;
+            Svc.Focus.Watch.Start();
+        }
+        // --glasses N: preenche o contador de água (fotografa a página Foco>Água sem depender do uso real).
+        int gl = Array.IndexOf(args, "--glasses");
+        if (gl >= 0 && gl + 1 < args.Length && int.TryParse(args[gl + 1], out var glasses))
+        {
+            Settings.Current.Modules["focus"] = true;
+            Svc.Water.Set(glasses);
+        }
         if (shot.Fixture) { RunFixtures(shot); return; }
         if (shot.Matrix) { RunDpiMatrix(shot); return; }
 
@@ -657,7 +686,7 @@ public partial class App : Application
     {
         var lines = new List<string>
         {
-            $"matriz de DPI · estado {shot.State}{(shot.Page != null ? " · página " + shot.Page : "")} · tamanhos 150x36 / 760x356 · offscreen"
+            $"matriz de DPI · estado {shot.State}{(shot.Page != null ? " · página " + shot.Page : "")} · tamanhos 150x36 / 620x290 · offscreen"
         };
         int failures = 0;
         try
@@ -667,7 +696,7 @@ public partial class App : Application
                 {
                     Settings.Current.Style = style;
                     Settings.Current.CollapsedWidth = 150; Settings.Current.CollapsedHeight = 36;
-                    Settings.Current.ExpandedWidth = 760; Settings.Current.ExpandedHeight = 356;
+                    Settings.Current.ExpandedWidth = AppSettings.DefaultExpandedWidth; Settings.Current.ExpandedHeight = AppSettings.DefaultExpandedHeight;
                     string mode = style == IslandStyle.Floating ? "flutuante" : "classico";
                     // Fora da tela: a janela existe para o WPF medir e desenhar no RenderTargetBitmap, mas
                     // nenhum caso da matriz pisca no monitor de quem está usando o app.
@@ -683,7 +712,12 @@ public partial class App : Application
                     var (pw, ph) = Shot.PixelSize(win.Width, win.Height, scale);
                     var info = Shot.Inspect(path);
                     // Fundo transparente = a janela foi criada mas nada foi desenhado: o arquivo existir não prova nada.
-                    bool ok = info.Width == pw && info.Height == ph && info.Ink >= 0.05;
+                    // Como no smoke, a área reservada para expandir não entra na meta da pílula.
+                    double pillPixels = Settings.Current.CollapsedWidth * Settings.Current.CollapsedHeight * scale * scale;
+                    bool painted = shot.State == "collapsed"
+                        ? pillPixels > 0 && info.Ink * info.Width * info.Height >= pillPixels * 0.5
+                        : info.Ink >= 0.05;
+                    bool ok = info.Width == pw && info.Height == ph && painted;
                     if (!ok) failures++;
                     lines.Add($"{dpi,3}% · {mode,-9} · {win.Width:0}x{win.Height:0} dip · {info.Width}x{info.Height} px (esperado {pw}x{ph}) · tinta {info.Ink:P0} · {Path.GetFileName(path)}{(ok ? "" : "  FALHOU")}");
                     win.Close();
@@ -765,7 +799,7 @@ public partial class App : Application
         Settings.Current.BlurAmount = 0;
         Settings.Current.Style = IslandStyle.Floating;
         Settings.Current.CollapsedWidth = 150; Settings.Current.CollapsedHeight = 36;
-        Settings.Current.ExpandedWidth = 760; Settings.Current.ExpandedHeight = 356;
+        Settings.Current.ExpandedWidth = AppSettings.DefaultExpandedWidth; Settings.Current.ExpandedHeight = AppSettings.DefaultExpandedHeight;
         Settings.Current.CoverContain = false;
         Svc.Media.HasSession = true; Svc.Media.Title = "Fixture"; Svc.Media.Artist = "Sintético"; Svc.Media.App = "Harness";
         try
@@ -774,16 +808,21 @@ public partial class App : Application
             {
                 double sc = dpi / 100.0;
 
-                // 1) Capa 16:9 na página de Mídia expandida: a caixa encolhe para 99 px e a arte preenche sem corte.
+                // 1) Verifica o disco renderizado com arte 16:9 no centro.
                 Svc.Media.Cover = Shot.SyntheticCover(1600, 900);
                 var mw = await FixtureWindow("media");
                 string mp = Shot.Save((FrameworkElement)mw.Content, mw.Width, mw.Height, shot.Dir, $"fixture-dpi{dpi}-media-16x9", sc);
                 var mi = Shot.Inspect(mp);
-                double box = MediaFit.CoverHeight(176, 16, 9, 99, 176);
+                bool discOk = mw.ShotDiscOk();
                 int pw = (int)Math.Ceiling(mw.Width * sc), ph = (int)Math.Ceiling(mw.Height * sc);
-                bool mok = mi.Width == pw && mi.Height == ph && mi.Ink >= 0.05 && Math.Abs(box - 99) < 0.6;
+                bool mok = mi.Width == pw && mi.Height == ph && mi.Ink >= 0.05 && discOk;
                 if (!mok) failures++;
-                lines.Add($"{dpi,3}% · mídia capa 16:9 · caixa {box:0} px · tinta {mi.Ink:P0}{(mok ? "" : "  FALHOU")}");
+                lines.Add($"{dpi,3}% · mídia capa 16:9 · disco centralizado {discOk} · tinta {mi.Ink:P0}{(mok ? "" : "  FALHOU")}");
+                mw.ShotLyrics();
+                mw.UpdateLayout();
+                string lp = Shot.Save((FrameworkElement)mw.Content, mw.Width, mw.Height, shot.Dir, $"fixture-dpi{dpi}-lyrics", sc);
+                var li = Shot.Inspect(lp);
+                if (li.Width != pw || li.Height != ph || li.Ink < .05) failures++;
                 mw.Close();
 
                 // 1b) Início: a mesma capa 16:9 no cartão do player, com o título longo do print do usuário. A medida
@@ -792,9 +831,7 @@ public partial class App : Application
                 Svc.Media.HasSession = true; Svc.Media.Playing = true;   // a foto da página Mídia pode ter zerado a sessão
                 Svc.Media.Cover = Shot.SyntheticCover(1600, 900);
                 Svc.Media.Title = "PASSEI 100 DIAS NA TERRAMAR MAIS ACESSÍVEL DO PLANETA EM MODO APENAS EM MELEE — O FILME";
-                Settings.Current.ExpandedHeight = 430;   // cabe a segunda fileira inteira (faixa de aparelhos e ações)
                 var hw = await FixtureWindow("home");
-                Settings.Current.ExpandedHeight = 356;
                 hw.ShotWeather(31, "Nublado");
                 hw.ShotBrightness();
                 hw.ShotMedia();   // ordem fixa: o título e a capa entram antes da medida, sem depender de evento

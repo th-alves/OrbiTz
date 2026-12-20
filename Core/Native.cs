@@ -16,6 +16,12 @@ internal static class Native
     public const int RGN_OR = 2;              // CombineRgn: une duas regiões (a silhueta é montada retângulo a retângulo)
 
     [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MINMAXINFO
+    {
+        public POINT Reserved, MaxSize, MaxPosition, MinTrackSize, MaxTrackSize;
+    }
+    public const int WM_GETMINMAXINFO = 0x0024;
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] public struct MARGINS { public int L, R, T, B; }
     [StructLayout(LayoutKind.Sequential)]

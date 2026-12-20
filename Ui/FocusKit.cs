@@ -14,21 +14,10 @@ public static class FK
         return Color.FromArgb((byte)(a.A + (b.A - a.A) * t), (byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
     }
 
-    /// <summary>Rim lime do cartão: brilho verde-lima na borda, mais forte em cima (como nas referências).
-    /// Um pincel congelado, desenhado uma vez — nada é recalculado por quadro e não existe blur vivo.</summary>
-    static readonly Brush LimeRim = MakeLimeRim();
-
-    static Brush MakeLimeRim()
+    static readonly Brush AccentRim = new LinearGradientBrush(new GradientStopCollection
     {
-        var g = new LinearGradientBrush(new GradientStopCollection
-        {
-            new GradientStop(Color.FromArgb(0x5C, 0xA5, 0xF5, 0x2B), 0),
-            new GradientStop(Color.FromArgb(0x26, 0xA5, 0xF5, 0x2B), 0.45),
-            new GradientStop(Color.FromArgb(0x14, 0xA5, 0xF5, 0x2B), 1)
-        }, 90);
-        g.Freeze();
-        return g;
-    }
+        K.AccentStop(0x5C, 0), K.AccentStop(0x26, 0.45), K.AccentStop(0x14, 1)
+    }, 90);
 
     /// <summary>Cartão da página: vidro fumê translúcido, halo de topo, rim lime, borda hairline e elevação ao
     /// passar o mouse. Raio, respiro e halo vêm de <see cref="K"/>: é o único material de cartão do app.
@@ -43,7 +32,7 @@ public static class FK
         // aplicar depois (o cartão pode ter respiro próprio), daí o ajuste no primeiro layout.
         var rim = new Border
         {
-            CornerRadius = new CornerRadius(radius + 1), BorderBrush = LimeRim, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(radius + 1), BorderBrush = AccentRim, BorderThickness = new Thickness(1),
             IsHitTestVisible = false
         };
         var stage = glow ? K.GlassStage(child, radius) : child;
@@ -115,6 +104,13 @@ public static class FK
 
     /// <summary>Atalho de leitura para os botões, que são o caso mais comum.</summary>
     public static void Accessible(Button b, string name) => Focusable(b, name);
+
+    /// <summary>O elemento consome ↑/↓ (ex.: roda de minutos do Timer): o atalho global de trocar de página
+    /// não deve agir quando ele tem o foco.</summary>
+    public static readonly DependencyProperty OwnsArrowsProperty =
+        DependencyProperty.RegisterAttached("OwnsArrows", typeof(bool), typeof(FK), new PropertyMetadata(false));
+    public static void SetOwnsArrows(DependencyObject el, bool value) => el.SetValue(OwnsArrowsProperty, value);
+    public static bool GetOwnsArrows(DependencyObject el) => (bool)el.GetValue(OwnsArrowsProperty);
 
     /// <summary>Botão-pílula cheio (branco por padrão), com glifo opcional.</summary>
     public static Button PillButton(string text, string? glyph, Action click, double h = 38, double radius = 19)
@@ -201,16 +197,8 @@ public sealed class RingProgress : FrameworkElement
 
     static Pen Mk(Brush b, double t) => new(b, t) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
 
-    static readonly Brush Arc = K.Accent;
-    // O pincel do arco não muda por quadro: antes um Pen novo era alocado a cada redesenho do anel.
-    static readonly Pen ArcPen = NewArcPen();
-
-    static Pen NewArcPen()
-    {
-        var p = new Pen(Arc, 5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        p.Freeze();
-        return p;
-    }
+    // Congelar a caneta também congelaria o pincel compartilhado.
+    static readonly Pen ArcPen = Mk(K.Accent, 5);
 
     protected override void OnRender(DrawingContext dc)
     {
@@ -231,7 +219,7 @@ public sealed class RingProgress : FrameworkElement
         dc.DrawGeometry(null, ArcPen, g);
         if (_glow > 0.02)
         {
-            var halo = new SolidColorBrush(Color.FromArgb((byte)(110 * _glow), 0xA5, 0xF5, 0x2B));
+            var halo = K.AccentTint((byte)(110 * _glow));
             dc.DrawEllipse(halo, null, end, 6 + 3 * _glow, 6 + 3 * _glow);
         }
     }
@@ -242,7 +230,12 @@ public sealed class Waveform : FrameworkElement
 {
     const int N = 46;
     static readonly double[] Base = BuildBase();
-    static readonly Brush[] Fills = BuildFills();
+    static readonly SolidColorBrush[] Fills = Enumerable.Range(0, N).Select(_ => new SolidColorBrush()).ToArray();
+    static Waveform()
+    {
+        UpdateFills();
+        K.Accent.Changed += (_, _) => UpdateFills();
+    }
     public double Activity { get; set; }
     public double Phase { get; set; }
 
@@ -253,18 +246,17 @@ public sealed class Waveform : FrameworkElement
         return a;
     }
 
-    static Brush[] BuildFills()
+    static void UpdateFills()
     {
-        var res = new Brush[N];
-        var lime = Color.FromRgb(0xA5, 0xF5, 0x2B);
+        var accent = K.Accent.Color;
+        var track = Color.FromRgb(0x3A, 0x3C, 0x42);
+        var mid = accent == K.Accents[0].Color ? Color.FromRgb(0x6E, 0x8D, 0x2A) : FK.Lerp(accent, track, .55);
         for (int i = 0; i < N; i++)
         {
             // Da esquerda para a direita: lime cheio → lime apagado → cinza do trilho (como na referência).
             double t = i / (double)(N - 1);
-            var b = new SolidColorBrush(t < 0.5 ? FK.Lerp(lime, Color.FromRgb(0x6E, 0x8D, 0x2A), t * 2) : FK.Lerp(Color.FromRgb(0x6E, 0x8D, 0x2A), Color.FromRgb(0x3A, 0x3C, 0x42), (t - 0.5) * 2));
-            b.Freeze(); res[i] = b;
+            Fills[i].Color = t < .5 ? FK.Lerp(accent, mid, t * 2) : FK.Lerp(mid, track, (t - .5) * 2);
         }
-        return res;
     }
 
     public void Redraw() => InvalidateVisual();
@@ -427,8 +419,8 @@ public sealed class SwitchToggle : FrameworkElement
     {
         double w = ActualWidth, h = ActualHeight, t = Math.Clamp(_x.Value, 0, 1);
         var off = Color.FromRgb(0x23, 0x25, 0x29);
-        var on = Color.FromRgb(0xA5, 0xF5, 0x2B);
-        dc.DrawRoundedRectangle(new SolidColorBrush(FK.Lerp(off, on, t)), null, new Rect(0, 0, w, h), h / 2, h / 2);
+        var fill = t == 1 ? K.Accent : new SolidColorBrush(FK.Lerp(off, K.Accent.Color, t));
+        dc.DrawRoundedRectangle(fill, null, new Rect(0, 0, w, h), h / 2, h / 2);
         dc.DrawRoundedRectangle(null, new Pen(K.Stroke, 1), new Rect(0.5, 0.5, w - 1, h - 1), h / 2, h / 2);
         double d = h - 6, stretch = Math.Clamp(_stretch.Value, 0, 1.3) * 7;
         double x = 3 + (w - d - 6) * _x.Value;
@@ -449,8 +441,8 @@ public sealed class ChipRow : Grid
     readonly MotionLoop _loop;
     readonly TranslateTransform _tt = new();
     readonly ScaleTransform _hlScale = new(1, 1);
-    // Cores das duas pontas do texto do chip: constantes (antes eram lidas do pincel a cada quadro).
-    static readonly Color TextOn = ((SolidColorBrush)K.Accent).Color, TextOff = ((SolidColorBrush)K.Label).Color;
+    static readonly Color TextOff = ((SolidColorBrush)K.Label).Color;
+    void AccentChanged(object? sender, EventArgs e) => Frame();
     readonly double _w, _gap, _h;
     int _sel = -1;
     public event Action<int>? Picked;
@@ -511,6 +503,8 @@ public sealed class ChipRow : Grid
         Children.Add(textRow);
         _loop = new MotionLoop(Frame);
         _loop.Add(_x); _loop.Add(_o);
+        Loaded += (_, _) => { K.Accent.Changed += AccentChanged; Frame(); };
+        Unloaded += (_, _) => K.Accent.Changed -= AccentChanged;
     }
 
     double PosOf(int i) => i * (_w + _gap);
@@ -547,7 +541,7 @@ public sealed class ChipRow : Grid
         {
             double cc = PosOf(i) + _w / 2;
             double t = Math.Clamp(1 - Math.Abs(hlC - cc) / (_w * 0.8), 0, 1) * o;
-            _chips[i].fg.Color = FK.Lerp(TextOff, TextOn, t);
+            _chips[i].fg.Color = FK.Lerp(TextOff, K.Accent.Color, t);
         }
     }
 }

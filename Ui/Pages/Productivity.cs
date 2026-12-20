@@ -1,14 +1,16 @@
 namespace TzIsland;
 
 /// <summary>
-/// Productivity Suite: Corporate dashboard featuring Notes, Task Management,
-/// Focus/Pomodoro sessions, Calendar Agenda and Quick Launch Shortcuts.
+/// Produtividade no layout do app de referência: abas Notas / Tarefas / Calendário / Atalhos com sublinhado,
+/// barra superior comum (data, relógio, alfinete, marca). Tarefas e Calendário seguem o desenho da referência;
+/// Notas e Atalhos mantêm as telas do TzIsland.
 /// </summary>
 public sealed class ProductivityPage : PageBase
 {
+    readonly AyaHeader _header = new("Produtividade");
     readonly Grid _body = new();
     readonly ContentControl _toolbar = new() { Focusable = false, VerticalAlignment = VerticalAlignment.Center };
-    readonly ChipRow _chipRow;
+    readonly AyaTabs _tabs = new(new[] { "Notas", "Tarefas", "Calendário", "Atalhos" }, K.Accent);
     IPage? _sub;
     bool _shown;
 
@@ -16,7 +18,7 @@ public sealed class ProductivityPage : PageBase
     {
         ("notes", "Notas"),
         ("tasks", "Tarefas"),
-        ("agenda", "Agenda"),
+        ("agenda", "Calendário"),
         ("shortcuts", "Atalhos")
     };
 
@@ -25,17 +27,13 @@ public sealed class ProductivityPage : PageBase
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
+        Root.Children.Add(_header.M(4, 2, 4, 0));
 
-        // Mesmo cabeçalho de página das outras telas; as abas e a barra de ações vêm logo abaixo.
-        Root.Children.Add(K.PageHead("pen", "Produtividade"));
-
-        // Abas como "chips" com destaque branco que desliza (mesmo componente do Timer)
-        _chipRow = new ChipRow(Tabs.Select(t => t.label), 74, 6) { HorizontalAlignment = HorizontalAlignment.Left };
-        _chipRow.Picked += i => Select(Tabs[i].id);
-        var head = K.Cols("auto", "*");
-        head.Margin = new Thickness(0, 0, 0, 10);
-        head.Children.Add(_chipRow);
-        head.Children.Add(_toolbar.At(col: 1).M(10, 0, 0, 0));
+        _tabs.Picked += i => Select(Tabs[i].id);
+        var head = K.Cols("*", "auto");
+        head.Margin = new Thickness(0, 2, 4, 6);
+        head.Children.Add(_tabs.Vc());
+        head.Children.Add(_toolbar.At(col: 1));
         Root.Children.Add(head.At(row: 1));
         Root.Children.Add(_body.At(row: 2));
         Select("notes", false);
@@ -43,7 +41,7 @@ public sealed class ProductivityPage : PageBase
 
     /// <summary>
     /// Captura rápida: abre a aba Notas (se preciso) numa nota nova, pronta para digitar. Chamada pelo atalho
-    /// global e pela paleta — antes, anotar algo custava abrir a ilha, achar Produtividade, achar Notas e clicar.
+    /// global e pela paleta.
     /// </summary>
     public void Capture()
     {
@@ -51,15 +49,15 @@ public sealed class ProductivityPage : PageBase
         (_sub as NotesView)?.NewNote();
     }
 
-    /// <summary>Seleciona uma aba ("notes", "tasks", "agenda", "shortcuts"). Usado pelo harness visual (--page productivity=tasks).</summary>
+    /// <summary>Seleciona uma aba ("notes", "tasks", "agenda", "shortcuts"). Usado pelo harness (--page productivity=tasks).</summary>
     public void SelectTab(string id) { if (Array.Exists(Tabs, t => t.id == id)) Select(id, false); }
 
     public override bool KeepOpen => _sub?.KeepOpen ?? false;
 
     public override IEnumerable<FrameworkElement> RevealTargets =>
-        new FrameworkElement[] { _chipRow, _toolbar }.Concat(_sub is PageBase pb ? pb.RevealTargets : new[] { _body });
-    public override void Shown() { _shown = true; _sub?.Shown(); }
-    public override void Hidden() { _shown = false; _sub?.Hidden(); }
+        new FrameworkElement[] { _tabs, _toolbar }.Concat(_sub is PageBase pb ? pb.RevealTargets : new[] { _body });
+    public override void Shown() { _shown = true; _header.Start(); _sub?.Shown(); }
+    public override void Hidden() { _shown = false; _header.Stop(); _sub?.Hidden(); }
 
     void Select(string id, bool animate = true)
     {
@@ -71,26 +69,34 @@ public sealed class ProductivityPage : PageBase
             "agenda" => new AgendaView(),
             _ => new ShortcutsView()
         };
+        _header.SetTitle(Array.Find(Tabs, t => t.id == id).label);
         _body.Children.Add(_sub.View);
         _toolbar.Content = (_sub as NotesView)?.Toolbar;
         _sub.View.BeginAnimation(UIElement.OpacityProperty, null); _sub.View.Opacity = 1;
         if (animate && Settings.Current.Animations && _sub is PageBase sp) Motion.RevealAll(sp.RevealTargets, 0.0, 0.05, 14, 0.96);
         if (_shown) _sub.Shown();
-        _chipRow.Select(Array.FindIndex(Tabs, t => t.id == id), animate);
+        // Seleciona sem notificar: a troca já nasceu do clique (ou do harness); notificar aqui
+        // dispararia Picked de novo e chamaria Select recursivamente até estourar a pilha.
+        _tabs.Select(Array.FindIndex(Tabs, t => t.id == id));
     }
 }
 
 sealed class TasksView : PageBase
 {
     readonly StackPanel _list = new();
+    readonly TextBlock _empty = K.T("Espaço para o que queres fazer.", 13, K.Dim);
+    readonly RingArc _ring = new() { Width = 118, Height = 118, Stroke = K.Accent, Thickness = 9 };
+    readonly TextBlock _count = K.Num("0/0", 26, K.Fg);
     readonly TextBox _input = K.SlimBox("Nova tarefa… (Enter para adicionar)");
     readonly TextBox _when = MakeWhenBox();
-    readonly TextBlock _count = K.T("", 11, K.Dim);
-    readonly TextBlock _hint = K.T("", 11, K.Orange);
+    readonly TextBlock _hint = K.T("", 10, K.Orange);
+    readonly Border _form, _card;
+    readonly Grid _listHost = new();
+    Button _prioBtn = null!, _repeatBtn = null!;
+    TaskItem? _selected;
     bool _shown;
     TextBox? _editor;
     int _prio = 1, _repeat;
-    readonly Button _prioBtn, _repeatBtn;
     static readonly string[] PrioName = { "Alta", "Média", "Baixa" };
     static readonly Brush[] PrioColor = { K.Red, K.Orange, K.Cyan };
     static readonly (string Label, TaskRepeat Value)[] RepeatOpts =
@@ -105,30 +111,23 @@ sealed class TasksView : PageBase
     static TextBox MakeWhenBox()
     {
         var b = K.SlimBox("HH:mm");
-        b.Width = 84;
+        b.Width = 70;
         b.ToolTip = "Hora do lembrete: HH:mm. Vazio = sem lembrete.";
         return b;
     }
 
-    /// <summary>Hora de um dígito: "3".."9" sozinho já é hora; "2" seguido de minuto 4..9 (25, 27...) também.</summary>
-    static bool OneHour(string dg) => dg.Length > 0 && (dg[0] > '2' || (dg[0] == '2' && dg.Length >= 2 && dg[1] > '3'));
+    static bool OneHour(string dg) => dg.Length is > 0 and < 4 && (dg[0] > '2' || (dg[0] == '2' && dg.Length >= 2 && dg[1] > '3'));
 
-    /// <summary>Formata os dígitos como H:mm / HH:mm (ou parcial), sem inventar zero à esquerda durante a digitação:
-    /// "930" → "9:30", "93" → "9:3", "13" → "13:". O zero entra ao sair do campo ("09:30").</summary>
     static string FmtDigits(string dg)
     {
         if (dg.Length <= 1) return dg;
         return OneHour(dg) ? dg[..1] + ":" + dg[1..] : dg[..2] + ":" + dg[2..];
     }
 
-    /// <summary>
-    /// Máscara automática HH:mm: só dígitos; aceita hora de um dígito ("9" + "30" → "09:30");
-    /// ':' entra sozinho; ao digitar no meio o dígito sob o cursor é substituído e o cursor avança um dígito.
-    /// </summary>
-    static void MaskWhen(TextBox b)
+    /// <summary>Máscara automática HH:mm (só dígitos, ':' entra sozinho, hora de um dígito aceita).</summary>
+    internal static void MaskWhen(TextBox b)
     {
         bool busy = false;
-
         static int DigitIdx(string s, int pos)
         {
             int n = 0;
@@ -142,10 +141,7 @@ sealed class TasksView : PageBase
                 if (char.IsDigit(c) && sb.Length < 4) sb.Append(c);
             return sb.ToString();
         }
-        // Máximo de dígitos: hora de um dígito usa 3 (h + 2 min); hora de dois dígitos usa 4.
-        static string Clamp(string dg) => OneHour(dg) ? (dg.Length > 3 ? dg[..3] : dg) : (dg.Length > 4 ? dg[..4] : dg);
-
-        // Aplica o texto formatado e põe o cursor logo depois do n-ésimo dígito (pulando o ':' seguinte).
+        static string Clamp(string dg) => dg.Length > 4 ? dg[..4] : dg;
         void Set(string dg, int afterDigit)
         {
             busy = true;
@@ -171,9 +167,27 @@ sealed class TasksView : PageBase
             }
             finally { busy = false; }
         }
-
+        DataObject.AddPastingHandler(b, (_, e) =>
+        {
+            string? text = (e.DataObject.GetData(DataFormats.UnicodeText) as string)?.Trim();
+            e.CancelCommand();
+            if (string.IsNullOrEmpty(text)) return;
+            if (TryParseWhen(text, out var time)) text = time.ToString("HHmm", PtBr);
+            else if (text.Length > 4 || !text.All(char.IsAsciiDigit)) return;
+            var digits = DigitsOf(b.Text);
+            int first = DigitIdx(b.Text, b.SelectionStart);
+            int last = DigitIdx(b.Text, b.SelectionStart + b.SelectionLength);
+            string next = digits[..first] + text + digits[last..];
+            if (next.Length <= 4) Set(next, first + text.Length);
+        });
         b.PreviewTextInput += (_, e) =>
         {
+            if (e.Text == ":" && b.Text.Length == 1 && b.CaretIndex == 1)
+            {
+                Set("0" + b.Text, 2);
+                e.Handled = true;
+                return;
+            }
             if (e.Text.Length == 0 || e.Text.Any(c => !char.IsDigit(c))) { e.Handled = true; return; }
             e.Handled = true;
             char c0 = e.Text[0];
@@ -192,7 +206,7 @@ sealed class TasksView : PageBase
             }
             else if (d0 < sb.Length)
             {
-                sb[d0] = c0;                                   // sobrescreve o dígito sob o cursor
+                sb[d0] = c0;
                 Set(sb.ToString(), d0 + 1);
             }
             else
@@ -202,16 +216,12 @@ sealed class TasksView : PageBase
                 Set(nd, nd.Length);
             }
         };
-
-        // Backspace logo após o ':' apaga o dígito da hora; Delete antes do ':' apaga o primeiro minuto.
         b.PreviewKeyDown += (_, e) =>
         {
             if (b.SelectionLength > 0) return;
             if (e.Key == Key.Back && b.CaretIndex > 0 && b.Text[b.CaretIndex - 1] == ':') b.CaretIndex--;
             else if (e.Key == Key.Delete && b.CaretIndex < b.Text.Length && b.Text[b.CaretIndex] == ':') b.CaretIndex++;
         };
-
-        // Caminho genérico (colar, recortar, apagar): refaz a máscara mantendo o cursor no mesmo dígito.
         b.TextChanged += (_, _) =>
         {
             if (busy) return;
@@ -220,45 +230,73 @@ sealed class TasksView : PageBase
             int k = Math.Min(DigitIdx(cur, Math.Clamp(b.CaretIndex, 0, cur.Length)), dg.Length);
             Set(dg, k);
         };
-
         b.LostKeyboardFocus += (_, _) =>
         {
-            var dg = DigitsOf(b.Text);
-            if (dg.Length == 0) return;
-            string hh, mm;
-            if (OneHour(dg)) { hh = "0" + dg[..1]; mm = dg.Length > 1 ? dg[1..] : ""; }
-            else { hh = dg.Length >= 2 ? dg[..2] : "0" + dg; mm = dg.Length > 2 ? dg[2..] : ""; }
-            var norm = hh + ":" + mm.PadRight(2, '0');
+            if (!TryParseWhen(b.Text, out var time)) return;
+            var norm = time.ToString("HH:mm", PtBr);
             if (b.Text != norm) { b.Text = norm; b.CaretIndex = norm.Length; }
         };
     }
 
     public TasksView()
     {
-        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
-        var head = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
-        var top = K.Cols("*", "auto", "auto");
-        top.Children.Add(_input);
-        top.Children.Add(K.IconBtn("\uE710", "Adicionar tarefa", Add, 14, 36, 30).At(col: 1).M(4, 0, 0, 0));
-        top.Children.Add(_count.At(col: 2).Vc().M(10, 0, 4, 0));
-        head.Children.Add(top);
-        var opts = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        // Coluna esquerda: anel com o progresso e os botões + (adicionar) e lápis (editar).
+        _count.HorizontalAlignment = HorizontalAlignment.Center;
+        var lbl = K.T("Tarefas concluídas", 9.5, K.Dim); lbl.HorizontalAlignment = HorizontalAlignment.Center;
+        var ringHost = new Grid { Width = 118, Height = 118 };
+        ringHost.Children.Add(_ring);
+        var ringTxt = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        ringTxt.Children.Add(_count);
+        ringTxt.Children.Add(lbl.M(0, 2, 0, 0));
+        ringHost.Children.Add(ringTxt);
+        var addBtn = AyaKit.Circle("plus", "Nova tarefa", () => { ToggleForm(true); _input.Focus(); }, 30, K.CardStrong, K.Fg, 14);
+        var editBtn = AyaKit.Circle("pen", "Editar tarefa", () => EditSelected(), 30, AyaKit.Soft(K.Accent, 0x40), K.Accent, 14);
+        var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) };
+        btns.Children.Add(addBtn);
+        btns.Children.Add(editBtn.M(8, 0, 0, 0));
+        var left = new StackPanel { Width = 132, VerticalAlignment = VerticalAlignment.Center };
+        left.Children.Add(ringHost);
+        left.Children.Add(btns);
+
+        // Formulário de nova tarefa (abre no + e fecha ao adicionar ou Esc).
         _prioBtn = K.TextBtn("Média", () => { _prio = (_prio + 2) % 3; SyncPrio(); });
-        _prioBtn.VerticalAlignment = VerticalAlignment.Center;
-        opts.Children.Add(_prioBtn);
         _repeatBtn = K.TextBtn(RepeatOpts[0].Label, () => { _repeat = (_repeat + 1) % RepeatOpts.Length; SyncRepeat(); });
-        _repeatBtn.VerticalAlignment = VerticalAlignment.Center;
-        opts.Children.Add(_repeatBtn.M(6, 0, 0, 0));
-        opts.Children.Add(K.T("Lembrete", 11, K.Faint).Vc().M(8, 0, 4, 0));
         MaskWhen(_when);
-        _when.VerticalAlignment = VerticalAlignment.Center;
-        opts.Children.Add(_when);
-        opts.Children.Add(_hint.Vc().M(8, 0, 0, 0));
-        head.Children.Add(opts);
-        Root.Children.Add(head);
-        Root.Children.Add(K.Scroll(_list).At(row: 1));
-        _input.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Add(); e.Handled = true; } };
+        var row1 = K.Cols("*", "auto", "auto", "auto", "auto");
+        row1.Children.Add(_input);
+        row1.Children.Add(_prioBtn.At(col: 1).Vc().M(4, 0, 0, 0));
+        row1.Children.Add(_repeatBtn.At(col: 2).Vc().M(4, 0, 0, 0));
+        row1.Children.Add(_when.At(col: 3).Vc().M(4, 0, 0, 0));
+        row1.Children.Add(AyaKit.Circle("plus", "Adicionar", Add, 28, AyaKit.Soft(K.Accent, 0x40), K.Accent, 13).At(col: 4).M(4, 0, 0, 0));
+        var formIn = new StackPanel();
+        formIn.Children.Add(row1);
+        formIn.Children.Add(_hint.M(0, 4, 0, 0));
+        _form = AyaKit.Card(formIn, 10, 16);
+        _form.Margin = new Thickness(0, 0, 0, 8);
+        _form.Visibility = Visibility.Collapsed;
+
+        // Cartão da lista: vazio = frase centralizada; com tarefas = lista rolável.
+        _empty.HorizontalAlignment = HorizontalAlignment.Center;
+        _empty.VerticalAlignment = VerticalAlignment.Center;
+        _empty.TextAlignment = TextAlignment.Center;
+        _listHost.Children.Add(_empty);
+        _listHost.Children.Add(K.Scroll(_list));
+        _card = AyaKit.Card(_listHost, 12, 20);
+        _card.MinHeight = 120;
+
+        var right = new Grid();
+        right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        right.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
+        right.Children.Add(_form);
+        right.Children.Add(_card.At(row: 1));
+
+        var root = K.Cols("auto", "*");
+        root.Margin = new Thickness(4, 4, 4, 2);
+        root.Children.Add(left);
+        root.Children.Add(right.At(col: 1).M(12, 0, 0, 0));
+        Root.Children.Add(root);
+
+        _input.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Add(); e.Handled = true; } else if (e.Key == Key.Escape) { e.Handled = true; ToggleForm(false); } };
         _when.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Add(); e.Handled = true; } };
         SyncPrio(); SyncRepeat();
     }
@@ -280,8 +318,22 @@ sealed class TasksView : PageBase
         Svc.Tasks.Changed -= Refresh;
     }
 
-    void SyncPrio() { _prioBtn.Content = K.T(PrioName[_prio], 12, PrioColor[_prio], true); }
-    void SyncRepeat() { _repeatBtn.Content = K.T(RepeatOpts[_repeat].Label, 12, _repeat == 0 ? K.Dim : K.Fg, true); }
+    void ToggleForm(bool open)
+    {
+        _form.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        if (!open) { _hint.Text = ""; _when.Text = ""; }
+    }
+
+    void EditSelected()
+    {
+        var t = _selected != null && Svc.Tasks.Items.Contains(_selected) ? _selected : Svc.Tasks.Sorted().FirstOrDefault(x => !x.Done);
+        if (t == null) { ToggleForm(true); _input.Focus(); return; }
+        foreach (var c in _list.Children)
+            if (c is Grid g && g.Tag == t) { _selected = t; Edit(g, t); return; }
+    }
+
+    void SyncPrio() { _prioBtn.Content = K.T(PrioName[_prio], 11, PrioColor[_prio], true); }
+    void SyncRepeat() { _repeatBtn.Content = K.T(RepeatOpts[_repeat].Label, 11, _repeat == 0 ? K.Dim : K.Fg, true); }
 
     void Add()
     {
@@ -301,7 +353,7 @@ sealed class TasksView : PageBase
             var now = DateTime.Now;
             if (d <= now)
             {
-                if (repeat == TaskRepeat.None) d = d.AddDays(1);   // hora já passou hoje: agenda para amanhã
+                if (repeat == TaskRepeat.None) d = d.AddDays(1);
                 else do { d = TasksStore.NextRepeat(d, repeat, monthlyDay); } while (d <= now);
             }
             remind = d;
@@ -312,9 +364,10 @@ sealed class TasksView : PageBase
         }
         Svc.Tasks.Add(t, _prio, repeat, remind, monthlyDay);
         _input.Text = ""; _when.Text = ""; _hint.Text = "";
+        ToggleForm(false);
     }
 
-    static bool TryParseWhen(string s, out DateTime d)
+    internal static bool TryParseWhen(string s, out DateTime d)
     {
         if (DateTime.TryParseExact(s, new[] { "HH:mm", "H:mm" }, PtBr, DateTimeStyles.None, out d))
         {
@@ -340,41 +393,36 @@ sealed class TasksView : PageBase
 
     void Refresh()
     {
-        _count.Text = $"{Svc.Tasks.Pending} pendentes";
-        // Um alarme pode chegar enquanto o usuário edita. A lista é reposta ao sair da edição.
+        int total = Svc.Tasks.Items.Count, done = Svc.Tasks.Items.Count(t => t.Done);
+        _count.Text = $"{done}/{total}";
+        _ring.Value = total == 0 ? 0 : done / (double)total;
         if (_editor != null) return;
         _list.Children.Clear();
-        if (Svc.Tasks.Items.Count == 0) _list.Children.Add(K.T("Nenhuma tarefa. Adicione sua primeira atividade acima.", 12, K.Dim).M(4, 12, 0, 0));
-        foreach (var t in Svc.Tasks.Sorted()) _list.Children.Add(Row(t));
+        var items = Svc.Tasks.Sorted().ToList();
+        _empty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _card.Padding = items.Count == 0 ? new Thickness(12) : new Thickness(8, 8, 6, 2);
+        foreach (var t in items) _list.Children.Add(Row(t));
     }
 
     UIElement Row(TaskItem t)
     {
-        var g = K.Cols("32", "*", "auto", "auto");
-        var check = K.IconBtn(t.Done ? "\uE73E" : "\uEA3A", "Concluir", () => Svc.Tasks.ToggleDone(t), 15, 28, 28, t.Done ? K.Green : K.Dim);
+        var g = K.Cols("30", "*", "auto", "auto") ; g.Tag = t;
+        g.Margin = new Thickness(0, 0, 0, 4);
+        g.Background = Brushes.Transparent;
+        var check = K.IconBtn(t.Done ? "\uE73E" : "\uEA3A", "Concluir", () => Svc.Tasks.ToggleDone(t), 14, 26, 26, t.Done ? K.Accent : K.Dim);
         g.Children.Add(check);
         var col = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var txt = K.T(t.Text, 13, t.Done ? K.Faint : K.Fg);
+        var txt = K.T(t.Text, 12.5, t.Done ? K.Faint : K.Fg);
         if (t.Done) txt.TextDecorations = TextDecorations.Strikethrough;
         txt.Cursor = Cursors.IBeam; txt.ToolTip = "Duplo clique para editar";
-        txt.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2) { e.Handled = true; Edit(g, t); } };
+        txt.MouseLeftButtonDown += (_, e) => { _selected = t; if (e.ClickCount == 2) { e.Handled = true; Edit(g, t); } };
         col.Children.Add(txt);
         var meta = Meta(t);
-        if (meta.Length > 0) col.Children.Add(K.T(meta, 10, K.Faint));
+        if (meta.Length > 0) col.Children.Add(K.T(meta, 9.5, K.Faint));
         g.Children.Add(col.At(col: 1));
-        var pb = K.IconBtn("\uE91F", "Prioridade: " + PrioName[t.Priority] + " (clique para alterar)", () => { t.Priority = (t.Priority + 2) % 3; Svc.Tasks.Save(); }, 10, 24, 28, PrioColor[t.Priority]);
-        g.Children.Add(pb.At(col: 2));
-        g.Children.Add(K.IconBtn("\uE74D", "Excluir", () => Svc.Tasks.Remove(t), 12, 28, 28, K.Dim).At(col: 3));
-        return new Border
-        {
-            Background = K.Surface,
-            CornerRadius = new CornerRadius(16),
-            BorderBrush = K.CardStroke,
-            BorderThickness = new Thickness(1),
-            Padding = new Thickness(9, 5, 7, 5),
-            Margin = new Thickness(0, 0, 0, 6),
-            Child = g
-        };
+        g.Children.Add(K.IconBtn("\uE91F", "Prioridade: " + PrioName[t.Priority] + " (clique para alterar)", () => { t.Priority = (t.Priority + 2) % 3; Svc.Tasks.Save(); }, 10, 24, 26, PrioColor[t.Priority]).At(col: 2));
+        g.Children.Add(K.IconBtn("\uE74D", "Excluir", () => Svc.Tasks.Remove(t), 12, 26, 26, K.Dim).At(col: 3));
+        return g;
     }
 
     void Edit(Grid row, TaskItem t)
@@ -391,7 +439,7 @@ sealed class TasksView : PageBase
             {
                 t.Text = v;
                 Svc.Tasks.Save();
-                if (_shown) return; // Changed já atualizou a lista.
+                if (_shown) return;
             }
             Refresh();
         }
@@ -410,71 +458,190 @@ sealed class TasksView : PageBase
 
 sealed class AgendaView : PageBase
 {
-    readonly StackPanel _list = new();
-    readonly TextBox _title = K.Box("Título do evento corporativo"), _when = K.Box("dd/MM HH:mm");
+    readonly TextBlock _month = K.T("", 15, K.Red, true);
+    readonly Grid _weekHead = new();
+    readonly Grid _days = new();
+    readonly TextBlock _dayTitle = K.T("Hoje", 11, K.Fg, true);
+    readonly TextBlock _daySub = K.T("Adiciona uma tarefa ou liga um calendário nas Definições.", 10.5, K.Dim);
+    readonly StackPanel _events = new();
+    readonly TextBox _title = K.Box("Título do evento"), _when = K.Box("HH:mm");
+    readonly TextBlock _hint = K.T("", 10, K.Orange);
+    Border _form = null!;
+    DateTime _monthStart = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    DateTime _sel = DateTime.Today;
+    static readonly CultureInfo PtBr = new("pt-BR");
+    static readonly string[] Wd = { "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom" };
 
     public AgendaView()
     {
-        Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
-        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Root.Children.Add(K.Scroll(_list));
-        var add = K.Cols("*", "120", "auto", "auto");
-        add.Children.Add(_title);
-        add.Children.Add(_when.At(col: 1).M(6, 0, 0, 0));
-        add.Children.Add(K.IconBtn("\uE710", "Adicionar evento local", Add, 14, 36, 30).At(col: 2).M(4, 0, 0, 0));
-        add.Children.Add(K.IconBtn("\uE72C", "Atualizar calendários externos", () => _ = Svc.Calendar.RefreshIcsAsync(), 13, 36, 30).At(col: 3));
-        add.Margin = new Thickness(0, 8, 0, 0);
-        Root.Children.Add(add.At(row: 1));
+        // Esquerda: calendário do mês (semana Seg→Dom; sábado e domingo em vermelho; hoje em círculo vermelho).
+        var navL = AyaKit.Circle("chevron-left", "Mês anterior", () => ShiftMonth(-1), 24, K.CardStrong, K.Dim, 12);
+        var navR = AyaKit.Circle("chevron-right", "Próximo mês", () => ShiftMonth(1), 24, K.CardStrong, K.Dim, 12);
+        var monthRow = K.Cols("*", "auto", "auto");
+        monthRow.Children.Add(_month.Vc());
+        monthRow.Children.Add(navL.At(col: 1));
+        monthRow.Children.Add(navR.At(col: 2).M(4, 0, 0, 0));
+        for (int c = 0; c < 7; c++)
+        {
+            _weekHead.ColumnDefinitions.Add(new ColumnDefinition());
+            var w = Wd[c];
+            var wt = K.T(w, 8.5, w is "Sáb" or "Dom" ? K.Red : K.Dim, true);
+            wt.HorizontalAlignment = HorizontalAlignment.Center;
+            _weekHead.Children.Add(wt.At(col: c));
+        }
+        for (int c = 0; c < 7; c++) _days.ColumnDefinitions.Add(new ColumnDefinition());
+        for (int r = 0; r < 6; r++) _days.RowDefinitions.Add(new RowDefinition { Height = new GridLength(24) });
+        var cal = new StackPanel { Width = 208 };
+        cal.Children.Add(monthRow);
+        cal.Children.Add(_weekHead.M(0, 8, 0, 4));
+        cal.Children.Add(_days);
+
+        // Direita: painel do dia selecionado com o botão de novo evento.
+        _dayTitle.Margin = new Thickness(0, 0, 0, 10);
+        _events.Margin = new Thickness(0, 4, 0, 0);
+        _daySub.TextWrapping = TextWrapping.Wrap;
+        var addBtn = AyaKit.Pill("+ Evento", () =>
+        {
+            _form.Visibility = _form.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+            if (_form.Visibility == Visibility.Visible) _title.Focus();
+        }, K.Sky, AyaKit.Soft(K.Sky), 28, 11, 14);
+        TasksView.MaskWhen(_when);
+        _when.ToolTip = "Hora do evento no dia selecionado (HH:mm)";
+        System.Windows.Automation.AutomationProperties.SetName(_when, "Hora do evento");
+        _when.TextChanged += (_, _) => _hint.Visibility = Visibility.Collapsed;
+        _hint.Visibility = Visibility.Collapsed;
+        var formRow = K.Cols("*", "74", "auto");
+        formRow.Children.Add(_title);
+        formRow.Children.Add(_when.At(col: 1).M(4, 0, 0, 0));
+        formRow.Children.Add(AyaKit.Circle("plus", "Adicionar evento local", Add, 28, AyaKit.Soft(K.Sky, 0x40), K.Sky, 13).At(col: 2).M(4, 0, 0, 0));
+        var formIn = new StackPanel();
+        formIn.Children.Add(formRow);
+        formIn.Children.Add(_hint);
+        _form = AyaKit.Card(formIn, 8, 14);
+        _form.Margin = new Thickness(0, 8, 0, 0);
+        _form.Visibility = Visibility.Collapsed;
+
+        var rightIn = new StackPanel();
+        rightIn.Children.Add(_dayTitle);
+        rightIn.Children.Add(_events);
+        rightIn.Children.Add(_daySub);
+        var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
+        btnRow.Children.Add(addBtn);
+        var refresh = AyaKit.Circle("timer", "Atualizar calendários externos", () => _ = Svc.Calendar.RefreshIcsAsync(), 26, K.CardStrong, K.Dim, 13);
+        refresh.Margin = new Thickness(6, 0, 0, 0);
+        btnRow.Children.Add(refresh);
+        rightIn.Children.Add(btnRow);
+        rightIn.Children.Add(_form);
+        var right = AyaKit.Card(rightIn, 14, 20);
+
+        var root = K.Cols("auto", "*");
+        root.Margin = new Thickness(4, 4, 4, 2);
+        root.Children.Add(cal);
+        root.Children.Add(right.At(col: 1).M(12, 0, 0, 0));
+        Root.Children.Add(root);
+
+        _title.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Add(); e.Handled = true; } };
+        _when.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Add(); e.Handled = true; } };
     }
 
     public override bool KeepOpen => _title.IsKeyboardFocusWithin || _when.IsKeyboardFocusWithin;
     public override void Shown() { Svc.Calendar.Changed += Refresh; Refresh(); }
     public override void Hidden() { Svc.Calendar.Changed -= Refresh; }
 
+    void ShiftMonth(int delta)
+    {
+        _monthStart = _monthStart.AddMonths(delta);
+        _sel = _monthStart.AddDays(Math.Min(_sel.Day, DateTime.DaysInMonth(_monthStart.Year, _monthStart.Month)) - 1);
+        Refresh();
+    }
+
+    internal static bool TryEventTime(DateTime selected, string text, out DateTime start)
+    {
+        start = default;
+        if (!TasksView.TryParseWhen(text.Trim(), out var time)) return false;
+        start = selected.Date.Add(time.TimeOfDay);
+        return start <= DateTime.MaxValue.AddHours(-1);
+    }
+
     void Add()
     {
         if (string.IsNullOrWhiteSpace(_title.Text)) return;
-        if (!DateTime.TryParseExact(_when.Text.Trim(), new[] { "dd/MM HH:mm", "dd/MM/yyyy HH:mm", "HH:mm" }, new CultureInfo("pt-BR"), DateTimeStyles.None, out var d))
-        { _when.Text = ""; _when.Tag = "Use dd/MM HH:mm"; return; }
-        if (d.Year == 1) d = DateTime.Today.Add(d.TimeOfDay);
-        Svc.Calendar.AddLocal(new CalEvent { Title = _title.Text.Trim(), Start = d, End = d.AddHours(1) });
+        if (!TryEventTime(_sel, _when.Text, out var d))
+        {
+            _hint.Text = "Hora inválida (use HH:mm)";
+            _hint.Visibility = Visibility.Visible;
+            _when.Focus();
+            _when.SelectAll();
+            return;
+        }
+        var ev = new CalEvent { Title = _title.Text.Trim(), Start = d, End = d.AddHours(1) };
+        Svc.Calendar.AddLocal(ev);
         _title.Text = ""; _when.Text = "";
+        _form.Visibility = Visibility.Collapsed;
+        Refresh();
     }
 
     void Refresh()
     {
-        _list.Children.Clear();
         var today = DateTime.Today;
-        var events = Svc.Calendar.Between(today, today.AddDays(8));
-        if (Svc.Calendar.ExternalCount == 0 && Settings.Current.IcsUrls.Count == 0)
-            _list.Children.Add(K.T("Dica: adicione o link ICS do calendário em Configurações > Integrações.", 11, K.Faint).M(4, 0, 0, 6));
-        if (events.Count == 0) _list.Children.Add(K.T("Sem compromissos agendados nos próximos 7 dias.", 12, K.Dim).M(4, 8, 0, 0));
-        foreach (var grp in events.GroupBy(e => e.Start.Date))
+        _month.Text = PtBr.TextInfo.ToTitleCase(_monthStart.ToString("MMMM", PtBr));
+
+        // Grade do mês
+        _days.Children.Clear();
+        int offset = ((int)_monthStart.DayOfWeek + 6) % 7;   // segunda = 0
+        int daysInMonth = DateTime.DaysInMonth(_monthStart.Year, _monthStart.Month);
+        for (int i = 0; i < 42; i++)
         {
-            var isToday = grp.Key == today;
-            var headerText = isToday ? "HOJE" : grp.Key.ToString("dddd, dd/MM", new CultureInfo("pt-BR")).ToUpperInvariant();
-            var headerColor = isToday ? K.Sky : K.Faint;
-            _list.Children.Add(K.T(headerText, 10, headerColor, true).M(4, 8, 0, 4));
-            foreach (var e in grp)
+            int dayNum = i - offset + 1;
+            var date = _monthStart.AddDays(dayNum - 1);
+            bool inMonth = dayNum >= 1 && dayNum <= daysInMonth;
+            bool isToday = date == today, isSel = date == _sel;
+            bool weekend = date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+            var num = K.T(date.Day.ToString("00", CultureInfo.InvariantCulture), 10,
+                isToday ? K.White : !inMonth ? K.Faint : weekend ? K.Red : K.Dim, isToday || isSel);
+            num.HorizontalAlignment = HorizontalAlignment.Center;
+            num.VerticalAlignment = VerticalAlignment.Center;
+            var cell = new Border
             {
-                var g = K.Cols("66", "*", "auto");
-                g.Children.Add(K.T(e.AllDay ? "dia todo" : e.Start.ToString("HH:mm"), 12, K.Sky, true).Vc());
+                Width = 24, Height = 22, CornerRadius = new CornerRadius(11), Cursor = Cursors.Hand, Child = num,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Background = isToday ? K.Red : Brushes.Transparent,
+                BorderBrush = isSel && !isToday ? K.Fg : Brushes.Transparent, BorderThickness = new Thickness(1)
+            };
+            var d = date;
+            cell.MouseLeftButtonUp += (_, e) => { e.Handled = true; _sel = d; Refresh(); };
+            FK.Focusable(cell, $"{d.Day:00}/{d.Month:00}");
+            _days.Children.Add(cell.At(row: i / 7, col: i % 7));
+        }
+
+        // Painel do dia
+        _events.Children.Clear();
+        var evs = Svc.Calendar.Between(_sel, _sel.AddDays(1));
+        _dayTitle.Text = _sel == today ? "Hoje" : _sel.ToString("ddd, dd MMM", PtBr).Replace(".", "");
+        if (evs.Count == 0)
+        {
+            var none = K.T("Sem agenda", 15, K.Fg, true);
+            _events.Children.Add(none);
+            _daySub.Text = "Adiciona uma tarefa ou liga um calendário nas Definições.";
+            _daySub.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            _daySub.Visibility = Visibility.Collapsed;
+            foreach (var e in evs)
+            {
+                var g = K.Cols("54", "*", "auto");
+                g.Margin = new Thickness(0, 0, 0, 5);
+                g.Children.Add(K.T(e.AllDay ? "dia todo" : e.Start.ToString("HH:mm", PtBr), 11, K.Sky, true).Vc());
                 var s = new StackPanel();
-                s.Children.Add(K.T(e.Title, 13, K.Fg, true));
-                if (e.Location.Length > 0) s.Children.Add(K.T(e.Location, 11, K.Dim));
-                g.Children.Add(s.At(col: 1));
+                var t = K.T(e.Title, 12, K.Fg, true); t.TextTrimming = TextTrimming.CharacterEllipsis; s.Children.Add(t);
+                if (e.Location.Length > 0) s.Children.Add(K.T(e.Location, 10, K.Dim));
+                else if (Svc.Calendar.IsLocal(e))
+                    s.Margin = new Thickness(0, -0.8, 0, 0.8); // uma linha: compensa a diferença de tinta com o horário
+                g.Children.Add(s.Vc().At(col: 1));
                 var ev = e;
-                if (Svc.Calendar.IsLocal(e)) g.Children.Add(K.IconBtn("\uE711", "Remover", () => Svc.Calendar.RemoveLocal(ev), 11, 26, 24, K.Dim).At(col: 2));
-                _list.Children.Add(new Border
-                {
-                    Background = K.Surface,
-                    CornerRadius = new CornerRadius(16),
-                    BorderBrush = K.CardStroke,
-                    BorderThickness = new Thickness(1),
-                    Padding = new Thickness(13, 8, 9, 8),
-                    Margin = new Thickness(0, 0, 0, 6),
-                    Child = g
-                });
+                if (Svc.Calendar.IsLocal(e)) g.Children.Add(K.IconBtn("\uE711", "Remover", () => Svc.Calendar.RemoveLocal(ev), 10, 22, 22, K.Dim).Vc().At(col: 2));
+                _events.Children.Add(g);
             }
         }
     }

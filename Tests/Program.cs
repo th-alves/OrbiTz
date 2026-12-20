@@ -26,7 +26,7 @@ static class Program
     }
 
     [STAThread]                 // o RenderTargetBitmap do teste de silhueta precisa de STA
-    static int Main()
+    static int Main(string[] args)
     {
         string previousDir = Settings.DataDir;
         bool previousEphemeral = Settings.Ephemeral;
@@ -34,6 +34,23 @@ static class Program
         Settings.DataDir = dir;
         try
         {
+            if (args is ["--water"])
+            {
+                WaterHistoryTests();
+                FocusAnimationTests();
+                FocusFillTests();
+                ScheduleInputTests();
+                return Report();
+            }
+            if (args is ["--motion"])
+            {
+                Console.WriteLine("Teste parcial de movimento, posicionamento e letras");
+                MotionTests();
+                LyricsParsingTests();
+                PlacementTests();
+                FitSizes();
+                return Report();
+            }
             FlushAllTests();
             return RunTests();
         }
@@ -46,9 +63,142 @@ static class Program
         }
     }
 
-    static int RunTests()
+    static void WaterHistoryTests()
     {
-        CaptureRequestTests();
+        string previous = Settings.DataDir;
+        string dir = TempDir(); Directory.CreateDirectory(dir);
+        Settings.DataDir = dir;
+        try
+        {
+            var today = DateTime.Today;
+            string Date(int ago) => today.AddDays(-ago).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            string file = Path.Combine(dir, "water.json");
+            File.WriteAllText(file, JsonSerializer.Serialize(new { Date = Date(1), Glasses = 4 }));
+            var water = new WaterTracker();
+            Check("migra os copos de ontem e zera hoje", water.DrinkingDaysMask == 2 && water.Glasses == 0);
+            water.Set(1);
+            water.Set(5);
+            Check("vários copos marcam só um dia", water.DrinkingDaysMask == 3);
+            water.Stop();
+            var reopened = new WaterTracker();
+            Check("histórico e copos persistem", reopened.DrinkingDaysMask == 3 && reopened.Glasses == 5);
+            reopened.Set(0);
+            Check("zerar desmarca apenas hoje", reopened.DrinkingDaysMask == 2);
+            reopened.Stop();
+            File.WriteAllText(file, JsonSerializer.Serialize(new WaterData { Date = Date(5), Glasses = 1, PreviousDaysMask = 6 }));
+            var gap = new WaterTracker();
+            Check("preserva lacunas e descarta o oitavo dia", gap.DrinkingDaysMask == 0b1100000);
+            gap.Stop();
+        }
+        finally
+        {
+            Settings.DataDir = previous;
+            Directory.Delete(dir, true);
+        }
+    }
+
+    static void FocusAnimationTests()
+    {
+        _ = System.IO.Packaging.PackUriHelper.UriSchemePack;
+        if (Application.Current == null) _ = new Application();
+        bool reduced = SystemMotion.Reduced, animations = Settings.Current.Animations;
+        // Passos determinísticos, sem aguardar vsync nem avançar animações de outros testes.
+        var sinks = (List<IFrameSink>)typeof(MotionHost).GetField("Sinks",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        var existing = sinks.ToHashSet();
+        IFrameSink[] Added() => sinks.Where(s => !existing.Contains(s)).ToArray();
+        void Advance(int frames, double dt)
+        {
+            for (int i = 0; i < frames; i++)
+                foreach (var sink in Added())
+                    if (!sink.Step(dt)) MotionHost.Detach(sink);
+        }
+        try
+        {
+            Settings.Current.Animations = true;
+            SystemMotion.Reduced = false;
+            var tasks = Svc.Tasks;
+            var first = new TaskItem { Text = "Primeira" };
+            var second = new TaskItem { Text = "Segunda" };
+            var tick = new HomeTaskTick();
+            var complete = (Button)tick.Children[0];
+            void RefreshTask() => tick.ShowTask(!first.Done ? first.Id : !second.Done ? second.Id : null);
+            void ClickTask() => complete.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            try
+            {
+                tasks.Items.Add(first);
+                tasks.Items.Add(second);
+                tasks.Changed += RefreshTask;
+                RefreshTask();
+                ClickTask();
+                ClickTask();
+                Check("clique duplo na tela inicial conclui só a primeira tarefa",
+                    first.Done && !second.Done && !complete.IsEnabled);
+                Advance(120, 1d / 60);
+                Check("marca de conclusão libera a próxima tarefa ao assentar",
+                    complete.IsEnabled && System.Windows.Automation.AutomationProperties.GetName(complete).Contains(second.Text));
+                ClickTask();
+                Advance(120, 1d / 60);
+                Check("sem tarefas restantes o botão fica desativado", second.Done && !complete.IsEnabled);
+            }
+            finally
+            {
+                tasks.Changed -= RefreshTask;
+                tick.ShowTask(null, false);
+                tasks.Items.Remove(first);
+                tasks.Items.Remove(second);
+                tasks.Save();
+            }
+            var water = new WaterSurface();
+            water.Set(.25, true);
+            Advance(3, 1d / 60);
+            water.Set(.75, true);
+            Advance(2, 1d / 30);
+            Check("água retoma a onda sem duplicar o relógio", Added() is [WaterSurface]);
+            Advance(60, 1d / 30);
+            water.Set(.75, true);
+            Check("água assenta e o mesmo nível não reinicia a onda", Added().Length == 0);
+            water.Set(.5, true);
+            water.Set(0, true);
+            Check("zerar água interrompe a onda", Added().Length == 0);
+
+            var timer = new TimerAction(() => { }, () => { });
+            var reset = (Button)timer.Children[0];
+            var toggle = (Button)timer.Children[1];
+            string Name() => System.Windows.Automation.AutomationProperties.GetName(toggle);
+            double Width() => ((RectangleGeometry)toggle.Clip).Rect.Width;
+            timer.Set(true, true, true);
+            Advance(5, 1d / 60);
+            double partial = Width();
+            Check("timer encolhe gradualmente", partial < timer.Width && partial > timer.Height);
+            timer.Set(false, false, true);
+            Check("inverter mantém a largura atual", Width() == partial);
+            Advance(2, 1d / 60);
+            timer.Set(true, true, true);
+            timer.Set(false, true, true);
+            Advance(120, 1d / 60);
+            Check("reiniciar e pausar durante o movimento mantém Retomar e reinício",
+                Name() == "Retomar" && reset.IsEnabled && reset.Opacity == 1 && Width() == timer.Height && Added().Length == 0);
+            timer.Set(true, true, true);
+            Advance(60, 1d / 30);
+            Check("retomar oferece Pausar e volta ao repouso", Name() == "Pausar" && Added().Length == 0);
+            SystemMotion.Reduced = true;
+            timer.Set(false, false, true);
+            Check("movimento reduzido restaura Iniciar imediatamente",
+                Name() == "Iniciar" && !reset.IsEnabled && reset.Opacity == 0 && Width() == timer.Width && Added().Length == 0);
+        }
+        finally
+        {
+            foreach (var sink in Added())
+                if (sink is ITrack track) track.Kill(); else MotionHost.Detach(sink);
+            if (MotionHost.SinksCount == 0) MotionHost.Stop();
+            SystemMotion.Reduced = reduced;
+            Settings.Current.Animations = animations;
+        }
+    }
+
+    static void MotionTests()
+    {
         Springs();
         ReduceMotion();
         Intensity();
@@ -56,6 +206,57 @@ static class Program
         HitRegion();
         Silhouette();
         Radial();
+    }
+
+    static void LyricsParsingTests()
+    {
+        Console.WriteLine("letras locais: título de vídeo e sincronização LRC");
+        var track = LyricsService.Clean("Luar - Horizonte (Official Video) [4K]", "Luar - Topic");
+        Check("extrai faixa e artista do vídeo", track == ("Horizonte", "Luar"));
+        Check("limpa o sufixo do canal sem perder o título",
+            LyricsService.Clean("Céu Azul [Lyrics]", "LuarVEVO") == ("Céu Azul", "Luar"));
+
+        var lines = LyricsService.ParseLrc("[ar:Luar]\r\n[offset:+250]\r\n[01:02.50][00:03.5] Refrão\r\n" +
+            "linha sem marcação\r\n[00:00.125] Início\r\n[00:10] Meio");
+        Check("ignora metadados e linhas sem marcação de tempo", lines.Count == 4 &&
+            LyricsService.ParseLrc("verso sem tempo\n[ti:Faixa]").Count == 0);
+        Check("preserva uma ocorrência para cada marca do refrão",
+            lines.Where(l => l.Text == "Refrão").Select(l => l.Time).SequenceEqual(new[] { 3.25, 62.25 }));
+        Check("aplica offset positivo sem gerar tempo negativo e ordena a letra",
+            lines.Select(l => l.Time).SequenceEqual(new[] { 0d, 3.25, 9.75, 62.25 }));
+        var delayed = LyricsService.ParseLrc("[offset:-500]\n[00:02.125] Final");
+        Check("offset negativo atrasa a linha em milissegundos",
+            delayed.Count == 1 && delayed[0] == new LyricLine(2.625, "Final"));
+    }
+
+    static void AccentTests()
+    {
+        if (Application.Current == null) _ = new Application();
+        var tint = K.AccentTint(0x26);
+        var gradient = K.AccentGradient;
+        var rim = K.AccentStop(0x5C, 0);
+        _ = new RingProgress();
+        _ = new Waveform();
+        Check("configuração antiga mantém o verde lime", JsonSerializer.Deserialize<AppSettings>("{}")!.AccentId == "lime");
+        Check("cinco cores distintas", K.Accents.Select(x => x.Color).Distinct().Count() == 5);
+        foreach (var option in K.Accents)
+        {
+            var json = JsonSerializer.Serialize(new AppSettings { AccentId = option.Id });
+            var saved = JsonSerializer.Deserialize<AppSettings>(json)!;
+            Check($"aplica {option.Name} sem recriar controles", K.SetAccent(saved.AccentId) == option.Id
+                && K.Accent.Color == option.Color && tint.Color == (option.Color with { A = 0x26 })
+                && rim.Color == (option.Color with { A = 0x5C })
+                && gradient.GradientStops[0].Color == option.Color && gradient.GradientStops[1].Color == K.AccentDeep.Color);
+        }
+        Check("cor desconhecida volta ao padrão", K.SetAccent("outra") == "lime" && K.Accent.Color == K.Accents[0].Color);
+    }
+
+    static int RunTests()
+    {
+        AccentTests();
+        CaptureRequestTests();
+        MotionTests();
+        LyricsParsingTests();
         AtomicFileTests();
         BackupRoundTrip();
         BackupRejectsTraversal();
@@ -95,6 +296,10 @@ static class Program
         GlassBlurTests();
         RailHugTests();
         FocusLogTests();
+        WaterHistoryTests();
+        FocusAnimationTests();
+        FocusFillTests();
+        ScheduleInputTests();
         RoutineTests();
         MicDndTests();
         PageCacheTests();
@@ -107,6 +312,11 @@ static class Program
         FileTrayDetectionTests();
         DownloadMonitorTests();
         LoadToolSessionTests();
+        return Report();
+    }
+
+    static int Report()
+    {
         Console.WriteLine($"\n{_pass} passaram, {_fail} falharam");
         return _fail == 0 ? 0 : 1;
     }
@@ -331,6 +541,34 @@ static class Program
     static void Springs()
     {
         Console.WriteLine("molas");
+        bool priorReduced = SystemMotion.Reduced;
+        try
+        {
+            SystemMotion.Reduced = false;
+            var glide = new Spring(0).Glide(1);
+            glide.Step(0.100);
+            Check("curva aos 100 ms", Math.Abs(glide.Value - 0.68749) < 0.0001, $"{glide.Value:F6}");
+            glide.Step(0.196);
+            Check("pico aos 296 ms ainda em movimento", Math.Abs(glide.Value - 1.020408) < 0.0001 && !glide.Settled);
+            glide.Step(0.204);
+            Check("curva assenta aos 500 ms", glide.Settled && glide.Value == 1 && glide.Velocity == 0);
+            glide.Glide(0);
+            glide.Step(0.1);
+            double interrupted = glide.Value;
+            glide.Glide(1);
+            Check("inversão preserva posição", glide.Value == interrupted && interrupted > 0 && interrupted < 1);
+            glide.Snap(4);
+            glide.Step(0.1);
+            Check("Snap interrompe a curva", glide.Settled && glide.Value == 4);
+            glide.Glide(8).To(0);
+            glide.Step(0.1);
+            var expected = Spring.Solve(4, 0, glide.Stiffness, glide.Damping, 0.1);
+            Check("To recupera a mola física", Math.Abs(glide.Value - expected.value) < 1e-6);
+            SystemMotion.Reduced = true;
+            glide.Glide(7, delay: 0.12);
+            Check("movimento reduzido ignora curva e atraso", glide.Value == 7 && glide.Settled);
+        }
+        finally { SystemMotion.Reduced = priorReduced; }
         var s = new Spring(0);
         s.To(100, 0, 320, 24);
         for (int i = 0; i < 600; i++) s.Step(1 / 60.0);
@@ -485,7 +723,7 @@ static class Program
     static void Silhouette()
     {
         Console.WriteLine("silhueta: alfa desenhado × região da janela");
-        // Padrão do app (recolhido 150×36, expandido 760×356) MAIS os extremos que o modo livre permite
+        // Padrão do app (recolhido 150×36, expandido 620×290) MAIS os extremos que o modo livre permite
         // (460×240 / 900×520 e 140×28 / 360×56): são os tamanhos que nenhum teste desenhava e onde raio, ombro do
         // notch e degraus de canto mudam de proporção.
         var states = new (string name, double w, double h, bool collapsed)[]
@@ -493,7 +731,7 @@ static class Program
             ("recolhido padrão", 150, 36, true),
             ("recolhido mínimo", 140, 28, true),
             ("recolhido máximo", 360, 56, true),
-            ("expandido padrão", 760, 356, false),
+            ("expandido padrão", 620, 290, false),
             ("expandido mínimo", 460, 240, false),
             ("expandido máximo", 900, 520, false),
         };
@@ -2025,6 +2263,16 @@ static class Program
         Check("DPI inválido vale 100%", w == 900 && h == 520, $"{w}x{h}");
 
         var s = new AppSettings { ManualSize = false, ExpandedWidth = 900, ExpandedHeight = 520 };
+        var layout = new AppSettings { ManualSize = false, ExpandedWidth = 620, ExpandedHeight = 290 };
+        Check("Início amplo no limite disponível", IslandWindow.PageSize(layout, "home", 800) == (800d, 196d));
+        Check("Início compacto sem espaço adicional", IslandWindow.PageSize(layout, "home", 799) == (620d, 290d));
+        Check("Mídia automática compacta", IslandWindow.PageSize(layout, "media", 960) == (560d, 196d));
+        Check("Foco conserva o tamanho configurado", IslandWindow.PageSize(layout, "focus", 960) == (620d, 290d));
+        layout.ManualSize = true;
+        layout.ExpandedWidth = 700;
+        layout.ExpandedHeight = 300;
+        Check("Início respeita o tamanho manual", IslandWindow.PageSize(layout, "home", 960) == (700d, 300d));
+        Check("Mídia respeita o tamanho manual", IslandWindow.PageSize(layout, "media", 960) == (700d, 300d));
         bool changed = TzIsland.Placement.FitManualSizes(s, new Int32Rect(0, 0, 400, 300), 1);
         Check("proporcional não é ajustado por este caminho", !changed && s.ExpandedWidth == 900 && s.ExpandedHeight == 520);
 
@@ -2159,6 +2407,175 @@ static class Program
         Check("um dia só não é sequência", one.Describe(wed) == "Hoje 30 min · semana 30 min", one.Describe(wed));
         Check("quatro dias seguidos aparecem na linha", week.Describe(wed) == "Hoje 30 min · semana 60 min · 4 dias seguidos", week.Describe(wed));
         Check("linha com sequência mostra os dias", log.Describe(today) == "Hoje 50 min · semana 50 min · 3 dias seguidos", log.Describe(today));
+    }
+
+    static void ScheduleInputTests()
+    {
+        var day = new DateTime(2032, 2, 29);
+        var box = new TextBox();
+        TasksView.MaskWhen(box);
+        box.Text = "1234";
+        Check("máscara insere dois-pontos na hora de quatro dígitos", box.Text == "12:34");
+        box.Text = "930";
+        Check("máscara aceita hora de um dígito", box.Text == "9:30");
+        Check("evento usa a data selecionada inclusive em ano bissexto",
+            AgendaView.TryEventTime(day, box.Text, out var start) && start == day.AddMinutes(570));
+        Check("evento aceita meia-noite e o último minuto do dia",
+            AgendaView.TryEventTime(day, "00:00", out start) && start == day
+            && AgendaView.TryEventTime(day, "23:59", out start) && start == day.AddMinutes(1439));
+        box.Text = "2460";
+        Check("máscara não converte hora inválida em outro horário",
+            box.Text.Length > 0 && !AgendaView.TryEventTime(day, box.Text, out _));
+        Check("evento rejeita horário incompleto, inválido e data embutida",
+            new[] { "", "12:", "24:00", "08:60", "01/03 14:00" }.All(s => !AgendaView.TryEventTime(day, s, out _)));
+    }
+
+    static void FocusFillTests()
+    {
+        var clock = new FocusService();
+        int ticks = 0;
+        clock.Tick += () => ticks++;
+        try
+        {
+            clock.PomoToggle();
+            clock.PomoSelect(false);
+            clock.PomoSelect(false);
+            Check("trocar para pausa preserva execução e emite um único tick por mudança",
+                ticks == 2 && clock.Pomo.Running && clock.Pomo.Phase == FocusPhase.ShortBreak);
+            clock.PomoToggle();
+            clock.PomoSelect(true);
+            Check("voltar ao foco parado atualiza sem iniciar", ticks == 4 && !clock.Pomo.Running
+                && clock.Pomo.Phase == FocusPhase.Focus && clock.Pomo.Completed == 0);
+        }
+        finally { clock.Stop(); }
+        Console.WriteLine("preenchimento do foco, meta de água e troca de abas");
+        // Água: sobe de baixo para cima (origem no pé da célula).
+        Check("água nasce no pé da célula", FocusPage.FillOrigin.X == 0.5 && FocusPage.FillOrigin.Y == 1,
+            $"{FocusPage.FillOrigin}");
+        // Renderiza uma célula em meia escala: o topo fica vazio e o pé fica preenchido (sobe de baixo).
+        var cell = new Grid { Width = 20, Height = 20, ClipToBounds = true };
+        cell.Children.Add(new Border
+        {
+            Background = Brushes.Orange, RenderTransform = new ScaleTransform(1, 0.5),
+            RenderTransformOrigin = FocusPage.FillOrigin
+        });
+        cell.Measure(new System.Windows.Size(20, 20));
+        cell.Arrange(new System.Windows.Rect(0, 0, 20, 20));
+        cell.UpdateLayout();
+        var bmp = new RenderTargetBitmap(20, 20, 96, 96, PixelFormats.Pbgra32);
+        bmp.Render(cell);
+        var pixels = new byte[20 * 20 * 4];
+        bmp.CopyPixels(pixels, 20 * 4, 0);
+        int Alpha(int x, int y) => pixels[(y * 20 + x) * 4 + 3];
+        Check("meia escala preenche o pé e deixa o topo vazio", Alpha(10, 3) == 0 && Alpha(10, 16) > 200,
+            $"topo={Alpha(10, 3)} pé={Alpha(10, 16)}");
+
+        var wave = new FocusPage.WaveFill(4);
+        bool Filled(int index)
+        {
+            var surface = wave.Fill[index];
+            surface.Measure(new System.Windows.Size(20, 40));
+            surface.Arrange(new System.Windows.Rect(0, 0, 20, 40));
+            surface.UpdateLayout();
+            var image = new RenderTargetBitmap(20, 40, 96, 96, PixelFormats.Pbgra32);
+            image.Render(surface);
+            var pixel = new byte[4];
+            image.CopyPixels(new System.Windows.Int32Rect(10, 30, 1, 1), pixel, 4, 0);
+            return pixel[3] > 0;
+        }
+        wave.Set(2, false);
+        Check("timer preenche somente os blocos ativos", Filled(0) && Filled(1) && !Filled(2) && !Filled(3));
+        bool oldAnim = Settings.Current.Animations, oldReduced = SystemMotion.Reduced;
+        try
+        {
+            Settings.Current.Animations = true;
+            SystemMotion.Reduced = false;
+            wave.Set(4, true);
+            wave.Set(1, true);
+            wave.Set(1, false);
+            Check("ocultar resolve a onda invertida", Filled(0) && !Filled(1) && !Filled(2) && !Filled(3));
+            SystemMotion.Reduced = true;
+            wave.Set(3, true);
+            Check("movimento reduzido preenche imediatamente", Filled(0) && Filled(1) && Filled(2) && !Filled(3));
+        }
+        finally
+        {
+            Settings.Current.Animations = oldAnim;
+            SystemMotion.Reduced = oldReduced;
+        }
+
+        // Meta de água editável e persistida no JSON, sempre limitada a 1..12 copos.
+        var water = new WaterTracker();
+        int waterChanges = 0;
+        water.Changed += () => waterChanges++;
+        water.SetGoal(10);
+        Check("meta de água muda e notifica", water.Goal == 10 && waterChanges == 1, $"meta={water.Goal} avisos={waterChanges}");
+        water.Set(5);
+        water.SetGoal(2);
+        Check("reduzir a meta limita os copos do dia", water.Goal == 2 && water.Glasses == 2,
+            $"meta={water.Goal} copos={water.Glasses}");
+        water.SetGoal(99);
+        Check("meta máxima é 12 copos (3 L)", water.Goal == 12, $"{water.Goal}");
+        water.SetGoal(-4);
+        Check("meta mínima é 1 copo (250 ml)", water.Goal == 1, $"{water.Goal}");
+        water.Stop();
+        var reloaded = new WaterTracker();
+        Check("meta de água persiste ao reabrir", reloaded.Goal == 1, $"{reloaded.Goal}");
+        reloaded.Stop();
+
+        // Trocar de aba no Foco anima a entrada/saída (e respeita movimento reduzido).
+        var focus = new FocusPage();
+        focus.Shown();
+        var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+        var waterPanel = typeof(FocusPage).GetField("_pWater", flags)?.GetValue(focus) as Grid;
+        var timerPanel = typeof(FocusPage).GetField("_pTimer", flags)?.GetValue(focus) as Grid;
+        var pomoPanel = typeof(FocusPage).GetField("_pPomo", flags)?.GetValue(focus) as Grid;
+        bool tabAnim = false, tabReduced = false;
+        try
+        {
+            Settings.Current.Animations = true; SystemMotion.Reduced = false;
+            focus.SelectTab(3);
+            tabAnim = waterPanel != null && timerPanel != null && pomoPanel != null
+                && waterPanel.Visibility == Visibility.Visible
+                && MotionEngine.IsAnimating(waterPanel, UIElement.OpacityProperty)
+                && pomoPanel.Visibility == Visibility.Visible
+                && MotionEngine.IsAnimating(pomoPanel, UIElement.OpacityProperty);
+            SystemMotion.Reduced = true;
+            focus.SelectTab(0);
+            tabReduced = timerPanel != null && waterPanel != null
+                && timerPanel.Visibility == Visibility.Visible
+                && !MotionEngine.IsAnimating(timerPanel, UIElement.OpacityProperty)
+                && waterPanel.Visibility == Visibility.Collapsed;
+        }
+        finally
+        {
+            focus.Hidden();
+            Settings.Current.Animations = oldAnim; SystemMotion.Reduced = oldReduced;
+        }
+        Check("trocar de aba no Foco anima a saída e a entrada", tabAnim);
+        Check("movimento reduzido troca de aba sem animação", tabReduced);
+
+        var ring = new RingArc();
+        MotionEngine.Jump(ring, RingArc.ValueProperty, 0.5);
+        Check("anel da água tem valor animável", Math.Abs(ring.Value - 0.5) < 1e-9, $"{ring.Value}");
+        Check("anel redesenha ao mudar o valor",
+            RingArc.ValueProperty.GetMetadata(typeof(RingArc)) is FrameworkPropertyMetadata { AffectsRender: true });
+
+        // Trocar de aba em Produtividade pela notificação do clique (o caminho do mouse) não pode
+        // reentrar em Select pela notificação: antes isso estourava a pilha e fechava o app.
+        var page = new ProductivityPage();
+        page.Shown();
+        var field = typeof(ProductivityPage).GetField("_tabs", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        var tabs = field?.GetValue(page) as AyaTabs;
+        bool ok = tabs != null;
+        if (tabs != null)
+            for (int i = 0; i < 4; i++)
+            {
+                tabs.Select(i, true);
+                ok &= tabs.Selected == i;
+            }
+        page.Hidden();
+        Check("trocar de aba em Produtividade notificando uma vez não recursa", ok);
     }
 
     static void RoutineTests()
@@ -2510,6 +2927,34 @@ static class Program
         Check("outro site não conta", TzIsland.YouTubeArt.ParseVideoId($"https://example.com/watch?v={id}") == null);
         Check("id curto é rejeitado", TzIsland.YouTubeArt.ParseVideoId("https://www.youtube.com/watch?v=abc") == null);
         Check("endereço do Chrome não conta", TzIsland.YouTubeArt.ParseVideoId("chrome://newtab") == null);
-        Check("só Chrome usa o fallback", TzIsland.YouTubeArt.IsChrome("Chrome") && !TzIsland.YouTubeArt.IsChrome("Spotify.exe"));
+        Check("só navegador usa o fallback",
+            TzIsland.YouTubeArt.IsBrowser("Chrome")
+            && TzIsland.YouTubeArt.IsBrowser("OperaSoftware.OperaGXWebBrowser.1797032842")
+            && TzIsland.YouTubeArt.IsBrowser("MSEdge")
+            && TzIsland.YouTubeArt.IsBrowser("Mozilla.Firefox")
+            && !TzIsland.YouTubeArt.IsBrowser("Spotify.exe")
+            && !TzIsland.YouTubeArt.IsBrowser("Microsoft.Windows.MediaPlayer32"));
+        const string html = "{\"videoRenderer\":{\"videoId\":\"Whh7DgCbfKk\",\"title\":{\"runs\":[{\"text\":\"AFONSO PADILHA - COMPILADO MELHORES 2025 - PARTE 2 (stand up comedy)\"}]}},\"videoRenderer\":{\"videoId\":\"dQw4w9WgXcQ\",\"title\":{\"runs\":[{\"text\":\"Outro v\\u00eddeo\"}]}}}";
+        Check("busca casa o título exato",
+            TzIsland.YouTubeArt.ParseSearchVideoId(html, "AFONSO PADILHA - COMPILADO MELHORES 2025 - PARTE 2 (stand up comedy)") == "Whh7DgCbfKk");
+        Check("busca ignora título diferente",
+            TzIsland.YouTubeArt.ParseSearchVideoId(html, "Outro assunto qualquer") == null);
+        Check("normaliza acento e sufixo do YouTube",
+            TzIsland.YouTubeArt.NormalizeTitle("Vídeo - YouTube") == "video");
+        string sess = Path.GetTempFileName();
+        try
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append('x').Append('\0').Append("AFONSO PADILHA - COMPILADO MELHORES 2025 - YouTube").Append('\0')
+              .Append("https://www.youtube.com/watch?v=Whh7DgCbfKk").Append('\0');
+            File.WriteAllBytes(sess, System.Text.Encoding.Unicode.GetBytes(sb.ToString()));
+            var okYt = TzIsland.YouTubeArt.ScanSessionFile(sess, "AFONSO PADILHA - COMPILADO MELHORES 2025");
+            Check("sessão do navegador dá o id do YouTube", okYt.Found && okYt.Id == "Whh7DgCbfKk");
+            File.WriteAllBytes(sess, System.Text.Encoding.Unicode.GetBytes(
+                "Assistir filme - YouTube\0https://www.netcine.tv/filme/123\0"));
+            var other = TzIsland.YouTubeArt.ScanSessionFile(sess, "Assistir filme");
+            Check("sessão de outro site não vira YouTube", other.Found && other.Id == null);
+        }
+        finally { File.Delete(sess); }
     }
 }

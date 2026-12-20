@@ -45,13 +45,57 @@ public static class K
     // ---- Design System "Dark Luxury": preto profundo, vidro fumê e um único acento neon lime.
     // Hierarquia por tom (texto → secundário → terciário → desativado), nunca por borda branca forte.
     public static readonly Brush Fg = Mk("#FFF3F4F6"), Dim = Mk("#FFB7B9C0"), Faint = Mk("#FF92949A"),
-        Card = Mk("#FF141518"), CardStrong = Mk("#FF1E1F23"), Green = Mk("#FFA5F52B"),
+        Card = Mk("#FF141518"), CardStrong = Mk("#FF1E1F23"),
         Red = Mk("#FFFF5A4E"), Orange = Mk("#FFFFB020"), Clear = Brushes.Transparent,
-        Cyan = Mk("#FF8FE4FF"), Purple = Mk("#FFC08CFF"), Neon = Mk("#FFA5F52B");
+        Cyan = Mk("#FF8FE4FF"), Purple = Mk("#FFC08CFF");
 
-    // Assinatura do software: verde-limão neon (indicadores ativos, progresso, seleção).
-    public static readonly Brush Accent = Mk("#FFA5F52B"), AccentDeep = Mk("#FF8CCF25"),
-        AccentSoft = Mk("#26A5F52B"), AccentGlow = Mk("#33A5F52B");
+    public static readonly (string Id, string Name, Color Color)[] Accents =
+    {
+        ("lime", "Verde lime", Color.FromRgb(0xA5, 0xF5, 0x2B)),
+        ("sky", "Azul céu", Color.FromRgb(0x72, 0xCC, 0xFF)),
+        ("lavender", "Lavanda", Color.FromRgb(0xC4, 0xA5, 0xFF)),
+        ("peach", "Pêssego", Color.FromRgb(0xFF, 0xAC, 0x88)),
+        ("mint", "Menta", Color.FromRgb(0x5E, 0xE7, 0xBE))
+    };
+
+    // O WPF propaga a mudança dos pincéis até as páginas em cache. Não congelar esses recursos.
+    static readonly Dictionary<byte, SolidColorBrush> Tints = new();
+    public static readonly SolidColorBrush Accent = new(Accents[0].Color);
+    public static readonly Brush Green = Accent, Neon = Accent;
+    public static readonly SolidColorBrush AccentDeep = new(Color.FromRgb(0x8C, 0xCF, 0x25));
+    public static readonly Brush AccentSoft = AccentTint(0x26), AccentGlow = AccentTint(0x33);
+
+    public static SolidColorBrush AccentTint(byte alpha)
+    {
+        if (!Tints.TryGetValue(alpha, out var brush))
+            Tints[alpha] = brush = new(Accent.Color with { A = alpha });
+        return brush;
+    }
+
+    public static GradientStop AccentStop(byte alpha, double offset)
+    {
+        var stop = new GradientStop { Offset = offset };
+        System.Windows.Data.BindingOperations.SetBinding(stop, GradientStop.ColorProperty,
+            new System.Windows.Data.Binding("Color") { Source = AccentTint(alpha) });
+        return stop;
+    }
+
+    public static string SetAccent(string? id)
+    {
+        var option = Accents.FirstOrDefault(x => x.Id == id, Accents[0]);
+        var c = option.Color;
+        // O dicionário da aplicação pode congelar recursos. O anel de foco recebe uma cópia.
+        if (Application.Current is { } app && (app.Resources["TzAccent"] as SolidColorBrush)?.Color != c)
+            app.Resources["TzAccent"] = new SolidColorBrush(c);
+        if (Accent.Color == c) return option.Id;
+        Accent.Color = c;
+        AccentDeep.Color = option.Id == "lime" ? Color.FromRgb(0x8C, 0xCF, 0x25)
+            : Color.FromRgb((byte)(c.R * .85), (byte)(c.G * .85), (byte)(c.B * .85));
+        foreach (var (alpha, brush) in Tints) brush.Color = c with { A = alpha };
+        AccentGradient.GradientStops[0].Color = c;
+        AccentGradient.GradientStops[1].Color = AccentDeep.Color;
+        return option.Id;
+    }
 
     // Cores secundárias de conteúdo (capa da mídia, água): não competem com o lime.
     public static readonly Brush Violet = Mk("#FFC08CFF"), Sky = Mk("#FF8FE4FF");
@@ -115,7 +159,7 @@ public static class K
 
     public static SolidColorBrush Hex(string hex) => Mk(hex);
 
-    public static LinearGradientBrush AccentGradient => new(Color.FromRgb(0xA5, 0xF5, 0x2B), Color.FromRgb(0x8C, 0xCF, 0x25), 0);
+    public static readonly LinearGradientBrush AccentGradient = new(Accent.Color, AccentDeep.Color, 0);
     public static LinearGradientBrush VioletGradient => new(Color.FromRgb(0xD0, 0x8C, 0xFF), Color.FromRgb(0xA8, 0x55, 0xF7), 0);
 
     const string Ns = "xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"";
@@ -363,7 +407,7 @@ public static class K
   <Setter Property="Control.Template">
     <Setter.Value>
       <ControlTemplate>
-        <Border BorderBrush="#FFA5F52B" BorderThickness="2" CornerRadius="10" Margin="-3"/>
+        <Border BorderBrush="{DynamicResource TzAccent}" BorderThickness="2" CornerRadius="10" Margin="-3"/>
       </ControlTemplate>
     </Setter.Value>
   </Setter>

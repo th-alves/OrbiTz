@@ -30,8 +30,11 @@ public class AppSettings
     // Aparência
     public IslandStyle Style { get; set; } = IslandStyle.Classic;
     public IslandLook Look { get; set; } = IslandLook.SolidBlack;
-    public double ExpandedWidth { get; set; } = 760;
-    public double ExpandedHeight { get; set; } = 356;
+    public string AccentId { get; set; } = "lime";
+    public const double DefaultExpandedWidth = 620;
+    public const double DefaultExpandedHeight = 290;
+    public double ExpandedWidth { get; set; } = DefaultExpandedWidth;
+    public double ExpandedHeight { get; set; } = DefaultExpandedHeight;
     public double CollapsedWidth { get; set; } = 150;
     public double CollapsedHeight { get; set; } = 36;
     /// <summary>Configurações &gt; Aparência: largura e altura editadas separadamente (em vez do controle proporcional).</summary>
@@ -67,6 +70,8 @@ public class AppSettings
     // Padrão novo: só clique. O hover estava abrindo a ilha mesmo com "clicar" ligado e atrapalhava os gestos da ilha recolhida.
     public bool ExpandOnHover { get; set; } = false;
     public bool ExpandOnClick { get; set; } = true;
+    /// <summary>Ilha fixa: fica aberta e não recolhe sozinha (clique fora, Esc, mouse fora e inatividade não a fecham).</summary>
+    public bool PinIsland { get; set; }
     /// <summary>Cartão de boas-vindas do Início: some para sempre depois do primeiro "Entendi".</summary>
     public bool WelcomeDone { get; set; }
     /// <summary>Versão do arquivo de configurações (usada para migrar valores antigos uma única vez).</summary>
@@ -342,12 +347,24 @@ public static class Settings
             dirty = true;
         }
         if (RepairMedia(Current)) dirty = true;
+        if (Current.SettingsVersion < 7)
+        {
+            // Layout Aya: o padrão expandido ficou menor (620×290) para as páginas novas respirarem melhor.
+            // Uma vez só, e só para quem usa o tamanho proporcional; quem escolheu pixels livres mantém os dele.
+            if (!Current.ManualSize)
+            {
+                Current.ExpandedWidth = AppSettings.DefaultExpandedWidth;
+                Current.ExpandedHeight = AppSettings.DefaultExpandedHeight;
+            }
+            Current.SettingsVersion = 7;
+            dirty = true;
+        }
         // Piso do controle proporcional (86% do padrão). Quem já tinha um tamanho menor salvo abria a ilha com o
         // conteúdo cortado e um slider marcando 86% enquanto a ilha continuava pequena.
         if (!Current.ManualSize)
         {
-            Current.ExpandedWidth = Math.Max(Current.ExpandedWidth, 760 * 0.86);
-            Current.ExpandedHeight = Math.Max(Current.ExpandedHeight, 356 * 0.86);
+            Current.ExpandedWidth = Math.Max(Current.ExpandedWidth, AppSettings.DefaultExpandedWidth * 0.86);
+            Current.ExpandedHeight = Math.Max(Current.ExpandedHeight, AppSettings.DefaultExpandedHeight * 0.86);
         }
         // Posição livre fora de todas as telas (monitor desconectado, coordenada antiga): a âncora NÃO é desfeita.
         // O Place já encaixa a ilha na área do monitor (FitIsland), então ela aparece na borda da tela mais próxima e
@@ -369,6 +386,8 @@ public static class Settings
         // por outro processo salvando entre duas aberturas — deixava a lista de Configurações e a grade contando
         // coisas diferentes. Reconciliar antes de qualquer tela existir faz as duas nascerem iguais.
         CardCatalog.SyncHomeNatives();
+        if (Application.Current?.Dispatcher.CheckAccess() == true)
+            Current.AccentId = K.SetAccent(Current.AccentId);
         if (string.IsNullOrWhiteSpace(Current.DownloadsPath))
             Current.DownloadsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
         if (string.IsNullOrWhiteSpace(Current.ScreenshotsPath))
