@@ -98,6 +98,19 @@ branco (arquivo criado, imagem vazia) ou com tamanho diferente do esperado, o pr
 código 1 — é o que o workflow lê. Por não copiar a tela, o vidro sai sem o fundo capturado: o
 PNG serve para conferir geometria, silhueta e contraste, não o desfoque.
 
+### Estabilidade (roda sem abrir janela)
+
+```bash
+TzIsland.exe --soak        # 3 rodadas
+TzIsland.exe --soak 5      # N rodadas (2 a 20)
+```
+
+Repete a volta completa pela ilha — todas as páginas, os estados recolhido/expandido/banner, os dois estilos
+e os três temas — em memória (`RenderOnly`) e compara handles GDI/USER, heap gerenciado depois do GC e
+erros contra a amostra depois do aquecimento. Crescimento acima da folga (`Core/Soak.cs`: 8 handles, 8 MB)
+ou erro novo faz o processo sair com código 1. Relatório em `%AppData%\TzIsland\soak.txt` e no console.
+Roda no CI (`--soak` é offscreen e não toca no `settings.json`).
+
 ## Testes
 
 ```bash

@@ -84,8 +84,15 @@ Não há telemetria, análise de uso nem envio de notas, tarefas ou área de tra
 - `BootGuard`: duas aberturas seguidas que **não chegam vivas aos 15 s** colocam o app em modo seguro —
   ajustes padrão, arquivo antigo preservado como `settings.bad.json` e um aviso na ilha. `--safe-mode`
   força o mesmo caminho quando alguém precisa entrar para consertar.
-- A marca de abertura é escrita só pela instância principal; `--notify`, `--bench` e `--shot` não mexem nela.
+- A marca de abertura é escrita só pela instância principal; `--notify`, `--bench`, `--soak` e `--shot` não mexem nela.
 - **Fechamento inesperado:** `running.state` fica no disco enquanto o app roda e só sai no fechamento normal. Se sobrar na abertura seguinte, a ilha avisa que o app fechou sozinho e indica o relatório em Configurações → Diagnóstico. Exceção não tratada grava a assinatura na marca antes de o processo morrer, e o aviso mostra essa causa provável.
+
+## Dependências
+
+- Auditoria em 20/12/2026 (`dotnet list package --vulnerable --include-transitive`): **nenhum pacote vulnerável**.
+- Pacotes diretos: NAudio 2.2.1, System.Management 8.0.0 e Velopack 1.2.161. O `--outdated` acusa NAudio 3.4.0
+e System.Management 11.0.1 (versões maiores); não foram trocadas nesta linha, porque a atualização é uma
+decisão à parte e exige repetir build, testes, smoke, matriz e bench.
 
 ## Pendências conhecidas
 

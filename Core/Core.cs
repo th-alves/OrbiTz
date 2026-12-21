@@ -11,6 +11,37 @@ public enum CollapseMode { Instant, Fast, Smooth }
 /// <summary>Intensidade global do movimento (Etapa 7): os estilos viram presets sobre a mesma física.</summary>
 public enum MotionIntensity { Discreet, Natural, Expressive }
 
+/// <summary>Frequência das expressões dos olhos da pílula recolhida.</summary>
+public enum EyesFrequency { Low, Normal, High }
+
+public static class EyeModes
+{
+    public static readonly (string, EyesFrequency)[] All =
+    {
+        ("Rara", EyesFrequency.Low), ("Normal", EyesFrequency.Normal), ("Frequente", EyesFrequency.High)
+    };
+}
+
+/// <summary>Reduções do modo jogo. O padrão e cada perfil de app escolhem quais valem.</summary>
+[Flags]
+public enum GameActions
+{
+    None = 0,
+    QuietAnimations = 1,   // transições viram corte seco (sem física decorativa)
+    HideEyes = 2,          // olhos e expressões desligados
+    HoldBanners = 4,       // banners segurados no Inbox; resumo ao sair
+    PauseServices = 8,     // clima, calendário, agentes e atualizações sem consultas periódicas
+    All = QuietAnimations | HideEyes | HoldBanners | PauseServices
+}
+
+/// <summary>Perfil de um app: quando ele está em tela cheia ou janela sem bordas, estas ações valem no lugar do padrão.</summary>
+public class GameProfile
+{
+    /// <summary>Nome do processo sem .exe (ex.: cs2).</summary>
+    public string App { get; set; } = "";
+    public GameActions Actions { get; set; } = GameActions.All;
+}
+
 public class ShortcutItem
 {
     public string Name { get; set; } = "";
@@ -42,8 +73,11 @@ public class AppSettings
     public double Opacity { get; set; } = 0.85;     // transparência do vidro (0.3 a 1)
     public double BlurAmount { get; set; } = 36;    // desfoque do vidro (0 desliga)
     public bool Animations { get; set; } = true;
+    /// <summary>Olhos e expressões na pílula recolhida.</summary>
+    public bool EyesEnabled { get; set; } = true;
+    public EyesFrequency EyesFrequency { get; set; } = EyesFrequency.Normal;
     /// <summary>Animações valem quando o usuário quer E o Windows não pediu movimento reduzido.</summary>
-    [JsonIgnore] public bool Animate => Animations && !SystemMotion.Reduced;
+    [JsonIgnore] public bool Animate => Animations && !SystemMotion.Snap;
     public IslandAnim IslandAnim { get; set; } = IslandAnim.Fluid;
     /// <summary>Halo de sombra em volta da ilha (a região da janela cresce e o halo é click-through).</summary>
     public bool WindowShadow { get; set; } = true;
@@ -87,6 +121,7 @@ public class AppSettings
     public bool DynamicCoverColor { get; set; } = true;
 
     // Área de transferência
+    public bool ClipboardHistoryEnabled { get; set; } = true;
     public int ClipboardMax { get; set; } = 40;
 
     // Não perturbar
@@ -120,6 +155,13 @@ public class AppSettings
     public double IdleCollapseSeconds { get; set; } = 8;     // recolhe se o mouse ficar parado em cima (0 = nunca)
     public CollapseMode CollapseSpeed { get; set; } = CollapseMode.Fast;
     public FullscreenMode Fullscreen { get; set; } = FullscreenMode.Hide;
+
+    // Modo jogo
+    /// <summary>Detecta app em tela cheia ou janela sem bordas em primeiro plano e aplica as ações padrão ou o perfil do app.</summary>
+    public bool GameMode { get; set; } = true;
+    public GameActions GameDefaultActions { get; set; } = GameActions.All;
+    /// <summary>Perfis por processo: substituem as ações padrão quando aquele app está em tela cheia. Sem ações = fora do modo jogo.</summary>
+    public List<GameProfile> GameProfiles { get; set; } = new();
     public bool StartWithWindows { get; set; }
     public bool ShowTrayIcon { get; set; } = true;
     public Dictionary<string, bool> Modules { get; set; } = new();
@@ -187,7 +229,7 @@ public class AppSettings
     public string Routines { get; set; } = "Foco = dnd on; timer 25m start; page focus";
     public string LastCameraId { get; set; } = "";
 
-    public bool IsOn(string module) => !Modules.TryGetValue(module, out var v) || v;
+    public bool IsOn(string module) => !Modules.TryGetValue(module == "files" ? "clipboard" : module, out var v) || v;
 }
 
 /// <summary>
@@ -374,6 +416,7 @@ public static class Settings
         try { Current.Monitor = Math.Clamp(Current.Monitor, 0, Math.Max(0, System.Windows.Forms.Screen.AllScreens.Length - 1)); }
         catch (Exception e) { Log.Write(e); }
         // Itens que ainda não existem na ordem salva entram no fim, na ordem padrão (módulos novos aparecem para todo mundo).
+        Modules.MigrateShelf(Current);
         var known = Current.NavOrder.Where(id => Modules.All.Any(m => m.Id == id)).Distinct().ToList();
         known.AddRange(Modules.All.Select(m => m.Id).Where(id => !known.Contains(id)));
         Current.NavOrder = known;
@@ -381,6 +424,8 @@ public static class Settings
         home.AddRange(HomeWidgets.All.Select(w => w.Id).Where(id => !home.Contains(id)));
         Current.HomeOrder = home;
         Current.CardOrder ??= new();
+        Current.GameProfiles ??= new();
+        Current.GameProfiles.RemoveAll(p => string.IsNullOrWhiteSpace(p?.App));
         // A ordem do Início está no arquivo duas vezes (HomeOrder e CardOrder["home"]) e só a primeira era
         // normalizada aqui. Um arquivo gravado com as duas metades diferentes — por outra versão, por um reset, ou
         // por outro processo salvando entre duas aberturas — deixava a lista de Configurações e a grade contando
@@ -772,16 +817,25 @@ public static class Modules
         new("ambience", "\uE995", "Ambientação"),
         new("inbox", "\uE715", "Inbox"),
         new("productivity", "\uE70F", "Produtividade"),
-        new("clipboard", "\uE77F", "Área de transferência"),
+        new("clipboard", "\uE77F", "Prateleira"),
         new("mixer", "\uE767", "Mixer de volume"),
         new("system", "\uE772", "Sistema"),
-        new("files", "\uE8B7", "Arquivos"),
         new("ai", "AI", "Agentes de IA"),
         new("mirror", "\uE722", "Mirror"),
         new("dictation", "\uE720", "Ditado"),
     };
 
-    public static string Title(string id) => All.FirstOrDefault(m => m.Id == id)?.Title ?? id;
+    internal static void MigrateShelf(AppSettings s)
+    {
+        if (!s.NavOrder.Contains("files") && !s.Modules.ContainsKey("files")) return;
+        // Acesso aos arquivos não concede permissão para registrar cópias.
+        s.ClipboardHistoryEnabled &= s.IsOn("clipboard");
+        s.Modules["clipboard"] = s.IsOn("clipboard") || !s.Modules.TryGetValue("files", out var enabled) || enabled;
+        s.Modules.Remove("files");
+        s.NavOrder = s.NavOrder.Select(id => id == "files" ? "clipboard" : id).Distinct().ToList();
+    }
+
+    public static string Title(string id) => All.FirstOrDefault(m => m.Id == (id == "files" ? "clipboard" : id))?.Title ?? id;
 
     /// <summary>Ids na ordem escolhida pelo usuário (Configurações &gt; Módulos).</summary>
     public static IEnumerable<string> Order() => Ordering.Resolve(Settings.Current.NavOrder, All.Select(m => m.Id));
@@ -891,6 +945,10 @@ public static class Hub
     /// <summary>true quando alguma das regras do <see cref="DndRule"/> está valendo agora.</summary>
     public static bool DndActive => DndRule(Settings.Current.ManualDnd, Settings.Current.FocusDnd,
         Svc.Focus.Pomo.Running && Svc.Focus.Pomo.Phase == FocusPhase.Focus, Settings.Current.MicDnd, Svc.Audio.MicInUse);
+    /// <summary>Regra pura de retenção de banners: Não perturbar ou modo jogo com "segurar avisos".</summary>
+    public static bool HoldRule(bool dnd, bool gameHold) => dnd || gameHold;
+    /// <summary>true quando os banners estão sendo retidos agora (entregues em resumo ao acabar).</summary>
+    public static bool HoldActive => HoldRule(DndActive, Game.HoldBanners);
     public static int HeldCount => _held.Count;
     public static event Action? HeldChanged;
 
@@ -910,7 +968,7 @@ public static class Hub
             Inbox.Insert(0, it);
             while (Inbox.Count > 200) Inbox.RemoveAt(Inbox.Count - 1);
             if (!banner || !Settings.Current.BannerEnabled) return;
-            if (!bypassDnd && source != "Bateria" && DndActive)   // bateria crítica nunca fica retida
+            if (!bypassDnd && source != "Bateria" && HoldActive)   // bateria crítica nunca fica retida
              { _held.Add(it); _dndWas = true; HeldChanged?.Invoke(); return; }
             SoundFx.Alarm();
             Banner?.Invoke(it);
@@ -923,7 +981,7 @@ public static class Hub
     /// </summary>
     public static void EvaluateDnd()
     {
-        bool now = DndActive;
+        bool now = HoldActive;
         if (_dndWas && !now) { var held = TakeHeld(); if (held.Count > 0) Banner?.Invoke(Summary(held)); }
         _dndWas = now;
     }
@@ -931,7 +989,7 @@ public static class Hub
     /// <summary>Esvazia a fila de retidos (usado quando o próprio aviso de fim de foco vai carregar o resumo).</summary>
     public static List<InboxItem> TakeHeld()
     {
-        var l = _held.ToList(); _held.Clear(); _dndWas = DndActive;
+        var l = _held.ToList(); _held.Clear(); _dndWas = HoldActive;
         if (l.Count > 0) HeldChanged?.Invoke();
         return l;
     }

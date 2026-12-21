@@ -36,7 +36,7 @@ public sealed class WeatherService
 
     /// <summary>Modo economia: para de consultar a rede até voltar à tomada.</summary>
     public void Suspend() { _t.Stop(); }
-    public void Resume() { if (_stopped) return; if (!_t.IsEnabled) _t.Start(); _ = RefreshAsync(); }
+    public void Resume() { if (_stopped || !_started) return; if (!_t.IsEnabled) _t.Start(); _ = RefreshAsync(); }
 
     double _lat, _lon;
     void OnSettings()
@@ -637,6 +637,8 @@ public sealed class TasksStore
     public List<TaskItem> Items => _s.Data;
     public int Pending => Items.Count(t => !t.Done);
     public event Action? Changed;
+    /// <summary>Uma tarefa acabou de ser concluída (não quando é desmarcada).</summary>
+    public event Action<TaskItem>? Completed;
     DispatcherTimer? _timer;
 
     public void Add(string text, int prio, TaskRepeat repeat = TaskRepeat.None, DateTime? remindAt = null, int? monthlyDay = null)
@@ -657,8 +659,10 @@ public sealed class TasksStore
     /// </summary>
     public void ToggleDone(TaskItem t)
     {
+        bool was = t.Done;
         ToggleDone(t, DateTime.Now);
         Save();
+        if (!was && t.Done) Completed?.Invoke(t);
     }
 
     public static void ToggleDone(TaskItem t, DateTime now)

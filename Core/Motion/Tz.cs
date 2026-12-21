@@ -1,5 +1,8 @@
 namespace TzIsland;
 
+/// <summary>Expressões dos olhos da pílula recolhida (Tz.Blink.Sample).</summary>
+public enum EyeMood { Blink, Glance, Curious, Happy, Startled, Sleepy, Suspicious }
+
 /// <summary>
 /// Tokens de movimento do TzIsland — a fonte única de números para animação.
 /// A identidade é "física silenciosa": amortecimento perto do crítico, amplitudes pequenas,
@@ -7,7 +10,122 @@ namespace TzIsland;
 /// </summary>
 public static class Tz
 {
+    public static class Blink
+    {
+        public const int IntervalSeconds = 120;
+        public const double Duration = 4.2;
+        public const double RestSpeed = 0.65;          // madrugada (00h–06h): a mesma expressão demora mais
+        public const double SleepyAfterSeconds = 480;  // 8 min sem entrada do usuário: olhos sonolentos
+        public const double StartledOpenness = 1.32;   // pico dos olhos assustados (1 = aberto normal)
+
+        static double Ease(double t)
+        {
+            t = Math.Clamp(t, 0, 1);
+            return t * t * (3 - 2 * t);
+        }
+
+        // A segunda piscada demora um pouco mais para reabrir.
+        static double Lid(double t) => t < .18 ? 1 - Ease(t / .18) : Ease((t - .27) / .29);
+
+        public static bool RestHour(int hour) => hour < 6;
+
+        public static double SpeedNow(DateTime now) => RestHour(now.Hour) ? RestSpeed : 1;
+
+        /// <summary>Intervalo até a próxima expressão: a frequência escolhida, mais rara na madrugada e em foco/tela cheia.</summary>
+        public static double NextInterval(EyesFrequency freq, bool quiet, DateTime now)
+        {
+            double s = freq switch { EyesFrequency.Low => IntervalSeconds * 2, EyesFrequency.High => IntervalSeconds / 2, _ => IntervalSeconds };
+            if (RestHour(now.Hour)) s *= 1.5;
+            if (quiet) s *= 2;
+            return s;
+        }
+
+        /// <summary>Sorteia uma expressão pequena sem repetir a última; foco/tela cheia só pisca, inatividade dá sono.</summary>
+        public static EyeMood PickMood(EyeMood last, bool idle, bool quiet, Random rng)
+        {
+            if (quiet) return EyeMood.Blink;
+            if (idle) return EyeMood.Sleepy;
+            double r = rng.NextDouble();
+            var mood = r < .35 ? EyeMood.Blink : r < .6 ? EyeMood.Glance : r < .75 ? EyeMood.Suspicious : EyeMood.Happy;
+            if (mood != last) return mood;
+            // Caiu na mesma expressão: passa para a próxima da roda, sem repetir.
+            return mood switch
+            {
+                EyeMood.Blink => EyeMood.Glance, EyeMood.Glance => EyeMood.Happy,
+                EyeMood.Happy => EyeMood.Suspicious, _ => EyeMood.Blink
+            };
+        }
+
+        public static (double Openness, double Opacity, double Gaze) Sample(double seconds)
+        {
+            if (seconds <= 0 || seconds >= Duration) return (1, 0, 0);
+            // Fixar o olhar de cada lado antes de voltar ao centro.
+            double gaze = -Ease((seconds - .4) / .25)
+                        + 2 * Ease((seconds - 1.02) / .34)
+                        - Ease((seconds - 1.78) / .26);
+            double open = Math.Min(Lid(seconds - 2.25), Lid((seconds - 3.02) / 1.18));
+            double alpha = Ease(seconds / .24) * Ease((Duration - seconds) / .32);
+            return (open, alpha, gaze);
+        }
+
+        public static double Length(EyeMood mood) => mood switch
+        {
+            EyeMood.Glance or EyeMood.Curious => 2.6, EyeMood.Happy => 1.8,
+            EyeMood.Startled => 1.5, EyeMood.Sleepy => 3.2, EyeMood.Suspicious => 2.8, _ => Duration
+        };
+
+        /// <summary>
+        /// Pose da expressão num instante (segundos). O alvo é a direção do olhar (-1 a 1) para quem olha para um lado
+        /// ou para o cursor. Devolve abertura, opacidade, olhar, arco feliz e desconfiança (um olho estreitado).
+        /// </summary>
+        public static (double Openness, double Opacity, double Gaze, double Happy, double Squint) Sample(EyeMood mood, double seconds, double target = double.NaN)
+        {
+            double dur = Length(mood);
+            if (seconds <= 0 || seconds >= dur) return (1, 0, 0, 0, 0);
+            if (mood == EyeMood.Blink)
+            {
+                var (open, alpha, gaze) = Sample(seconds);
+                return (open, alpha, gaze, 0, 0);
+            }
+            double a = Ease(seconds / .24) * Ease((dur - seconds) / .32);
+            double side = double.IsFinite(target) && target < 0 ? -1 : 1;
+            switch (mood)
+            {
+                case EyeMood.Glance:
+                    return (1 - (Ease((seconds - 1.95) / .12) - Ease((seconds - 2.08) / .2)), a,
+                        side * (Ease((seconds - .25) / .3) - Ease((seconds - 1.35) / .35)), 0, 0);
+                case EyeMood.Curious:
+                    double focus = Ease(seconds / .25) * Ease((dur - seconds) / .3);
+                    return (1 + .12 * focus * Ease((1.1 - seconds) / .75), a,
+                        (double.IsFinite(target) ? Math.Clamp(target, -1, 1) : 0) * focus, 0, 0);
+                case EyeMood.Happy:
+                    double smile = Ease((seconds - .08) / .24) * Ease((dur - seconds) / .42);
+                    return (1 - .96 * smile, a, 0, smile, 0);
+                case EyeMood.Startled:
+                    double surprise = Ease(seconds / .14) * Ease((dur - seconds) / .85);
+                    return (1 + (StartledOpenness - 1) * surprise, a, 0, 0, 0);
+                case EyeMood.Sleepy:
+                    double droop = .58 * Ease(seconds / .72) + .34 * Ease((seconds - 2.1) / .6);
+                    return (1 - droop * Ease((dur - seconds) / .5), a, 0, 0, 0);
+                case EyeMood.Suspicious:
+                    return (1, a, side * .7 * Ease((seconds - .2) / .3) * Ease((dur - seconds) / .35),
+                        0, Ease((seconds - .35) / .3) * Ease((dur - seconds) / .35));
+                default:
+                    return (1, a, 0, 0, 0);
+            }
+        }
+    }
+
     public const double VinylPeriod = 12; // segundos por volta, somente durante a reprodução
+
+    /// <summary>Efeito "cobrinha" das barras de progresso da mídia (Mídia e cartão do Início).</summary>
+    public static class Snake
+    {
+        public const double Period = 1.45;       // segundos por ciclo da onda (movimento contínuo)
+        public const double Wavelength = 28;     // DIPs entre cristas
+        public const double Taper = 0.14;        // fração final do progresso em que a onda se achata
+        public const double StartRamp = 10;      // DIPs iniciais até a amplitude plena
+    }
 
     public static class Glide
     {
@@ -44,6 +162,10 @@ public static class Tz
         public static readonly SpringSpec Liquid = new(300, 24, 0.002);      // preenchimento em onda (blocos do foco)
         public static readonly SpringSpec Exit = new(640, 50);              // saídas rápidas
         public static readonly SpringSpec Settle = new(170, 24);            // assentamentos longos e discretos
+        public static readonly SpringSpec Pill = new(420, 38);              // pílula (mini/balão) ao aparecer e sumir
+        public static readonly SpringSpec Dismiss = new(420, 34);            // conteúdo que recolhe junto com a forma
+        public static readonly SpringSpec Rapid = new(900, 60);             // recolhimento rápido: forma e conteúdo
+        public static readonly SpringSpec RapidScale = new(600, 44);        // recolhimento rápido: escala do conteúdo
     }
 
     public static class Delays
@@ -53,7 +175,9 @@ public static class Tz
         public const double PageIn = 0.07;    // a página antiga sai antes da nova entrar
         public const double Stagger = 0.05;   // cascata
         public const double Wave = 0.028;     // propagação de preenchimento (bloco a bloco)
-        public const double MinuteBar = 1.0 / 60; // um quadro a 60 Hz entre barras consecutivas
+        public const double MinuteBar = .055; // intervalo entre barras de cinco minutos
+        public const double CollapseEdge = 0.02;  // recolher: altura entra depois da largura
+        public const double CollapseRadius = 0.04; // recolher: o raio fecha por último (peso da forma)
     }
 
     public static class Dist
@@ -63,6 +187,7 @@ public static class Tz
         public const double ExitY = 18;       // deslocamento de saída de página
         public const double RevealY = 18;
         public const double RevealScale = 0.94;
+        public const double CoverSlide = 18;   // troca de faixa: a capa nova desliza na horizontal
     }
 
     /// <summary>Defasagem de cascata por índice (lista).</summary>
@@ -98,9 +223,14 @@ public static class Interaction
         };
     }
 
-    /// <summary>Encolhe levemente ao pressionar e volta com mola ao soltar — interrompível.</summary>
+    static readonly DependencyProperty PressOnProperty = DependencyProperty.RegisterAttached(
+        "PressOn", typeof(bool), typeof(Interaction), new PropertyMetadata(false));
+
+    /// <summary>Encolhe levemente ao pressionar e volta com mola ao soltar — interrompível. Idempotente.</summary>
     public static void Press(FrameworkElement el, double scale = 0.94)
     {
+        if ((bool)el.GetValue(PressOnProperty)) return;
+        el.SetValue(PressOnProperty, true);
         var (sc, _) = Motion.Channels(el);
         void To(double v, SpringSpec s)
         {

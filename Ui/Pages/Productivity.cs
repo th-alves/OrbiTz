@@ -32,6 +32,16 @@ public sealed class ProductivityPage : PageBase
         _tabs.Picked += i => Select(Tabs[i].id);
         var head = K.Cols("*", "auto");
         head.Margin = new Thickness(0, 2, 4, 6);
+        head.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        head.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        head.SizeChanged += (_, e) =>
+        {
+            if (!e.WidthChanged) return;
+            bool stacked = e.NewSize.Width < 580;
+            Grid.SetRow(_toolbar, stacked ? 1 : 0);
+            Grid.SetColumn(_toolbar, stacked ? 0 : 1);
+            _toolbar.HorizontalAlignment = stacked ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+        };
         head.Children.Add(_tabs.Vc());
         head.Children.Add(_toolbar.At(col: 1));
         Root.Children.Add(head.At(row: 1));
@@ -50,7 +60,16 @@ public sealed class ProductivityPage : PageBase
     }
 
     /// <summary>Seleciona uma aba ("notes", "tasks", "agenda", "shortcuts"). Usado pelo harness (--page productivity=tasks).</summary>
-    public void SelectTab(string id) { if (Array.Exists(Tabs, t => t.id == id)) Select(id, false); }
+    public void SelectTab(string id)
+    {
+        // --page productivity=tasks-new / agenda-new abre o formulário sem gravar dados.
+        bool create = id is "tasks-new" or "agenda-new";
+        if (create) id = id[..^4];
+        if (!Array.Exists(Tabs, t => t.id == id)) return;
+        Select(id, false);
+        if (create && _sub is TasksView tasks) tasks.ToggleForm(true);
+        if (create && _sub is AgendaView agenda) agenda.ToggleForm();
+    }
 
     public override bool KeepOpen => _sub?.KeepOpen ?? false;
 
@@ -84,8 +103,8 @@ public sealed class ProductivityPage : PageBase
 sealed class TasksView : PageBase
 {
     readonly StackPanel _list = new();
-    readonly TextBlock _empty = K.T("Espaço para o que queres fazer.", 13, K.Dim);
-    readonly RingArc _ring = new() { Width = 118, Height = 118, Stroke = K.Accent, Thickness = 9 };
+    readonly TextBlock _empty = K.T("Adicione sua primeira tarefa.", 13, K.Dim);
+    readonly RingArc _ring = new() { Stroke = K.Accent, Thickness = 9 };
     readonly TextBlock _count = K.Num("0/0", 26, K.Fg);
     readonly TextBox _input = K.SlimBox("Nova tarefa… (Enter para adicionar)");
     readonly TextBox _when = MakeWhenBox();
@@ -243,7 +262,7 @@ sealed class TasksView : PageBase
         // Coluna esquerda: anel com o progresso e os botões + (adicionar) e lápis (editar).
         _count.HorizontalAlignment = HorizontalAlignment.Center;
         var lbl = K.T("Tarefas concluídas", 9.5, K.Dim); lbl.HorizontalAlignment = HorizontalAlignment.Center;
-        var ringHost = new Grid { Width = 118, Height = 118 };
+        var ringHost = new Grid { MaxWidth = 118, MaxHeight = 118 };
         ringHost.Children.Add(_ring);
         var ringTxt = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         ringTxt.Children.Add(_count);
@@ -254,15 +273,23 @@ sealed class TasksView : PageBase
         var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) };
         btns.Children.Add(addBtn);
         btns.Children.Add(editBtn.M(8, 0, 0, 0));
-        var left = new StackPanel { Width = 132, VerticalAlignment = VerticalAlignment.Center };
+        var left = new Grid { Width = 132, MaxHeight = 160 };
+        left.RowDefinitions.Add(new RowDefinition());
+        left.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         left.Children.Add(ringHost);
-        left.Children.Add(btns);
+        left.Children.Add(btns.At(row: 1));
+        ringHost.SizeChanged += (_, e) =>
+        {
+            lbl.Text = Math.Min(e.NewSize.Width, e.NewSize.Height) < 116 ? "Concluídas" : "Tarefas concluídas";
+        };
 
         // Formulário de nova tarefa (abre no + e fecha ao adicionar ou Esc).
         _prioBtn = K.TextBtn("Média", () => { _prio = (_prio + 2) % 3; SyncPrio(); });
         _repeatBtn = K.TextBtn(RepeatOpts[0].Label, () => { _repeat = (_repeat + 1) % RepeatOpts.Length; SyncRepeat(); });
         MaskWhen(_when);
         var row1 = K.Cols("*", "auto", "auto", "auto", "auto");
+        row1.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        row1.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         row1.Children.Add(_input);
         row1.Children.Add(_prioBtn.At(col: 1).Vc().M(4, 0, 0, 0));
         row1.Children.Add(_repeatBtn.At(col: 2).Vc().M(4, 0, 0, 0));
@@ -270,6 +297,8 @@ sealed class TasksView : PageBase
         row1.Children.Add(AyaKit.Circle("plus", "Adicionar", Add, 28, AyaKit.Soft(K.Accent, 0x40), K.Accent, 13).At(col: 4).M(4, 0, 0, 0));
         var formIn = new StackPanel();
         formIn.Children.Add(row1);
+        _hint.Visibility = Visibility.Collapsed;
+        _when.TextChanged += (_, _) => _hint.Visibility = Visibility.Collapsed;
         formIn.Children.Add(_hint.M(0, 4, 0, 0));
         _form = AyaKit.Card(formIn, 10, 16);
         _form.Margin = new Thickness(0, 0, 0, 8);
@@ -282,16 +311,27 @@ sealed class TasksView : PageBase
         _listHost.Children.Add(_empty);
         _listHost.Children.Add(K.Scroll(_list));
         _card = AyaKit.Card(_listHost, 12, 20);
-        _card.MinHeight = 120;
+        // A lista pode encolher ao abrir o formulário e mantém a rolagem.
 
         var right = new Grid();
         right.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         right.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
+        right.SizeChanged += (_, e) =>
+        {
+            if (!e.WidthChanged) return;
+            bool narrow = e.NewSize.Width < 370;
+            Grid.SetColumnSpan(_input, narrow ? 5 : 1);
+            _form.Padding = new Thickness(narrow ? 6 : 10);
+            _input.Margin = new Thickness(0, 0, 0, narrow ? 4 : 0);
+            foreach (UIElement item in row1.Children)
+                if (item != _input) Grid.SetRow(item, narrow ? 1 : 0);
+        };
         right.Children.Add(_form);
         right.Children.Add(_card.At(row: 1));
 
         var root = K.Cols("auto", "*");
         root.Margin = new Thickness(4, 4, 4, 2);
+        root.SizeChanged += (_, e) => left.Width = Math.Clamp(e.NewSize.Width - 312, 100, 132);
         root.Children.Add(left);
         root.Children.Add(right.At(col: 1).M(12, 0, 0, 0));
         Root.Children.Add(root);
@@ -318,10 +358,10 @@ sealed class TasksView : PageBase
         Svc.Tasks.Changed -= Refresh;
     }
 
-    void ToggleForm(bool open)
+    internal void ToggleForm(bool open)
     {
         _form.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        if (!open) { _hint.Text = ""; _when.Text = ""; }
+        if (!open) { _hint.Visibility = Visibility.Collapsed; _hint.Text = ""; _when.Text = ""; }
     }
 
     void EditSelected()
@@ -347,7 +387,7 @@ sealed class TasksView : PageBase
         {
             if (!TryParseWhen(whenText, out var d))
             {
-                _hint.Text = "Hora inválida (use HH:mm)"; _when.Focus(); return;
+                _hint.Text = "Hora inválida (use HH:mm)"; _hint.Visibility = Visibility.Visible; _when.Focus(); return;
             }
             if (repeat == TaskRepeat.Monthly) monthlyDay = d.Day;
             var now = DateTime.Now;
@@ -360,7 +400,7 @@ sealed class TasksView : PageBase
         }
         else if (repeat != TaskRepeat.None)
         {
-            _hint.Text = "Informe a hora do lembrete"; _when.Focus(); return;
+            _hint.Text = "Informe a hora do lembrete"; _hint.Visibility = Visibility.Visible; _when.Focus(); return;
         }
         Svc.Tasks.Add(t, _prio, repeat, remind, monthlyDay);
         _input.Text = ""; _when.Text = ""; _hint.Text = "";
@@ -462,15 +502,24 @@ sealed class AgendaView : PageBase
     readonly Grid _weekHead = new();
     readonly Grid _days = new();
     readonly TextBlock _dayTitle = K.T("Hoje", 11, K.Fg, true);
-    readonly TextBlock _daySub = K.T("Adiciona uma tarefa ou liga um calendário nas Definições.", 10.5, K.Dim);
+    readonly TextBlock _daySub = K.T("Adicione um evento ou conecte um calendário.", 10.5, K.Dim);
     readonly StackPanel _events = new();
     readonly TextBox _title = K.Box("Título do evento"), _when = K.Box("HH:mm");
     readonly TextBlock _hint = K.T("", 10, K.Orange);
+    readonly Button _eventButton;
     Border _form = null!;
     DateTime _monthStart = new(DateTime.Today.Year, DateTime.Today.Month, 1);
     DateTime _sel = DateTime.Today;
     static readonly CultureInfo PtBr = new("pt-BR");
     static readonly string[] Wd = { "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom" };
+
+    internal void ToggleForm()
+    {
+        bool open = _form.Visibility != Visibility.Visible;
+        _form.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        _hint.Visibility = Visibility.Collapsed;
+        Refresh();
+    }
 
     public AgendaView()
     {
@@ -490,19 +539,22 @@ sealed class AgendaView : PageBase
             _weekHead.Children.Add(wt.At(col: c));
         }
         for (int c = 0; c < 7; c++) _days.ColumnDefinitions.Add(new ColumnDefinition());
-        for (int r = 0; r < 6; r++) _days.RowDefinitions.Add(new RowDefinition { Height = new GridLength(24) });
-        var cal = new StackPanel { Width = 208 };
+        for (int r = 0; r < 6; r++) _days.RowDefinitions.Add(new RowDefinition { MinHeight = 16 });
+        var cal = new Grid { Width = 208 };
+        cal.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        cal.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        cal.RowDefinitions.Add(new RowDefinition { MaxHeight = 144 });
         cal.Children.Add(monthRow);
-        cal.Children.Add(_weekHead.M(0, 8, 0, 4));
-        cal.Children.Add(_days);
+        cal.Children.Add(_weekHead.At(row: 1).M(0, 8, 0, 4));
+        cal.Children.Add(_days.At(row: 2));
 
         // Direita: painel do dia selecionado com o botão de novo evento.
         _dayTitle.Margin = new Thickness(0, 0, 0, 10);
         _events.Margin = new Thickness(0, 4, 0, 0);
         _daySub.TextWrapping = TextWrapping.Wrap;
-        var addBtn = AyaKit.Pill("+ Evento", () =>
+        _eventButton = AyaKit.Pill("+ Evento", () =>
         {
-            _form.Visibility = _form.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+            ToggleForm();
             if (_form.Visibility == Visibility.Visible) _title.Focus();
         }, K.Sky, AyaKit.Soft(K.Sky), 28, 11, 14);
         TasksView.MaskWhen(_when);
@@ -510,7 +562,10 @@ sealed class AgendaView : PageBase
         System.Windows.Automation.AutomationProperties.SetName(_when, "Hora do evento");
         _when.TextChanged += (_, _) => _hint.Visibility = Visibility.Collapsed;
         _hint.Visibility = Visibility.Collapsed;
+        _hint.TextWrapping = TextWrapping.Wrap;
         var formRow = K.Cols("*", "74", "auto");
+        formRow.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        formRow.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         formRow.Children.Add(_title);
         formRow.Children.Add(_when.At(col: 1).M(4, 0, 0, 0));
         formRow.Children.Add(AyaKit.Circle("plus", "Adicionar evento local", Add, 28, AyaKit.Soft(K.Sky, 0x40), K.Sky, 13).At(col: 2).M(4, 0, 0, 0));
@@ -526,13 +581,24 @@ sealed class AgendaView : PageBase
         rightIn.Children.Add(_events);
         rightIn.Children.Add(_daySub);
         var btnRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-        btnRow.Children.Add(addBtn);
+        btnRow.Children.Add(_eventButton);
         var refresh = AyaKit.Circle("timer", "Atualizar calendários externos", () => _ = Svc.Calendar.RefreshIcsAsync(), 26, K.CardStrong, K.Dim, 13);
         refresh.Margin = new Thickness(6, 0, 0, 0);
         btnRow.Children.Add(refresh);
         rightIn.Children.Add(btnRow);
         rightIn.Children.Add(_form);
-        var right = AyaKit.Card(rightIn, 14, 20);
+        var scroll = K.Scroll(rightIn, false);
+        _form.IsVisibleChanged += (_, _) => scroll.ScrollToTop();
+        var right = AyaKit.Card(scroll, 14, 20);
+        right.SizeChanged += (_, e) =>
+        {
+            bool narrow = e.NewSize.Width < 260;
+            right.Padding = new Thickness(narrow || e.NewSize.Height < 160 ? 8 : 14);
+            Grid.SetColumnSpan(_title, narrow ? 3 : 1);
+            Grid.SetRow(_when, narrow ? 1 : 0);
+            Grid.SetRow(formRow.Children[2], narrow ? 1 : 0);
+            _title.Margin = new Thickness(0, 0, 0, narrow ? 4 : 0);
+        };
 
         var root = K.Cols("auto", "*");
         root.Margin = new Thickness(4, 4, 4, 2);
@@ -603,8 +669,8 @@ sealed class AgendaView : PageBase
             num.VerticalAlignment = VerticalAlignment.Center;
             var cell = new Border
             {
-                Width = 24, Height = 22, CornerRadius = new CornerRadius(11), Cursor = Cursors.Hand, Child = num,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                Width = 24, MaxHeight = 22, CornerRadius = new CornerRadius(11), Cursor = Cursors.Hand, Child = num,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Stretch,
                 Background = isToday ? K.Red : Brushes.Transparent,
                 BorderBrush = isSel && !isToday ? K.Fg : Brushes.Transparent, BorderThickness = new Thickness(1)
             };
@@ -615,6 +681,13 @@ sealed class AgendaView : PageBase
         }
 
         // Painel do dia
+        bool creating = _form.Visibility == Visibility.Visible;
+        string action = creating ? "Voltar" : "+ Evento";
+        ((TextBlock)_eventButton.Content).Text = action;
+        System.Windows.Automation.AutomationProperties.SetName(_eventButton, action);
+        _dayTitle.Visibility = _events.Visibility = creating ? Visibility.Collapsed : Visibility.Visible;
+        _daySub.Visibility = Visibility.Collapsed;
+        if (creating) return;
         _events.Children.Clear();
         var evs = Svc.Calendar.Between(_sel, _sel.AddDays(1));
         _dayTitle.Text = _sel == today ? "Hoje" : _sel.ToString("ddd, dd MMM", PtBr).Replace(".", "");
@@ -622,12 +695,10 @@ sealed class AgendaView : PageBase
         {
             var none = K.T("Sem agenda", 15, K.Fg, true);
             _events.Children.Add(none);
-            _daySub.Text = "Adiciona uma tarefa ou liga um calendário nas Definições.";
             _daySub.Visibility = Visibility.Visible;
         }
         else
         {
-            _daySub.Visibility = Visibility.Collapsed;
             foreach (var e in evs)
             {
                 var g = K.Cols("54", "*", "auto");
@@ -706,6 +777,7 @@ sealed class ShortcutsView : PageBase
                 Padding = new Thickness(8, 0, 8, 0)
             };
             FK.Accessible(b, s.Name);
+            Interaction.Press(b, 0.97);
             b.Click += (_, _) => Run(s);
             var menu = new ContextMenu();
             var del = new MenuItem { Header = "Remover atalho" };

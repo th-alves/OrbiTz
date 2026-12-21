@@ -3,8 +3,50 @@ using Windows.Media;
 
 namespace TzIsland;
 
+internal static class TrackTransition
+{
+    internal static void Update(Image cover, TextBlock title, TextBlock artist, ref bool ready, bool motion)
+    {
+        var m = Svc.Media;
+        bool animate = ready && motion;
+        if (ready && !motion) Reset(cover, title, artist);
+        ready = motion;
+        SetText(title, m.HasSession && m.Title.Length > 0 ? m.Title : "Nada tocando", animate, 0);
+        SetText(artist, m.HasSession ? (m.Artist.Length > 0 ? m.Artist : m.App) : "Abra um reprodutor",
+            animate, Tz.Delays.Content);
+
+        // A arte pode chegar depois dos metadados.
+        var next = m.Cover;
+        if (ReferenceEquals(cover.Source, next)) return;
+        cover.Source = next;
+        if (animate && next != null) Reveal(cover, 0);
+    }
+
+    static void SetText(TextBlock block, string value, bool animate, double delay)
+    {
+        if (block.Text == value) return;
+        block.Text = value;
+        if (animate && block.IsVisible && value.Length > 0) Reveal(block, delay);
+    }
+
+    static void Reveal(UIElement element, double delay)
+    {
+        // Em sequência rápida, o conteúdo mais recente herda a mola em curso.
+        if (MotionEngine.IsAnimating(element, UIElement.OpacityProperty)) return;
+        MotionEngine.Jump(element, UIElement.OpacityProperty, .62);
+        MotionEngine.To(element, UIElement.OpacityProperty, 1, Tz.Springs.Fade, delay);
+    }
+
+    internal static void Reset(Image cover, TextBlock title, TextBlock artist)
+    {
+        MotionEngine.Jump(cover, UIElement.OpacityProperty, 1);
+        MotionEngine.Jump(title, UIElement.OpacityProperty, 1);
+        MotionEngine.Jump(artist, UIElement.OpacityProperty, 1);
+    }
+}
+
 /// <summary>Vinil, informações da faixa e letra no mesmo espaço, sem redimensionar a ilha.</summary>
-public sealed class MediaPage : PageBase
+public sealed class MediaPage : PollingPage
 {
     const double Diameter = 156, LabelSize = 72;
     readonly Grid _disc = new() { Width = Diameter, Height = Diameter, RenderTransformOrigin = new Point(.5, .5) };
@@ -23,7 +65,8 @@ public sealed class MediaPage : PageBase
     readonly TextBlock _cur = K.Num("00:00", 11, K.Fg), _dur = K.Num("--:--", 11, K.Fg);
     readonly PillSlider _prog = new PillSlider
     {
-        ReadOnly = true, Fill = K.Fg, Height = 18, TrackHeight = 4, ShowThumb = true, ThumbRadius = 5, Halo = false
+        ReadOnly = true, Fill = K.Fg, Height = 18, TrackHeight = 4, ShowThumb = true, ThumbRadius = 5, Halo = false,
+        Snake = true
     }.Named("Progresso da música");
     readonly Button _play, _lyricsBtn, _volume;
     readonly ContextMenu _options = new();
@@ -35,14 +78,19 @@ public sealed class MediaPage : PageBase
     readonly TextBlock _plainText = K.T("", 13, K.Fg);
     readonly DispatcherTimer _lt = new() { Interval = TimeSpan.FromMilliseconds(180) };
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMilliseconds(500) };
-    bool _lyricsOn, _shown;
+    bool _lyricsOn;
+    bool _trackReady;
+    bool? _playing;
     readonly RotateTransform _rotation = new();
     MotionHandle? _spin;
+    readonly Border _labelIcon = new() { Child = Ico.Make("music", 26, K.Faint, 1.6) };
+    string _labelIconId = "music";
 
     void SyncSpin()
     {
-        if (!_shown || !Svc.Media.HasSession || !Svc.Media.Playing || !Settings.Current.Animations
-            || SystemMotion.Reduced || IslandWindow.Instance?.RenderOnly == true)
+        bool on = PillSlider.MediaMotionEnabled(Polling);
+        _prog.Flowing = on;
+        if (!on)
         {
             _spin?.Stop();
             _spin = null;
@@ -109,7 +157,7 @@ public sealed class MediaPage : PageBase
         grooves.Freeze();
         _disc.Children.Add(new Image { Source = new DrawingImage(grooves), IsHitTestVisible = false });
         K.RoundClip(_label, LabelSize / 2);
-        _label.Children.Add(Ico.Make("music", 26, K.Faint, 1.6).Vc());
+        _label.Children.Add(_labelIcon.Vc());
         AutomationProperties.SetName(_cover, "Capa do álbum");
         _label.Children.Add(_cover);
         _disc.Children.Add(_label);
@@ -124,6 +172,7 @@ public sealed class MediaPage : PageBase
             Cursor = Cursors.Hand, Content = _disc, ContextMenu = _options, ToolTip = "Aleatório e repetição"
         };
         FK.Accessible(discButton, "Opções de reprodução");
+        Interaction.Press(discButton, 0.97);
         discButton.Click += (_, _) => { _options.PlacementTarget = discButton; _options.IsOpen = true; };
         layout.Children.Add(new Viewbox { Child = discButton, StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(0, 0, K.Gap, 0) });
 
@@ -170,6 +219,7 @@ public sealed class MediaPage : PageBase
         right.Children.Add(controls.At(row: 3).M(0, 6));
         _lt.Tick += (_, _) => SyncLyrics();
         _t.Tick += (_, _) => Tick();
+        Root.IsVisibleChanged += (_, _) => ReleaseHiddenCover();
     }
 
     static Grid Bubble(Brush ink)
@@ -200,6 +250,8 @@ public sealed class MediaPage : PageBase
         _pane.Update(1);
     }
 
+    internal bool HasCoverReferences => _cover.Source != null || _bgBrush.ImageSource != null;
+
     internal bool ShotDiscOk()
     {
         if (_disc.ActualWidth <= 0 || Math.Abs(_disc.ActualWidth - _disc.ActualHeight) > .01 ||
@@ -208,24 +260,24 @@ public sealed class MediaPage : PageBase
         return Math.Abs(center.X - _disc.ActualWidth / 2) <= .4 && Math.Abs(center.Y - _disc.ActualHeight / 2) <= .4;
     }
 
-    public override void Shown()
+    protected override void StartPolling()
     {
-        if (_shown) return;
-        _shown = true;
         Settings.Changed += SyncSpin;
+        Game.Changed += SyncSpin;
         _header.Start();
         Svc.Media.Changed += OnMedia;
         Svc.Lyrics.Changed += OnLyrics;
         Svc.Audio.VolumeChanged += OnVolume;
         OnVolume();
         OnMedia();
-        _t.Start();
     }
 
-    public override void Hidden()
+    protected override void StopPolling()
     {
-        _shown = false;
+        if (_trackReady) TrackTransition.Reset(_cover, _title, _artist);
+        _trackReady = false;
         Settings.Changed -= SyncSpin;
+        Game.Changed -= SyncSpin;
         SyncSpin();
         _options.IsOpen = false;
         _header.Stop();
@@ -234,6 +286,14 @@ public sealed class MediaPage : PageBase
         Svc.Audio.VolumeChanged -= OnVolume;
         _t.Stop();
         _lt.Stop();
+        ReleaseHiddenCover();
+    }
+
+    void ReleaseHiddenCover()
+    {
+        if (Polling || Root.IsVisible) return;
+        _cover.Source = null;
+        _bgBrush.ImageSource = null;
     }
 
     void OnVolume()
@@ -245,6 +305,15 @@ public sealed class MediaPage : PageBase
         string action = muted ? "Ativar som" : "Silenciar";
         _volume.ToolTip = $"{action} · Volume do sistema {level:P0} · Role para ajustar";
         AutomationProperties.SetName(_volume, $"{action} o som do sistema, volume {level:P0}");
+    }
+
+    /// <summary>Sem capa, o rótulo do vinil usa a plataforma reconhecida (Netflix, Prime Video...) ou a nota musical.</summary>
+    void SyncLabelIcon(MediaService m)
+    {
+        string id = m.Platform != VideoPlatform.None ? Ico.PlatformIcon(m.Platform) : "music";
+        if (id == _labelIconId) return;
+        _labelIcon.Child = Ico.Make(id, 26, K.Faint, 1.6);
+        _labelIconId = id;
     }
 
     void SetLyrics(bool on)
@@ -323,15 +392,24 @@ public sealed class MediaPage : PageBase
 
     void OnMedia()
     {
+        if (!Polling) return;
         var m = Svc.Media;
-        _title.Text = m.HasSession && m.Title.Length > 0 ? m.Title : "Nada tocando";
-        _artist.Text = m.HasSession ? (m.Artist.Length > 0 ? m.Artist : m.App) : "Abra um reprodutor";
         _cover.Stretch = Settings.Current.CoverContain ? Stretch.Uniform : Stretch.UniformToFill;
-        _cover.Source = m.Cover;
+        TrackTransition.Update(_cover, _title, _artist, ref _trackReady, Polling && MotionOn);
+        SyncLabelIcon(m);
         SyncSpin();
         _bgBrush.ImageSource = Settings.Current.MediaBlurBackground ? m.Cover : null;
         _prog.Fill = Settings.Current.DynamicCoverColor && m.Cover != null ? new SolidColorBrush(m.Accent) : K.Fg;
-        _play.Content = K.Glyph(m.Playing ? "\uE769" : "\uE768", 19, K.Ink);
+        bool playing = m.Playing;
+        // O SMTC pode mudar a posição em pausa sem avisar o serviço.
+        _t.IsEnabled = Polling && m.HasSession;
+        if (_playing != playing)
+        {
+            bool animate = _playing.HasValue && Polling && MotionOn;
+            _play.Content = K.Glyph(playing ? "\uE769" : "\uE768", 19, K.Ink);
+            _playing = playing;
+            if (animate && _play.Content is FrameworkElement playIcon) Motion.IconIn(playIcon);
+        }
         _shuffle.IsEnabled = m.CanShuffle;
         _shuffle.IsChecked = m.Shuffle;
         _repeat.IsEnabled = m.CanRepeat;
@@ -350,9 +428,9 @@ public sealed class InboxPage : PageBase
 {
     readonly StackPanel _list = new();
     readonly TextBlock _count = K.T("", 12, K.Dim);
-    // Estado vazio centralizado na área útil da página (antes era o primeiro item da lista e ficava no topo).
-    readonly StackPanel _empty = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-    readonly TextBlock _emptyStatus = K.T("", 11, K.Faint);
+    readonly Button _clear;
+    readonly StackPanel _empty;
+    readonly TextBlock _emptyStatus = K.T("", 11.5, K.Dim);
 
     public InboxPage()
     {
@@ -360,15 +438,11 @@ public sealed class InboxPage : PageBase
         Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
         var right = new StackPanel { Orientation = Orientation.Horizontal };
         right.Children.Add(_count.Vc().M(0, 0, 10, 0));
-        right.Children.Add(K.TextBtn("Limpar tudo", Hub.ClearInbox).Vc());
+        _clear = K.TextBtn("Limpar tudo", Hub.ClearInbox);
+        right.Children.Add(_clear.Vc());
         Root.Children.Add(K.PageHead("bell", "Notificações", null, right));
 
-        _empty.Children.Add(K.Glyph("\uE7F4", 28, K.Dim));
-        var title = K.T("Tudo limpo por aqui.", 14, K.Fg, true);
-        title.HorizontalAlignment = HorizontalAlignment.Center;
-        _empty.Children.Add(title.M(0, 8, 0, 2));
-        _emptyStatus.HorizontalAlignment = HorizontalAlignment.Center;
-        _empty.Children.Add(_emptyStatus);
+        _empty = AyaKit.EmptyState(Ico.Make("bell", 28, K.Dim, 1.4), "Nenhuma notificação", _emptyStatus);
         var host = new Grid();
         host.Children.Add(K.Scroll(_list));
         host.Children.Add(_empty);
@@ -394,10 +468,12 @@ public sealed class InboxPage : PageBase
     void Rebuild(bool animate)
     {
         _list.Children.Clear();
-        _count.Text = Hub.Inbox.Count == 0 ? "" : $"{Hub.Inbox.Count} notificações";
+        int count = Hub.Inbox.Count;
+        _count.Text = count switch { 0 => "", 1 => "1 notificação", _ => $"{count} notificações" };
+        _clear.IsEnabled = count > 0;
         UpdateStatus();
-        _empty.Visibility = Hub.Inbox.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (Hub.Inbox.Count == 0) return;
+        _empty.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (count == 0) return;
         int i = 0;
         foreach (var grp in Hub.Inbox.GroupBy(x => x.Source).OrderByDescending(g => g.Any(x => x.Important)).ThenByDescending(g => g.Max(x => x.Time)))
         {

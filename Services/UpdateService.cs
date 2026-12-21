@@ -13,7 +13,7 @@ namespace TzIsland;
 public sealed class UpdateService
 {
     // Repositório de onde saem os Releases (público; privado funciona com token em TZISLAND_GH_TOKEN)
-    const string RepoUrl = "https://github.com/th-alves/TzIsland";
+    public const string RepoUrl = "https://github.com/th-alves/TzIsland";
     const string TokenVar = "TZISLAND_GH_TOKEN";
     // Id do `vpk pack -u`: é o prefixo dos pacotes (TzIsland-3.4.0-full.nupkg)
     const string PackId = "TzIsland";
@@ -120,6 +120,10 @@ public sealed class UpdateService
         Settings.Current.LastRunVersion = cur;
         Settings.Save();
     }
+
+    /// <summary>Modo jogo: nenhuma verificação de atualização em segundo plano enquanto durar.</summary>
+    public void SuspendBackground() { _first.Stop(); _t.Stop(); }
+    public void ResumeBackground() => ApplyInterval();
 
     public void ApplyInterval()
     {

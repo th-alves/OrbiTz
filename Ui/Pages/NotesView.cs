@@ -14,7 +14,7 @@ sealed class NotesView : PageBase
     static readonly CultureInfo Pt = new("pt-BR");
     static readonly Brush EditorBg = K.Card, EditorStroke = K.Stroke, Hover = K.Raised,
         CodeBg = K.CardStrong, Selection = K.AccentTint(0x66);
-    const double HeadingSize = 17, BodySize = 13;
+    const double HeadingSize = 16.8, BodySize = 12.8;   // múltiplos de 0,8 DIP: 21 e 16 px a 125%
 
     readonly RichTextBox _edit = new();
     readonly Border _editorCard;
@@ -25,14 +25,14 @@ sealed class NotesView : PageBase
     readonly Border _leftHost = new() { Width = 252 }, _divider = new() { Width = 12, Background = Brushes.Transparent, IsHitTestVisible = false };
     readonly UniformGrid _format = new() { Columns = 4, VerticalAlignment = VerticalAlignment.Top };
     readonly StackPanel _list = new();
-    readonly Dictionary<string, Button> _fmtBtns = new();
+    readonly Dictionary<string, (Button Button, TextBlock Label)> _fmtBtns = new();
     readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(600) };
     readonly TextBlock _count = K.T("", 12, K.Label, true);
     readonly Border _segHl = new() { Width = 30, Height = 24, CornerRadius = new CornerRadius(12), Background = K.Knob, HorizontalAlignment = HorizontalAlignment.Left, RenderTransform = new TranslateTransform() };
     readonly Border _savedDot = new() { Width = 26, Height = 26, CornerRadius = new CornerRadius(13) };
     readonly Button _maxBtn;
     Note? _cur;
-    bool _loading, _showList, _maximized;
+    bool _loading, _showList, _maximized, _shown;
 
     /// <summary>Barra que fica no cabeçalho da página (ao lado das abas).</summary>
     public FrameworkElement Toolbar { get; }
@@ -80,6 +80,7 @@ sealed class NotesView : PageBase
         Root.Children.Add(_layout);
 
         Toolbar = BuildToolbar();
+        Root.SizeChanged += (_, _) => UpdatePanelSize();
 
         // ---------------- Eventos
         _edit.TextChanged += (_, _) =>
@@ -101,7 +102,8 @@ sealed class NotesView : PageBase
 
     public override bool KeepOpen => _edit.IsKeyboardFocusWithin;
     public override IEnumerable<FrameworkElement> RevealTargets => new FrameworkElement[] { _leftHost, _editorCard };
-    public override void Hidden() { if (_debounce.IsEnabled) { _debounce.Stop(); Persist(); } }
+    public override void Shown() => _shown = true;
+    public override void Hidden() { _shown = false; if (_debounce.IsEnabled) { _debounce.Stop(); Persist(); } }
 
     // ======================================================================= Cabeçalho
     FrameworkElement BuildToolbar()
@@ -146,6 +148,7 @@ sealed class NotesView : PageBase
     {
         var b = new Button { Style = K.Ghost, Width = 30, Height = 24, Tag = new CornerRadius(12), Content = icon, ToolTip = tip, Background = Brushes.Transparent };
         FK.Accessible(b, tip);
+        Interaction.Press(b, 0.92);
         b.Click += (_, _) => click();
         return b;
     }
@@ -160,13 +163,26 @@ sealed class NotesView : PageBase
         };
         if (tip.Length > 0) b.ToolTip = tip;
         if (tip.Length > 0) FK.Accessible(b, tip);
+        Interaction.Press(b);
         b.Click += (_, _) => click();
         return b;
+    }
+
+    void UpdatePanelSize()
+    {
+        _leftHost.Width = Math.Clamp(Root.ActualWidth - 275, _showList ? 190 : 145, 252);
+        bool compact = _leftHost.Width < 252 || Root.ActualHeight < 116;
+        foreach (var (button, label) in _fmtBtns.Values)
+        {
+            label.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            button.Height = compact ? 40 : 54;
+        }
     }
 
     void SetMode(bool list, bool animate = true)
     {
         _showList = list;
+        UpdatePanelSize();
         _leftHost.Child = list ? K.Scroll(_list) : _format;
         if (list) RefreshList();
         var tt = (TranslateTransform)_segHl.RenderTransform;
@@ -203,12 +219,13 @@ sealed class NotesView : PageBase
         sp.Children.Add(t);
         var b = new Button
         {
-            Style = K.Ghost, Content = sp, Tag = new CornerRadius(12), Height = 54, Margin = new Thickness(1, 0, 1, 4),
+            Style = K.Ghost, Content = sp, Tag = new CornerRadius(12), Margin = new Thickness(1, 0, 1, 4),
             Padding = new Thickness(0, 6, 0, 6), ToolTip = tip, Background = Brushes.Transparent
         };
         FK.Accessible(b, tip.Length > 0 ? tip : label);
+        Interaction.Press(b, 0.95);
         b.Click += (_, _) => { run(); _edit.Focus(); SyncFmtState(); };
-        _fmtBtns[id] = b;
+        _fmtBtns[id] = (b, t);
         _format.Children.Add(b);
     }
 
@@ -243,7 +260,7 @@ sealed class NotesView : PageBase
         Set("heading", heading);
 
         static bool Eq(object v, object want) => v != DependencyProperty.UnsetValue && Equals(v, want);
-        void Set(string id, bool on) => _fmtBtns[id].Background = on ? K.Raised : Brushes.Transparent;
+        void Set(string id, bool on) => _fmtBtns[id].Button.Background = on ? K.Raised : Brushes.Transparent;
     }
 
     void ToggleStrike()
@@ -267,7 +284,7 @@ sealed class NotesView : PageBase
         sel.ApplyPropertyValue(TextElement.FontFamilyProperty, on ? K.Font : K.Mono);
         sel.ApplyPropertyValue(TextElement.BackgroundProperty, on ? null : CodeBg);
         sel.ApplyPropertyValue(TextElement.ForegroundProperty, on ? K.Fg : K.Hex("#FFE6E6EB"));
-        sel.ApplyPropertyValue(TextElement.FontSizeProperty, on ? BodySize : BodySize - 0.5);
+        sel.ApplyPropertyValue(TextElement.FontSizeProperty, on ? BodySize : BodySize - 0.8);
     }
 
     void ToggleHeading()
@@ -341,8 +358,9 @@ sealed class NotesView : PageBase
                 Style = K.Ghost, Content = s, Background = sel ? K.Raised : Brushes.Transparent, Tag = new CornerRadius(12),
                 Padding = new Thickness(11, 8, 11, 8), Margin = new Thickness(0, 0, 0, 3), HorizontalContentAlignment = HorizontalAlignment.Stretch
             };
-            s.Width = 186;
+            s.MaxWidth = 186;
             FK.Accessible(b, note.Title);
+            Interaction.Press(b, 0.98);
             b.Click += (_, _) => { Open(note); SetMode(false); };
             _list.Children.Add(b);
         }
@@ -425,7 +443,11 @@ sealed class NotesView : PageBase
         var n = top != null && string.IsNullOrWhiteSpace(top.Text) && top == _cur ? top : Svc.Notes.Add();
         Open(n);
         if (_showList) SetMode(false);
-        Root.Dispatcher.BeginInvoke(() => { _edit.Focus(); Keyboard.Focus(_edit); }, DispatcherPriority.Input);
+        Root.Dispatcher.BeginInvoke(() =>
+        {
+            if (!_shown || !_edit.IsVisible || _showList) return;
+            _edit.Focus(); Keyboard.Focus(_edit);
+        }, DispatcherPriority.Input);
     }
 
     void Delete()

@@ -25,6 +25,12 @@ static class Program
         else { _fail++; Console.WriteLine($"  FAIL {name}{(detail is null ? "" : " — " + detail)}"); }
     }
 
+    static void RunVaultGroup(Action group)
+    {
+        try { group(); }
+        catch (Exception ex) { Check(group.Method.Name, false, ex.ToString()); }
+    }
+
     [STAThread]                 // o RenderTargetBitmap do teste de silhueta precisa de STA
     static int Main(string[] args)
     {
@@ -34,6 +40,43 @@ static class Program
         Settings.DataDir = dir;
         try
         {
+            if (args is ["--stability"])
+            {
+                SoakTests();
+                GameTests();
+                return Report();
+            }
+            if (args is ["--glass"])
+            {
+                GlassBlurTests();
+                return Report();
+            }
+            if (args is ["--island-ui"])
+            {
+                var firstLine = Perf.Line();
+                Check("Perf sem Prime lê RAM positiva", Perf.RamMb > 0, firstLine);
+                Check("Perf inicia com CPU n/d", firstLine.Contains("CPU n/d"), firstLine);
+                Check("Perf inicia com p95 n/d sem quadros", firstLine.Contains("p95 n/d"), firstLine);
+
+                System.Threading.Thread.Sleep(250);
+                Perf.Sample();
+                Check("Perf mede CPU entre 0 e 100%", Perf.CpuPercent is >= 0 and <= 100, Perf.CpuPercent.ToString());
+                var sampledLine = Perf.Line();
+                Check("Perf exibe CPU após a amostra", !sampledLine.Contains("CPU n/d"), sampledLine);
+
+                BlinkTests();
+                SnakeTests();
+                PollingPageTests();
+                HomeMediaTimerTests();
+                CameraFrameBufferTests();
+                AmbienceTimerTests();
+                PageHeadAndButtonTests();
+                NavAndCoverTests();
+                ShelfTests();
+                ShelfMigrationTests();
+                HomeSectionTests();
+                return Report();
+            }
             if (args is ["--water"])
             {
                 WaterHistoryTests();
@@ -117,6 +160,18 @@ static class Program
         {
             Settings.Current.Animations = true;
             SystemMotion.Reduced = false;
+            bool paused = MotionHost.Paused;
+            try
+            {
+                MotionHost.Paused = true;
+                var tile = new Border();
+                int before = MotionHost.SinksCount;
+                K.FadeIn(tile, 100);
+                Check("Entrada do item registra animações", MotionHost.SinksCount > before);
+                Motion.Rest(tile);
+                Check("Remover item em pausa libera as animações sem novo quadro", MotionHost.SinksCount == before);
+            }
+            finally { MotionHost.Paused = paused; }
             var tasks = Svc.Tasks;
             var first = new TaskItem { Text = "Primeira" };
             var second = new TaskItem { Text = "Segunda" };
@@ -206,6 +261,172 @@ static class Program
         HitRegion();
         Silhouette();
         Radial();
+        BlinkTests();
+        GameTests();
+    }
+
+    static void GameTests()
+    {
+        Console.WriteLine("Modo jogo: perfis e retenção de avisos");
+        var s = new AppSettings();
+        Check("padrão: todas as ações em tela cheia", Game.Resolve(s, "cs2") == GameActions.All);
+        Check("modo jogo desligado não faz nada", Game.Resolve(new AppSettings { GameMode = false }, "cs2") == GameActions.None);
+        Check("sem app em primeiro plano não há modo jogo", Game.Resolve(s, "") == GameActions.None);
+        s.GameDefaultActions = GameActions.HideEyes | GameActions.HoldBanners;
+        Check("sem perfil, vale o padrão", Game.Resolve(s, "cs2") == (GameActions.HideEyes | GameActions.HoldBanners));
+        s.GameProfiles.Add(new GameProfile { App = "CS2", Actions = GameActions.QuietAnimations });
+        s.GameProfiles.Add(new GameProfile { App = "vlc", Actions = GameActions.None });
+        Check("perfil do app substitui o padrão (sem diferenciar maiúsculas)", Game.Resolve(s, "cs2") == GameActions.QuietAnimations);
+        Check("perfil sem ações tira o app do modo jogo", Game.Resolve(s, "VLC") == GameActions.None);
+        Check("banner segurado por Não perturbar ou por modo jogo",
+            !Hub.HoldRule(false, false) && Hub.HoldRule(true, false) && Hub.HoldRule(false, true));
+        Check("ações descritas em português",
+            Game.Describe(GameActions.None) == "nenhuma" &&
+            Game.Describe(GameActions.QuietAnimations | GameActions.HideEyes) == "animações cortadas, olhos desligados" &&
+            Game.Describe(GameActions.All) == "animações cortadas, olhos desligados, avisos segurados, serviços em pausa");
+    }
+
+    static void BlinkTests()
+    {
+        Console.WriteLine("Olhos da ilha recolhida");
+        Check("intervalo de dois minutos e duração de 4,2 s",
+            Tz.Blink.IntervalSeconds == 120 && Tz.Blink.Duration == 4.2);
+        Check("olha à esquerda, à direita e volta ao centro antes de piscar",
+            Tz.Blink.Sample(.85).Gaze <= -.999 && Tz.Blink.Sample(1.6).Gaze >= .999 &&
+            Math.Abs(Tz.Blink.Sample(2.1).Gaze) <= .001 &&
+            new[] { .85, 1.6, 2.1 }.All(t => Tz.Blink.Sample(t).Opacity >= .99));
+        Check("os olhos somem fora da animação",
+            new[] { -1d, 0d, Tz.Blink.Duration, Tz.Blink.Duration + 1 }
+                .All(t => Tz.Blink.Sample(t).Opacity == 0));
+
+        // Percorre o tempo simulado em milissegundos, sem esperar o relógio do Windows.
+        int closures = 0, complete = 0;
+        bool opened = false, closed = false, bounded = true;
+        bool sequence = true;
+        for (int ms = 0; ms <= Tz.Blink.Duration * 1000; ms++)
+        {
+            var (openness, opacity, gaze) = Tz.Blink.Sample(ms / 1000d);
+            bounded &= openness is >= 0 and <= 1 && opacity is >= 0 and <= 1 && gaze is >= -1 and <= 1;
+            if (opacity < .99) continue;
+            if (ms < 2250 || ms > 3700) sequence &= openness >= .999;
+            else sequence &= Math.Abs(gaze) <= .001;
+            if (openness >= .999)
+            {
+                if (closed && opened) complete++;
+                opened = true;
+                closed = false;
+            }
+            else if (openness <= .001 && !closed)
+            {
+                closures++;
+                closed = true;
+            }
+        }
+        Check("abertura, opacidade e olhar permanecem nos limites", bounded);
+        Check("as piscadas ocorrem com olhar centralizado entre 2,25 e 3,7 s", sequence);
+        Check("duas piscadas completas enquanto os olhos estão visíveis",
+            closures == 2 && complete == 2, $"{closures} fechamentos, {complete} ciclos");
+
+        // Personalidade: expressões curtas, frequência, madrugada e modo quieto.
+        bool moodBounds = true;
+        foreach (var mood in Enum.GetValues<EyeMood>())
+        {
+            double dur = Tz.Blink.Length(mood);
+            Check($"pálpebras entram e saem sem salto em {mood}",
+                Math.Abs(Tz.Blink.Sample(mood, .001).Openness - 1) < .001 &&
+                Math.Abs(Tz.Blink.Sample(mood, dur - .001).Openness - 1) < .001);
+            moodBounds &= dur > 1 && dur <= Tz.Blink.Duration;
+            for (int ms = 0; ms <= dur * 1000; ms += 25)
+            {
+                var (open, alpha, gaze, happy, squint) = Tz.Blink.Sample(mood, ms / 1000d, .8);
+                moodBounds &= open is >= 0 and <= 1.4 && alpha is >= 0 and <= 1 && gaze is >= -1 and <= 1
+                              && happy is >= 0 and <= 1 && squint is >= 0 and <= 1;
+            }
+        }
+        Check("expressões ficam nos limites e têm duração própria", moodBounds);
+        Check("felizes fecham em arco; assustados abrem além do normal; desconfiados estreitam um olho",
+            Tz.Blink.Sample(EyeMood.Happy, .9).Openness <= .05 && Tz.Blink.Sample(EyeMood.Happy, .9).Happy >= .99 &&
+            Tz.Blink.Sample(EyeMood.Startled, .6).Openness >= 1.25 &&
+            Tz.Blink.Sample(EyeMood.Suspicious, 1.5).Squint >= .95 && Tz.Blink.Sample(EyeMood.Suspicious, 1.5).Gaze > .3);
+        Check("frequência, madrugada e modo quieto espaçam as expressões",
+            Tz.Blink.NextInterval(EyesFrequency.Low, false, new DateTime(2026, 1, 1, 12, 0, 0)) == 240 &&
+            Tz.Blink.NextInterval(EyesFrequency.Normal, false, new DateTime(2026, 1, 1, 12, 0, 0)) == 120 &&
+            Tz.Blink.NextInterval(EyesFrequency.High, false, new DateTime(2026, 1, 1, 12, 0, 0)) == 60 &&
+            Tz.Blink.NextInterval(EyesFrequency.Normal, false, new DateTime(2026, 1, 1, 3, 0, 0)) == 180 &&
+            Tz.Blink.NextInterval(EyesFrequency.Normal, true, new DateTime(2026, 1, 1, 12, 0, 0)) == 240);
+        var eyeRng = new Random(7);
+        Check("sorteio evita repetir; quieto só pisca; inatividade dá sono",
+            Tz.Blink.PickMood(EyeMood.Blink, true, false, eyeRng) == EyeMood.Sleepy &&
+            Tz.Blink.PickMood(EyeMood.Happy, false, true, eyeRng) == EyeMood.Blink &&
+            new[] { EyeMood.Blink, EyeMood.Glance, EyeMood.Happy, EyeMood.Suspicious }.All(last =>
+                Enumerable.Range(0, 20).All(_ =>
+                {
+                    var picked = Tz.Blink.PickMood(last, false, false, eyeRng);
+                    return picked != last && picked is EyeMood.Blink or EyeMood.Glance or EyeMood.Happy or EyeMood.Suspicious;
+                })));
+
+        const double width = 150, height = 36, scale = 1.25;
+        Check("curiosidade abre os olhos e mantém a direção ao relaxar",
+            Tz.Blink.Sample(EyeMood.Curious, .3, -.8).Openness > 1 &&
+            Tz.Blink.Sample(EyeMood.Curious, 1.2, -.8) is { Openness: 1, Gaze: -.8 });
+        var eyes = new BlinkEyes();
+        var island = new Grid { Width = width, Height = height };
+        island.Children.Add(eyes);
+        island.Measure(new Size(width, height));
+        island.Arrange(new Rect(0, 0, width, height));
+        island.UpdateLayout();
+        int w = (int)Math.Ceiling(width * scale), h = (int)Math.Ceiling(height * scale);
+        var bmp = new RenderTargetBitmap(w, h, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        var pixels = new byte[w * h * 4];
+        void Render(int gaze)
+        {
+            eyes.SetPose(1, gaze);
+            island.UpdateLayout();
+            bmp.Clear();
+            bmp.Render(island);
+            bmp.CopyPixels(pixels, w * 4, 0);
+            int opaque = 0, dark = 0;
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                if (pixels[i + 3] != 255) continue;
+                opaque++;
+                if (pixels[i] < 250 || pixels[i + 1] < 250 || pixels[i + 2] < 250) dark++;
+            }
+            Check($"silhuetas brancas sem pixels opacos escuros (olhar {gaze})",
+                opaque > 0 && dark == 0, $"{dark} escuros em {opaque} opacos");
+        }
+        Render(0);
+
+        // Bordas externas dos pixels opacos. O último pixel de 187,5 px é parcial.
+        Rect Ink(int start, int end)
+        {
+            Rect box = Rect.Empty;
+            for (int y = 0; y < h; y++)
+                for (int x = start; x < end; x++)
+                    if (pixels[(y * w + x) * 4 + 3] >= 128)
+                        box.Union(new Rect(x, y, 1, 1));
+            return box;
+        }
+        var left = Ink(0, w / 2);
+        var right = Ink(w / 2, w);
+        string boxes = $"esquerda {left}, direita {right}";
+        Check("olhos separados e espelhados a 125%",
+            !left.IsEmpty && !right.IsEmpty && left.Right < right.Left &&
+            Math.Abs(left.Left + right.Right - width * scale) <= 1 &&
+            Math.Abs(left.Right + right.Left - width * scale) <= 1 &&
+            left.Top == right.Top && left.Bottom == right.Bottom, boxes);
+        Check("centro da tinta a até 0,5 px do centro da ilha a 125%",
+            Math.Abs((left.Left + right.Right - width * scale) / 2) <= .5 &&
+            Math.Abs((left.Top + left.Bottom - height * scale) / 2) <= .5 &&
+            Math.Abs((right.Top + right.Bottom - height * scale) / 2) <= .5, boxes);
+        foreach (int gaze in new[] { -1, 1 })
+        {
+            Render(gaze);
+            var pair = Ink(0, w);
+            Check($"os dois extremos do par se deslocam para a {(gaze < 0 ? "esquerda" : "direita")}",
+                !pair.IsEmpty && (pair.Left - left.Left) * gaze >= 1 && (pair.Right - right.Right) * gaze >= 1,
+                $"centro [{left.Left}, {right.Right}], deslocado [{pair.Left}, {pair.Right}]");
+        }
     }
 
     static void LyricsParsingTests()
@@ -263,11 +484,11 @@ static class Program
         BackupManifest();
         BackupImages();
         BackupRejectsInvalid();
-        BackupClipboardVault();
-        BackupPortable();
-        ClipboardImageFailure();
-        ClipboardVaultReadFailure();
-        ClipboardUnpinCommit();
+        RunVaultGroup(BackupClipboardVault);
+        RunVaultGroup(BackupPortable);
+        RunVaultGroup(ClipboardImageFailure);
+        RunVaultGroup(ClipboardVaultReadFailure);
+        RunVaultGroup(ClipboardUnpinCommit);
         BackupRollback();
         BackupExportFailure();
         BackupPending();
@@ -307,12 +528,44 @@ static class Program
         WindowsNotificationDeduplication();
         WindowsNotificationsWithoutPackage();
         MediaPillTests();
+        SnakeTests();
+        NavAndCoverTests();
+        ShelfTests();
+        ShelfMigrationTests();
         RepairMediaTests();
         DeleteUserDataTests();
         FileTrayDetectionTests();
         DownloadMonitorTests();
         LoadToolSessionTests();
+        SoakTests();
         return Report();
+    }
+
+    static void SoakTests()
+    {
+        Console.WriteLine("estabilidade (--soak): folga de handles, heap e erros");
+        var b = new Soak.Sample(20, 25, 100, 0);
+        var ok = Soak.Compare(b, new Soak.Sample(22, 27, 102.5, 0));
+        Check("crescimento dentro da folga passa", ok.Ok && ok.Text.Contains("GDI +2") && ok.Text.Contains("USER +2"), ok.Text);
+        var same = Soak.Compare(b, b);
+        Check("amostras iguais passam com crescimento zero", same.Ok && same.Text.Contains("+0") && same.Text.Contains("heap 0"), same.Text);
+        var gdi = Soak.Compare(b, new Soak.Sample(40, 25, 100, 0));
+        Check("vazamento de handles GDI reprova", !gdi.Ok && gdi.Text.Contains("FALHOU"), gdi.Text);
+        var user = Soak.Compare(b, new Soak.Sample(20, 40, 100, 0));
+        Check("vazamento de handles USER reprova", !user.Ok && user.Text.Contains("FALHOU"), user.Text);
+        var heap = Soak.Compare(b, new Soak.Sample(20, 25, 120, 0));
+        Check("heap crescendo acima da folga reprova", !heap.Ok && heap.Text.Contains("FALHOU"), heap.Text);
+        var err = Soak.Compare(b, new Soak.Sample(20, 25, 100, 2));
+        Check("erro novo na sessão reprova", !err.Ok && err.Text.Contains("2 erro(s)"), err.Text);
+        var priorError = b with { Errors = 1 };
+        Check("erro na baseline reprova mesmo sem novos erros", !Soak.Compare(priorError, priorError).Ok);
+        var zeroGdi = b with { Gdi = 0 };
+        var zeroUser = b with { User = 0 };
+        Check("GDI zerado no fim reprova", !Soak.Compare(b, zeroGdi).Ok);
+        Check("USER zerado no fim reprova", !Soak.Compare(b, zeroUser).Ok);
+        Check("GDI zerado na baseline reprova", !Soak.Compare(zeroGdi, b with { Gdi = 1 }).Ok);
+        Check("USER zerado na baseline reprova", !Soak.Compare(zeroUser, b with { User = 1 }).Ok);
+        Check("handles que diminuem também passam", Soak.Compare(b, new Soak.Sample(18, 23, 99, 0)).Ok);
     }
 
     static int Report()
@@ -510,6 +763,411 @@ static class Program
         }
     }
 
+    sealed class FakePollingPage : PollingPage
+    {
+        public int Starts { get; private set; }
+        public int Stops { get; private set; }
+
+        protected override void StartPolling() => Starts++;
+        protected override void StopPolling() => Stops++;
+    }
+
+    static void PageHeadAndButtonTests()
+    {
+        var action = K.TextBtn("Limpar", () => { });
+        var title = new string('W', 100);
+        var head = K.PageHead("bell", title, right: action);
+        head.Measure(new Size(460, 240));
+        head.Arrange(new Rect(0, 0, 460, head.DesiredSize.Height));
+        var label = head.Children.OfType<Panel>().SelectMany(p => p.Children.OfType<TextBlock>())
+            .Single(t => t.Text == title);
+        double end = label.TranslatePoint(new Point(label.ActualWidth, 0), head).X;
+        double start = action.TranslatePoint(new Point(), head).X;
+        Check("PageHead reserva espaço para a ação", label.ActualWidth > 0 && end <= start &&
+            action.ActualWidth > 0 && Math.Abs(start + action.ActualWidth - head.ActualWidth) < 1,
+            $"title={label.ActualWidth} end={end} action={start}+{action.ActualWidth} width={head.ActualWidth}");
+
+        action.ApplyTemplate();
+        var border = (Border)action.Template.FindName("bd", action);
+        action.IsEnabled = false;
+        Check("TextBtn desabilitado reduz opacidade", border.Opacity == 0.4);
+        action.IsEnabled = true;
+        Check("TextBtn reativado restaura opacidade", border.Opacity == 1);
+    }
+
+    static void AmbienceTimerTests()
+    {
+        Check("Ambiente estável sem timer de fade dispensa tick",
+            !AmbienceService.NeedsTick(null, false, 2, true));
+        Check("Fade agendado mantém a contagem regressiva",
+            AmbienceService.NeedsTick(new DateTime(2030, 1, 1), false, 1, true));
+        Check("Fade em andamento mantém o tick mesmo sem horário agendado",
+            AmbienceService.NeedsTick(null, true, 1, true));
+        Check("StopAll ou último toggle mantém o tick até liberar a saída",
+            AmbienceService.NeedsTick(null, false, 0, true));
+        Check("Reativar uma camada sem fade cancela o tick de liberação",
+            !AmbienceService.NeedsTick(null, false, 1, true));
+        Check("Saída liberada sem camadas dispensa tick",
+            !AmbienceService.NeedsTick(null, false, 0, false));
+    }
+
+    static void PollingPageTests()
+    {
+        var page = new FakePollingPage();
+        page.Shown();
+        Check("Shown inicia polling", page.Starts == 1 && page.Stops == 0);
+        page.Shown();
+        Check("Shown repetido preserva polling", page.Starts == 1 && page.Stops == 0);
+
+        page.SyncPolling(false);
+        Check("indisponibilidade pausa polling", page.Starts == 1 && page.Stops == 1);
+        page.SyncPolling(false);
+        Check("pausa repetida não chama StopPolling novamente", page.Starts == 1 && page.Stops == 1);
+
+        page.SyncPolling(true);
+        Check("página selecionada retoma polling", page.Starts == 2 && page.Stops == 1);
+        page.Hidden();
+        Check("Hidden para polling", page.Starts == 2 && page.Stops == 2);
+        page.SyncPolling(true);
+        Check("página oculta não retoma polling", page.Starts == 2 && page.Stops == 2);
+    }
+
+    static void CameraFrameBufferTests()
+    {
+        static Windows.Graphics.Imaging.SoftwareBitmap Frame(int width, int height, byte[] pixels)
+        {
+            using var writer = new Windows.Storage.Streams.DataWriter();
+            writer.WriteBytes(pixels);
+            return Windows.Graphics.Imaging.SoftwareBitmap.CreateCopyFromBuffer(writer.DetachBuffer(),
+                Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, width, height,
+                Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied);
+        }
+
+        var buffer = new CameraService.FrameBuffer();
+        byte[] redBlue = { 0, 0, 255, 255, 255, 0, 0, 255 };
+        byte[] greenYellow = { 0, 255, 0, 255, 0, 255, 255, 255 };
+        using var first = Frame(2, 1, redBlue);
+        using var second = Frame(2, 1, greenYellow);
+        var preview = new WriteableBitmap(2, 1, 96, 96, PixelFormats.Bgra32, null);
+        var pixels = buffer.Copy(first);
+        Check("Câmera copia vermelho e azul em BGRA", pixels.SequenceEqual(redBlue));
+        preview.WritePixels(new Int32Rect(0, 0, 2, 1), pixels, 8, 0);
+
+        var next = buffer.Copy(second);
+        Check("Câmera reutiliza o array na mesma resolução", ReferenceEquals(pixels, next));
+        Check("Segundo frame substitui os pixels por verde e amarelo", next.SequenceEqual(greenYellow));
+        var displayed = new byte[8];
+        preview.CopyPixels(displayed, 8, 0);
+        Check("WPF preserva o frame exibido após reuso do array", displayed.SequenceEqual(redBlue));
+        preview.WritePixels(new Int32Rect(0, 0, 2, 1), next, 8, 0);
+        preview.CopyPixels(displayed, 8, 0);
+        Check("WPF exibe as cores do segundo frame", displayed.SequenceEqual(greenYellow));
+
+        const int width = 1920, height = 1080, frameBytes = width * height * 4;
+        var source = new byte[frameBytes];
+        redBlue.CopyTo(source, 0);
+        greenYellow.CopyTo(source, frameBytes - greenYellow.Length);
+        using var fullHd = Frame(width, height, source);
+        var resized = buffer.Copy(fullHd);
+        Check("Câmera adapta o array à nova resolução e copia o frame inteiro",
+            !ReferenceEquals(resized, next) && resized.AsSpan().SequenceEqual(source));
+
+        for (int i = 0; i < 3; i++) buffer.Copy(fullHd);
+        bool reused = true;
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10; i++)
+            reused &= ReferenceEquals(resized, buffer.Copy(fullHd));
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Console.WriteLine($"  Câmera 1920x1080: {allocated:N0} bytes alocados em 10 cópias");
+        Check("Câmera reutiliza o array nas 10 cópias Full HD", reused);
+        Check("10 cópias Full HD alocam menos de um frame", allocated < frameBytes);
+    }
+
+    static void HomeMediaTimerTests()
+    {
+        if (Application.Current == null) _ = new Application();
+        var media = Svc.Media;
+        bool previousSession = media.HasSession;
+        var page = new HomePage();
+        try
+        {
+            media.HasSession = true;
+            Check("Home inicia com o timer de mídia parado", !page.MediaTimerRunning);
+            page.Shown();
+            Check("Diariamente inicia o timer ao abrir com sessão", page.MediaTimerRunning);
+
+            page.SelectTab(1);
+            Check("Trabalho para o timer de mídia", !page.MediaTimerRunning);
+            page.SelectTab(0);
+            Check("Voltar a Diariamente retoma o timer", page.MediaTimerRunning);
+
+            page.SyncPolling(false);
+            Check("Suspender o polling para o timer de mídia", !page.MediaTimerRunning);
+            page.SyncPolling(true);
+            Check("Retomar o polling com sessão reinicia o timer", page.MediaTimerRunning);
+
+            page.Hidden();
+            Check("Hidden para o timer de mídia", !page.MediaTimerRunning);
+            page.SyncPolling(true);
+            Check("Home oculta mantém o timer parado mesmo com sessão", !page.MediaTimerRunning);
+            page.Shown();
+            Check("Reabrir a Home com sessão retoma o timer", page.MediaTimerRunning);
+
+            page.SyncPolling(false);
+            media.HasSession = false;
+            page.SyncPolling(true);
+            Check("Diariamente sem sessão mantém o timer parado", !page.MediaTimerRunning);
+        }
+        finally
+        {
+            media.HasSession = previousSession;
+            page.Hidden();
+        }
+    }
+
+    static void NavAndCoverTests()
+    {
+        Check("eventos frequentes preservam o tick rápido já agendado",
+            IslandWindow.KeepTick(950, 1000, 1000, 1000)
+            && IslandWindow.KeepTick(50, 1000, 1000, 1000));
+        Check("tick de minuto tolera antecipação de até 20 ms",
+            IslandWindow.KeepTick(520, 500, 0, 0));
+        Check("tick de minuto é reagendado para antecipar 21 ms",
+            !IslandWindow.KeepTick(521, 500, 0, 0));
+        Check("troca de cadência reagenda mesmo com tick iminente",
+            !IslandWindow.KeepTick(10, 1000, 4000, 1000)
+            && !IslandWindow.KeepTick(10, 4000, 1000, 4000)
+            && !IslandWindow.KeepTick(10, 30000, 4000, 0));
+        Check("tick eco vencido só é mantido na mesma cadência",
+            IslandWindow.KeepTick(0, 4000, 4000, 4000)
+            && IslandWindow.KeepTick(-1, 4000, 4000, 4000)
+            && !IslandWindow.KeepTick(-1, 1000, 4000, 1000));
+
+        Check("NextMinuteDelay na virada da meia-noite",
+            AyaHeader.NextMinuteDelay(new DateTime(2026, 1, 1, 23, 59, 45, 250)) == TimeSpan.FromMilliseconds(14_770));
+        Check("NextMinuteDelay no último milissegundo",
+            AyaHeader.NextMinuteDelay(new DateTime(2026, 1, 1, 12, 34, 59, 999)) == TimeSpan.FromMilliseconds(21));
+        Check("NextMinuteDelay no minuto exato",
+            AyaHeader.NextMinuteDelay(new DateTime(2026, 1, 1, 12, 34, 0)) == TimeSpan.FromMilliseconds(60_020));
+
+        for (int mask = 0; mask < 8; mask++)
+        {
+            bool shown = (mask & 1) != 0, visible = (mask & 2) != 0, asleep = (mask & 4) != 0;
+            Check($"RunPageTimers shown={shown}, visible={visible}, asleep={asleep}",
+                IslandWindow.RunPageTimers(shown, visible, asleep) == (mask == 3));
+        }
+
+        double peak = IslandWindow.NavProximity(0, 0);
+        double near = IslandWindow.NavProximity(0, 12);
+        double far = IslandWindow.NavProximity(0, 36);
+        Check("magnetismo decai com a distância", peak == .06 && peak > near && near > far && far > 0);
+        Check("magnetismo simétrico", IslandWindow.NavProximity(-8, -12) == IslandWindow.NavProximity(8, 12));
+        Check("magnetismo cessa fora da lente", IslandWindow.NavProximity(0, 100) == 0
+            && IslandWindow.NavProximity(100, 0) == 0);
+
+        static double Progress(double height) => IslandWindow.CoverProgress(height, 35, 306);
+        Check("capa recolhida", Progress(35) == 0 && Progress(30) == 0);
+        Check("capa expandida", Progress(306) == 1 && Progress(320) == 1);
+        Check("trajetória da capa monotônica", Enumerable.Range(35, 271).All(h => Progress(h) <= Progress(h + 1)));
+        Check("capa finita com alturas iguais", double.IsFinite(IslandWindow.CoverProgress(35, 35, 35)));
+    }
+
+    static void SnakeTests()
+    {
+        Console.WriteLine("cobrinha do progresso da música");
+        Check("tokens da cobrinha definidos", Tz.Snake.Period > 0 && Tz.Snake.Wavelength >= 16
+            && Tz.Snake.Taper > 0 && Tz.Snake.Taper < .5 && Tz.Snake.StartRamp > 0);
+        if (Application.Current == null) _ = new Application();
+        const int W = 200, H = 18;
+        static double Amplitude(double progress) => PillSlider.WaveAmplitude(progress, W, H, 4);
+        Check("onda inativa sem progresso ou com trecho curto", Amplitude(0) == 0 && Amplitude(.02) == 0);
+        Check("onda inativa sem espaço vertical", PillSlider.WaveAmplitude(.5, W, 4, 4) == 0);
+        Check("onda visível durante a reprodução", Amplitude(.5) > 0);
+        Check("onda inativa no limite final", Amplitude(.999) == 0 && Amplitude(1) == 0);
+        Check("mídia oculta não anima", !PillSlider.MediaMotionEnabled(false));
+        var slider = new TzIsland.PillSlider
+        {
+            Width = W, Height = H, ReadOnly = true, ShowThumb = false, Halo = false,
+            TrackHeight = 4, Fill = Brushes.White, Snake = true
+        };
+        Check("onda limitada a 30 FPS", Math.Abs(((IFrameSink)slider).MinInterval - 1.0 / 30) < 1e-9);
+        var host = new Grid { Width = W, Height = H };
+        host.Children.Add(slider);
+        host.Measure(new Size(W, H)); host.Arrange(new Rect(0, 0, W, H)); host.UpdateLayout();
+        try
+        {
+            double[] Centers()
+            {
+                host.UpdateLayout();
+                var bmp = new RenderTargetBitmap(W, H, 96, 96, PixelFormats.Pbgra32);
+                bmp.Render(host);
+                var px = new byte[W * H * 4];
+                bmp.CopyPixels(px, W * 4, 0);
+                var centers = new double[W];
+                Array.Fill(centers, double.NaN);
+                for (int x = 0; x < W; x++)
+                {
+                    int lo = int.MaxValue, hi = -1;
+                    for (int y = 0; y < H; y++)
+                    {
+                        int i = (y * W + x) * 4;
+                        if (px[i + 3] < 128 || px[i] < 200 || px[i + 1] < 200 || px[i + 2] < 200) continue;
+                        lo = Math.Min(lo, y); hi = Math.Max(hi, y);
+                    }
+                    if (hi >= 0) centers[x] = (lo + hi) / 2.0;
+                }
+                return centers;
+            }
+            double Spread(double[] c, int from, int to)
+            {
+                double lo = double.MaxValue, hi = double.MinValue;
+                for (int x = from; x <= to; x++)
+                    if (!double.IsNaN(c[x])) { lo = Math.Min(lo, c[x]); hi = Math.Max(hi, c[x]); }
+                return hi >= lo ? hi - lo : 0;
+            }
+
+            slider.Value = 0;
+            Check("em 0% não há preenchimento", Centers().All(double.IsNaN));
+
+            slider.Value = .4;
+            var wave0 = Centers();
+            Check("em 40% o preenchimento ondula", Spread(wave0, 12, 76) > 3, $"{Spread(wave0, 12, 76):0.##} px");
+            slider.WavePhase = .3;
+            var wave1 = Centers();
+            int moved = 0;
+            for (int x = 12; x <= 76; x++)
+                if (!double.IsNaN(wave0[x]) && !double.IsNaN(wave1[x]) && Math.Abs(wave0[x] - wave1[x]) > .5) moved++;
+            Check("mudar a fase move a onda (laço contínuo)", moved > 10, $"{moved} colunas");
+            slider.WavePhase = 0;
+
+            slider.ReadOnly = false;
+            Check("barra editável não vira cobrinha", Spread(Centers(), 12, 76) <= .5);
+            slider.ReadOnly = true;
+
+            slider.Value = .95;
+            double nearEnd = Spread(Centers(), 12, 185);
+            slider.Value = 1;
+            var flat = Centers();
+            Check("em 95% a onda já está achatando", nearEnd > .5 && nearEnd < Spread(wave0, 12, 76), $"{nearEnd:0.##} px");
+            Check("em 100% o preenchimento fica reto", centered(flat, .5) && Spread(flat, 4, W - 5) <= .5);
+            bool centered(double[] c, double tol) => c.Where(v => !double.IsNaN(v)).All(v => Math.Abs(v - H / 2.0) <= tol)
+                && c.Count(v => !double.IsNaN(v)) >= W - 6;
+        }
+        finally { slider.Snake = false; }
+    }
+
+    static void ShelfTests()
+    {
+        Console.WriteLine("ambiente unificado Prateleira/Arquivos");
+        if (Application.Current == null) _ = new Application();
+        var shelf = new TzIsland.ShelfPage();
+        Check("abre no painel Prateleira", shelf.Tab == 0 && shelf.PanelVisible(0) && !shelf.PanelVisible(1));
+        shelf.SelectTab(1);
+        Check("seletor troca para o painel Arquivos", shelf.Tab == 1 && shelf.PanelVisible(1) && !shelf.PanelVisible(0));
+        // Caminhos fictícios, sem criar arquivos nem chamar os métodos que persistem a bandeja.
+        var items = Svc.Files.Items;
+        var original = items.ToArray();
+        var dir = TempDir();
+        try
+        {
+            items.Clear();
+            items.Add(new TrayFile { Path = Path.Combine(dir, "primeiro.txt") });
+            shelf.Shown();
+            Check("Arquivos monta o tile ao abrir", shelf.Polling && shelf.FileTileCount == 1);
+
+            shelf.SyncPolling(false);
+            Check("Arquivos libera os tiles ao suspender fora da árvore visual",
+                !shelf.Polling && shelf.FileTileCount == 0);
+            items.Add(new TrayFile { Path = Path.Combine(dir, "segundo.txt") });
+            Check("entrada durante a suspensão não recria tiles", shelf.FileTileCount == 0);
+
+            shelf.SyncPolling(true);
+            Check("Arquivos reconstrói os dois tiles ao retomar", shelf.Polling && shelf.FileTileCount == 2);
+            shelf.Hidden();
+            Check("Arquivos libera os tiles ao sair", !shelf.Polling && shelf.FileTileCount == 0);
+        }
+        finally
+        {
+            shelf.Hidden();
+            items.Clear();
+            foreach (var item in original) items.Add(item);
+        }
+
+        shelf.SelectTab(0);
+        Check("seletor volta ao painel Prateleira", shelf.Tab == 0 && shelf.PanelVisible(0) && !shelf.PanelVisible(1));
+        Check("ids antigos continuam mapeados para a mesma página", IslandWindow.NavId("clipboard") == "clipboard"
+            && IslandWindow.NavId("files") == "clipboard" && IslandWindow.NavId("media") == "media");
+        DisabledShelfTests();
+    }
+
+    static void DisabledShelfTests()
+    {
+        var settings = Settings.Current;
+        var modules = settings.Modules;
+        bool ephemeral = Settings.Ephemeral;
+        try
+        {
+            Settings.Ephemeral = true;
+            settings.Modules = new(modules) { ["clipboard"] = false };
+            var service = new FileTrayService();
+            var existing = new TrayFile { Path = "anterior.txt" };
+            service.Items.Add(existing);
+            service.Add("manual.txt");
+            service.Add("automatico.txt", true, "Downloads");
+            Check("Prateleira desligada preserva itens e recusa entradas manuais e automáticas",
+                service.Items.Count == 1 && service.Items[0] == existing);
+            settings.Modules["clipboard"] = true;
+            service.Add("manual.txt");
+            Check("reativar a Prateleira permite novas entradas",
+                service.Items.Count == 2 && service.Items[0].Path == "manual.txt");
+        }
+        finally
+        {
+            settings.Modules = modules;
+            Settings.Ephemeral = ephemeral;
+        }
+    }
+
+    static void ShelfMigrationTests()
+    {
+        Check("Prateleira é um módulo único", Modules.All.Count(m => m.Id == "clipboard") == 1
+            && Modules.Title("clipboard") == "Prateleira" && Modules.All.All(m => m.Id != "files"));
+
+        foreach (bool clipboard in new[] { false, true })
+        foreach (bool files in new[] { false, true })
+        {
+            var s = new AppSettings
+            {
+                Modules = new() { ["clipboard"] = clipboard, ["files"] = files, ["media"] = false },
+                NavOrder = new() { "home", "clipboard", "media" }
+            };
+            Check($"alias files segue clipboard ({clipboard}, {files})", s.IsOn("files") == clipboard);
+            Modules.MigrateShelf(s);
+            Check($"migração preserva captura do histórico ({clipboard}, {files})",
+                s.ClipboardHistoryEnabled == clipboard);
+            Check($"migração pelo dicionário ({clipboard}, {files})", !s.Modules.ContainsKey("files")
+                && s.IsOn("clipboard") == (clipboard || files) && s.IsOn("files") == (clipboard || files)
+                && !s.IsOn("media") && s.NavOrder.SequenceEqual(new[] { "home", "clipboard", "media" }));
+        }
+
+        foreach (bool filesFirst in new[] { false, true })
+        {
+            var s = new AppSettings
+            {
+                Modules = new() { ["clipboard"] = false },
+                NavOrder = new() { "home", filesFirst ? "files" : "clipboard", "media",
+                    filesFirst ? "clipboard" : "files", "media" }
+            };
+            Modules.MigrateShelf(s);
+            Check($"files só na ordem, primeiro={filesFirst}: mantém primeira posição e estado implícito",
+                s.IsOn("clipboard") && !s.Modules.ContainsKey("files")
+                && s.NavOrder.SequenceEqual(new[] { "home", "clipboard", "media" }));
+            s.Modules["clipboard"] = false;
+            Modules.MigrateShelf(s);
+            Check($"nova migração preserva desligamento, primeiro={filesFirst}", !s.IsOn("files") && !s.IsOn("clipboard"));
+        }
+    }
+
     static void RepairMediaTests()
     {
         Console.WriteLine("ajustes: reparo da mídia v5");
@@ -584,6 +1242,22 @@ static class Program
         d.To(1, 0.2, 320, 24);
         for (int i = 0; i < 6; i++) d.Step(1 / 60.0);
         Check("atraso segura o valor", Math.Abs(d.Value) < 0.001, $"valor {d.Value:0.###}");
+
+        for (int i = 0; i < 8; i++) d.Step(1 / 60.0);
+        Check("mola em repouso parte após o atraso", d.Value > 0 && d.Velocity > 0);
+
+        var reverse = new Spring(0).To(100);
+        reverse.Step(.05);
+        double beforeTurn = reverse.Value, speed = reverse.Velocity;
+        var reference = new Spring(beforeTurn) { Velocity = speed };
+        reference.To(0);
+        reverse.To(0, delay: .2);
+        reverse.Step(.008);
+        reference.Step(.008);
+        Check("inversão em movimento preserva a velocidade e ignora o atraso já no próximo passo",
+            speed > 0 && reverse.Value > beforeTurn &&
+            Math.Abs(reverse.Value - reference.Value) < 1e-8 &&
+            Math.Abs(reverse.Velocity - reference.Velocity) < 1e-8);
 
         var c = new Spring(50);
         c.To(100); c.Step(0.05);
@@ -2430,6 +3104,118 @@ static class Program
             new[] { "", "12:", "24:00", "08:60", "01/03 14:00" }.All(s => !AgendaView.TryEventTime(day, s, out _)));
     }
 
+    static void TimerWaveTests()
+    {
+        const int width = 40, height = 120; // 32 × 96 DIPs a 125%
+        var wave = new FocusPage.WaveFill(12);
+        int baseline = MotionHost.SinksCount;
+        var active = new List<IFrameSink>();
+        void Advance(int milliseconds)
+        {
+            // Somente as barras deste teste, sem avançar outros consumidores do host.
+            for (int ms = 0; ms < milliseconds; ms += 5)
+                for (int i = active.Count - 1; i >= 0; i--)
+                    if (!active[i].Step(.005))
+                    {
+                        MotionHost.Detach(active[i]);
+                        active.RemoveAt(i);
+                    }
+        }
+
+        byte[] Render(int index)
+        {
+            var bar = wave.Fill[index];
+            bar.Measure(new System.Windows.Size(32, 96));
+            bar.Arrange(new Rect(0, 0, 32, 96));
+            bar.UpdateLayout();
+            var image = new RenderTargetBitmap(width, height, 120, 120, PixelFormats.Pbgra32);
+            image.Render(bar);
+            var pixels = new byte[width * height * 4];
+            image.CopyPixels(pixels, width * 4, 0);
+            return pixels;
+        }
+
+        // Primeira linha opaca por coluna, sem contar a camada translúcida da crista.
+        static double[] Profile(byte[] pixels)
+        {
+            var heights = new double[width];
+            for (int x = 0; x < width; x++)
+                for (int y = 0; y < height; y++)
+                    if (pixels[(y * width + x) * 4 + 3] >= 220)
+                    {
+                        heights[x] = height - y;
+                        break;
+                    }
+            return heights;
+        }
+
+        try
+        {
+            wave.Set(0, false);
+            wave.Set(12, true);
+            active.AddRange(wave.Fill);
+            Check("timer registra as doze barras", MotionHost.SinksCount == baseline + 12);
+            Advance(300);
+            var early = Profile(Render(0));
+            Advance(95);
+            double previous = Profile(Render(0)).Average();
+            Advance(55);
+            var middle = Profile(Render(0));
+            double level = middle.Average(), neighbor = Profile(Render(1)).Average();
+            Check("timer ainda sobe aos 0,45 s", level > early.Average() && level / height is > .4 and < .7,
+                $"altura={level:0.0}/{height}");
+            Check("barra vizinha segue com 55 ms de atraso",
+                level > neighbor + 1 && Math.Abs(neighbor - previous) < 2,
+                $"primeira={level:0.0} anterior={previous:0.0} vizinha={neighbor:0.0}");
+            // Remover a subida média distingue a crista móvel de um perfil que só sobe.
+            double rise = level - early.Average();
+            int moved = middle.Where((h, x) => Math.Abs(h - early[x] - rise) > 2).Count();
+            Check("crista do timer muda de coluna", moved >= width / 4 && middle.Max() - middle.Min() > 5,
+                $"colunas={moved}");
+
+            Advance(405);
+            Check("primeira barra ainda anima aos 855 ms", active.Count == 12);
+            Advance(10);
+            Check("somente a primeira barra assentou aos 865 ms",
+                active.Count == 11 && !active.Contains(wave.Fill[0]));
+            Advance(735);
+            var orange = ((SolidColorBrush)K.Orange).Color;
+            bool Solid(int index)
+            {
+                var pixels = Render(index);
+                int p = ((height / 2) * width + width / 2) * 4;
+                return pixels[p] == orange.B && pixels[p + 1] == orange.G &&
+                    pixels[p + 2] == orange.R && pixels[p + 3] == 255;
+            }
+            Check("doze barras assentam em laranja sólido até 1,6 s",
+                active.Count == 0 && Enumerable.Range(0, 12).All(Solid));
+            Check("cascata devolve os consumidores ao nível inicial", MotionHost.SinksCount == baseline);
+
+            wave.Set(0, false);
+            active.Clear();
+            wave.Set(1, true);
+            active.Add(wave.Fill[0]);
+            Advance(450);
+            var before = Profile(Render(0));
+            wave.Set(0, true);
+            Advance(5);
+            var after = Profile(Render(0));
+            Check("inverter a barra preserva o nível sem salto",
+                before.Average() > 1 && before.Zip(after, (a, b) => Math.Abs(a - b)).Max() <= 2);
+            Advance(445);
+            double falling = Profile(Render(0)).Average();
+            Check("barra invertida esvazia gradualmente", falling > 0 && falling < after.Average());
+            Advance(1150);
+            Check("inversão termina vazia e libera o consumidor",
+                Profile(Render(0)).Max() == 0 && active.Count == 0 && MotionHost.SinksCount == baseline);
+        }
+        finally
+        {
+            foreach (var bar in wave.Fill) MotionHost.Detach(bar);
+            if (MotionHost.SinksCount == 0) MotionHost.Stop();
+        }
+    }
+
     static void FocusFillTests()
     {
         var clock = new FocusService();
@@ -2490,6 +3276,7 @@ static class Program
         {
             Settings.Current.Animations = true;
             SystemMotion.Reduced = false;
+            TimerWaveTests();
             wave.Set(4, true);
             wave.Set(1, true);
             wave.Set(1, false);
@@ -2747,8 +3534,23 @@ static class Program
     /// que faziam as duas discordarem na mesma instalação: grade ausente e vão nativo preenchido sem olhar onde o
     /// cartão mora — o cartão deixado em outra seção era copiado de volta para a grade.
     /// </summary>
+    static void HomeRefreshTests()
+    {
+        long before = Diagnostics.Errors;
+        int updates = 0;
+        HomePage.RefreshComponent("FalhaSimulada", () => throw new ArgumentException("falha de teste"));
+        HomePage.RefreshComponent("Seguinte", () => updates++);
+        Check("falha no Início não impede a próxima atualização", updates == 1);
+        Check("registra uma única falha identificando o componente", Diagnostics.Errors == before + 1
+            && Diagnostics.Recent(1).FirstOrDefault()?.Signature.Contains("FalhaSimulada") == true);
+        string report = Diagnostics.Report();
+        Check("relatório identifica a origem no app sem incluir frames dos testes",
+            report.Contains("HomePage.RefreshComponent") && !report.Contains(nameof(HomeRefreshTests)));
+    }
+
     static void HomeSectionTests()
     {
+        HomeRefreshTests();
         Console.WriteLine("ordem do Início: lista e grade");
         var nat = new[] { "home.clock", "home.sound", "home.battery" };
         static string Show(List<string> l) => string.Join(",", l);
@@ -2829,8 +3631,94 @@ static class Program
         Check("sem folga, nada cola", TzIsland.Placement.NotchTopSnap(0, 1, 0) == 0);
     }
 
+    static void PrepareGlassTests()
+    {
+        const int w = 450, h = 250, stride = w * 4, size = stride * h;
+        var pixels = new byte[size + 128];
+        new Random(42).NextBytes(pixels);
+        var (image, stamp) = IslandWindow.PrepareGlass(pixels, w, h, null);
+        Check("primeira captura congelada", image is { IsFrozen: true });
+        if (image is null) return;
+
+        BitmapSource CreateDirect()
+        {
+            var bitmap = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, pixels, stride);
+            bitmap.Freeze();
+            return bitmap;
+        }
+
+        var direct = CreateDirect();
+        foreach (double sat in new[] { 1.0, 1.35 })
+        foreach (var (radius, rows) in new[] { (12, h), (60, 40) })
+        {
+            var expected = GlassBlur.BoxBlur(direct, radius, rows, sat);
+            var actual = GlassBlur.BoxBlur(image, radius, rows, sat);
+            var a = new byte[stride * expected.PixelHeight];
+            var b = new byte[a.Length];
+            expected.CopyPixels(a, stride, 0);
+            actual.CopyPixels(b, stride, 0);
+            Check($"pixels iguais ao Bgr32 direto, raio {radius}, sat {sat:F2}", a.SequenceEqual(b));
+        }
+
+        var same = IslandWindow.PrepareGlass(pixels, w, h, stamp);
+        Check("captura igual pula bitmap", same.image is null && stamp.SequenceEqual(same.stamp));
+        pixels[size] ^= 1;
+        var tail = IslandWindow.PrepareGlass(pixels, w, h, stamp);
+        Check("ignora sobra do pool", tail.image is null && stamp.SequenceEqual(tail.stamp));
+        pixels[size - 2] ^= 1;
+        var changed = IslandWindow.PrepareGlass(pixels, w, h, stamp);
+        Check("um byte muda stamp", changed.image is not null && !stamp.SequenceEqual(changed.stamp));
+        pixels[size - 2] ^= 1;
+        var resized = IslandWindow.PrepareGlass(pixels, h, w, stamp);
+        Check("outras dimensões com mesmo total mudam stamp",
+            resized.image is not null && !stamp.SequenceEqual(resized.stamp));
+
+        static double AverageMs(Action action)
+        {
+            action();
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < 30; i++) action();
+            return timer.Elapsed.TotalMilliseconds / 30;
+        }
+
+        static void BlurDarkGlass(BitmapSource src)
+        {
+            GlassBlur.BoxBlur(src, 12, h, 1.0);
+            GlassBlur.BoxBlur(src, 60, 40, 1.0);
+        }
+
+        double hit = AverageMs(() => IslandWindow.PrepareGlass(pixels, w, h, stamp));
+        double full = AverageMs(() => BlurDarkGlass(IslandWindow.PrepareGlass(pixels, w, h, null).image!));
+        double baseline = AverageMs(() => BlurDarkGlass(CreateDirect()));
+        Console.WriteLine($"  info DarkGlass 450x250, sat 1.0, média de 30 iterações | cache hit {hit:F3} ms | " +
+            $"PrepareGlass sem previous + dois BoxBlur {full:F3} ms | Bgr32 direto congelado + dois BoxBlur {baseline:F3} ms");
+    }
+
+    static void GlassStateTests()
+    {
+        byte[] a = { 1 }, b = { 2 }, newA = { 1 };
+        Check("chave mudou com imagem", IslandWindow.NeedsGlassRetry(false, true, a, a));
+        Check("chave mudou sem imagem", IslandWindow.NeedsGlassRetry(false, false, a, a));
+        Check("mesma chave e mesma stamp sem imagem", !IslandWindow.NeedsGlassRetry(true, false, a, a));
+        Check("mesma chave e mesma stamp com imagem", !IslandWindow.NeedsGlassRetry(true, true, a, a));
+        Check("A/B sem imagem exige retry", IslandWindow.NeedsGlassRetry(true, false, a, b));
+        Check("A/B/A sem imagem exige retry por referência", IslandWindow.NeedsGlassRetry(true, false, a, newA));
+        Check("A/B/A com imagem dispensa retry", !IslandWindow.NeedsGlassRetry(true, true, a, newA));
+        Check("stamp removida sem imagem", IslandWindow.NeedsGlassRetry(true, false, a, null));
+        Check("stamp removida com imagem", !IslandWindow.NeedsGlassRetry(true, true, a, null));
+
+        for (int mask = 0; mask < 8; mask++)
+        {
+            bool expandedAndVisible = (mask & 1) != 0, quiet = (mask & 2) != 0, paused = (mask & 4) != 0;
+            Check($"AllowLiveGlass expandedAndVisible={expandedAndVisible}, quiet={quiet}, paused={paused}",
+                IslandWindow.AllowLiveGlass(expandedAndVisible, quiet, paused) == (mask == 1));
+        }
+    }
+
     static void GlassBlurTests()
     {
+        GlassStateTests();
+        PrepareGlassTests();
         Console.WriteLine("desfoque do vidro");
         const int w = 64, h = 32, stride = w * 4;
         var px = new byte[stride * h];
@@ -2857,6 +3745,17 @@ static class Program
         bool mono = true;
         for (int x = 1; x < w; x++) if (o[(h / 2) * stride + x * 4] < o[(h / 2) * stride + (x - 1) * 4]) mono = false;
         Check("transição monotônica", mono);
+
+        // Realce de cor do Liquid Glass: a saturação afasta os canais do cinza e preserva o brilho.
+        var col = new byte[stride * h];
+        for (int i = 0; i < col.Length; i += 4) { col[i] = 60; col[i + 1] = 120; col[i + 2] = 200; col[i + 3] = 255; }
+        var colSrc = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, col, stride);
+        colSrc.Freeze();
+        var satBmp = TzIsland.GlassBlur.BoxBlur(colSrc, 0, h, 1.35);
+        var sp = new byte[stride * h];
+        satBmp.CopyPixels(sp, stride, 0);
+        int satBlue = sp[(h / 2) * stride], satRed = sp[(h / 2) * stride + 2];
+        Check("saturação afasta azul e vermelho", satRed >= 215 && satBlue <= 40, $"azul {satBlue}, vermelho {satRed}");
 
         // Custo real do fundo (900x560, o tamanho de uma captura em meia resolução): só informativo.
         const int bw = 900, bh = 560, bstride = bw * 4;
@@ -2941,6 +3840,26 @@ static class Program
             TzIsland.YouTubeArt.ParseSearchVideoId(html, "Outro assunto qualquer") == null);
         Check("normaliza acento e sufixo do YouTube",
             TzIsland.YouTubeArt.NormalizeTitle("Vídeo - YouTube") == "video");
+        Check("plataforma Netflix pela URL", TzIsland.YouTubeArt.PlatformFromUrl("https://www.netflix.com/watch/80100172") == TzIsland.VideoPlatform.Netflix);
+        Check("plataforma Prime Video pela URL", TzIsland.YouTubeArt.PlatformFromUrl("https://www.primevideo.com/detail/0ABC") == TzIsland.VideoPlatform.PrimeVideo);
+        Check("plataforma Prime Video na Amazon", TzIsland.YouTubeArt.PlatformFromUrl("https://www.amazon.com.br/gp/video/detail/0ABC") == TzIsland.VideoPlatform.PrimeVideo);
+        Check("plataforma Crunchyroll pela URL", TzIsland.YouTubeArt.PlatformFromUrl("https://www.crunchyroll.com/pt-br/watch/G6VQ2X1") == TzIsland.VideoPlatform.Crunchyroll);
+        Check("plataforma Disney+ e Max pela URL", TzIsland.YouTubeArt.PlatformFromUrl("https://www.disneyplus.com/pt-br/video/abc") == TzIsland.VideoPlatform.DisneyPlus
+            && TzIsland.YouTubeArt.PlatformFromUrl("https://play.max.com/show/abc") == TzIsland.VideoPlatform.Max);
+        Check("YouTube Music não é plataforma de vídeo", TzIsland.YouTubeArt.PlatformFromUrl("https://music.youtube.com/watch?v=dQw4w9WgXcQ") == TzIsland.VideoPlatform.None);
+        Check("URL desconhecida ou inválida não vira plataforma", TzIsland.YouTubeArt.PlatformFromUrl("https://example.com/video") == TzIsland.VideoPlatform.None
+            && TzIsland.YouTubeArt.PlatformFromUrl("chrome://newtab") == TzIsland.VideoPlatform.None);
+        Check("aplicativo nativo de streaming reconhecido",
+            TzIsland.YouTubeArt.PlatformFromApp("Netflix.exe") == TzIsland.VideoPlatform.Netflix
+            && TzIsland.YouTubeArt.PlatformFromApp("PrimeVideo") == TzIsland.VideoPlatform.PrimeVideo
+            && TzIsland.YouTubeArt.PlatformFromApp("Spotify.exe") == TzIsland.VideoPlatform.None);
+        Check("cada plataforma tem ícone e nome de fallback",
+            Enum.GetValues<TzIsland.VideoPlatform>().All(p => p == TzIsland.VideoPlatform.None
+                || (TzIsland.Ico.PlatformIcon(p).Length > 0 && TzIsland.Ico.PlatformName(p).Length > 0))
+            && TzIsland.Ico.PlatformIcon(TzIsland.VideoPlatform.Netflix) == "netflix"
+            && TzIsland.Ico.PlatformName(TzIsland.VideoPlatform.PrimeVideo) == "Prime Video");
+        const string meta = "<html><head><meta property=\"og:image\" content=\"/img/capa.jpg\"><meta name=\"twitter:image\" content=\"https://img.example/fallback.jpg\"></head></html>";
+        Check("miniatura oficial da plataforma prefere og:image", TzIsland.YouTubeArt.FindMetaImage(meta, "https://www.netflix.com/watch/1") == "https://www.netflix.com/img/capa.jpg");
         string sess = Path.GetTempFileName();
         try
         {
@@ -2954,6 +3873,11 @@ static class Program
                 "Assistir filme - YouTube\0https://www.netcine.tv/filme/123\0"));
             var other = TzIsland.YouTubeArt.ScanSessionFile(sess, "Assistir filme");
             Check("sessão de outro site não vira YouTube", other.Found && other.Id == null);
+            File.WriteAllBytes(sess, System.Text.Encoding.Unicode.GetBytes(
+                "Filme de teste - Netflix\0https://www.netflix.com/watch/80100172\0"));
+            var streamed = TzIsland.YouTubeArt.ScanSessionFileUrl(sess, "Filme de teste - Netflix");
+            Check("sessão de streaming devolve a URL da plataforma",
+                streamed.Found && TzIsland.YouTubeArt.PlatformFromUrl(streamed.Url) == TzIsland.VideoPlatform.Netflix);
         }
         finally { File.Delete(sess); }
     }

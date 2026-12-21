@@ -6,9 +6,10 @@ namespace TzIsland;
 /// Sistema: no mesmo estilo da Início. Uma caixa com o que se liga/desliga (Bateria, Wi-Fi, Bluetooth, Microfone),
 /// outra com os controles deslizantes (Volume, Brilho) e uma terceira, empilhada, com os dispositivos conectados.
 /// </summary>
-public sealed class SystemPage : PageBase, ICardPage
+public sealed class SystemPage : PollingPage, ICardPage
 {
     public string PageId => "system";
+    bool RenderOnly => (Window.GetWindow(View) as IslandWindow ?? IslandWindow.Instance) is { RenderOnly: true };
     public CardBoard Board { get; }
     public ScrollViewer? Scroller { get; private set; }
     public void Relayout(bool animate = false, bool force = false) => Board.Layout(CardCatalog.For(PageId), animate, force);
@@ -24,6 +25,8 @@ public sealed class SystemPage : PageBase, ICardPage
     // Bluetooth
     readonly Border _btIcon = new() { Width = 20, Height = 20 };
     readonly TextBlock _btSub = K.T("", 10.5, K.Label);
+    int _btCount = -1;
+    bool _compactConnections;
     readonly SwitchToggle _btSw = new SwitchToggle().Named("Bluetooth");
     // Microfone
     readonly Border _micIcon = new() { Width = 20, Height = 20 };
@@ -45,9 +48,10 @@ public sealed class SystemPage : PageBase, ICardPage
     static Grid Row(UIElement icon, string title, TextBlock sub, UIElement? right)
     {
         var g = K.Cols("44", "*", "auto");
-        g.MinHeight = 38;
+        g.MinHeight = 36;
         g.Children.Add(icon);
         var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        sub.SetBinding(FrameworkElement.ToolTipProperty, new System.Windows.Data.Binding("Text") { Source = sub });
         tx.Children.Add(K.T(title, 13, K.Fg, true)); tx.Children.Add(sub.M(0, 1, 0, 0));
         g.Children.Add(tx.At(col: 1));
         if (right != null) { ((FrameworkElement)right).VerticalAlignment = VerticalAlignment.Center; g.Children.Add(right.At(col: 2)); }
@@ -130,12 +134,32 @@ public sealed class SystemPage : PageBase, ICardPage
             sc.OpacityMask = g;
         }
         sc.ScrollChanged += (_, _) => Fade();
-        sc.SizeChanged += (_, _) => { Fade(); FitTiles(); };
+        _devEmpty.TextWrapping = TextWrapping.Wrap;
+        sc.SizeChanged += (_, e) =>
+        {
+            _devEmpty.MaxWidth = Math.Max(1, e.NewSize.Width - 4);
+            Fade();
+            FitTiles();
+        };
         _devScroll = sc;
         g3.Children.Add(sc.At(row: 1));
         g3.SizeChanged += (_, _) => FitTiles();
         var c3 = FK.Card(g3);
         _ = new MovableCard("system.devices", "Dispositivos", c3);
+
+        foreach (var card in new[] { c1, c2, c3 })
+            card.SizeChanged += (_, e) =>
+            {
+                bool compact = e.NewSize.Width < 265 || e.NewSize.Height < (card == c1 ? 230 : 100);
+                card.Padding = compact ? new Thickness(12, 8, 12, 8) : K.CardPad;
+            };
+        rows.SizeChanged += (_, e) =>
+        {
+            bool narrow = e.NewSize.Width < 228;
+            if (narrow == _compactConnections) return;
+            _compactConnections = narrow;
+            SyncBat(); SyncWifi(); SyncBt(); SyncMic();
+        };
 
         // A grade fica num ScrollViewer só para o caso de o usuário trazer mais cartões do que cabem: com os cartões na
         // altura do conteúdo não há o que rolar, e a barra some. (O MinHeight = altura do viewport forçava a grade a
@@ -144,51 +168,66 @@ public sealed class SystemPage : PageBase, ICardPage
         Scroller = sv;
         Root.Children.Add(sv.At(row: 1));
 
-        // O ScrollViewer mede o conteúdo com altura infinita, e uma linha em estrela medida assim vale como Auto:
-        // as duas linhas da direita ficavam com a altura do conteúdo (191 e 178 px) em vez de dividirem a página.
-        // Com uma altura explícita igual ao viewport a grade mede com altura finita e as linhas se repartem iguais;
-        // se um dia houver mais cartões do que cabem, a altura natural é maior e a rolagem continua funcionando.
-        bool fitting = false;
-        void FitBoard()
+        // O mínimo acompanha o viewport nos dois sentidos. Cartões extras ainda podem rolar.
+        sv.SizeChanged += (_, e) =>
         {
-            if (fitting) return;
-            double avail = sv.ViewportHeight - Board.Host.Margin.Top - Board.Host.Margin.Bottom;
-            if (avail <= 0) return;
-            fitting = true;
-            try
-            {
-                if (double.IsNaN(Board.Host.Height))
-                {
-                    if (Board.Host.DesiredSize.Height <= avail + 0.5) Board.Host.Height = avail;
-                }
-                else if (Board.Host.Height < avail - 0.5) Board.Host.Height = avail;
-            }
-            finally { fitting = false; }
-        }
-        sv.SizeChanged += (_, _) => FitBoard();
-        sv.LayoutUpdated += (_, _) => FitBoard();
+            var margin = Board.Host.Margin;
+            Board.Host.MinHeight = Math.Max(0, e.NewSize.Height - margin.Top - margin.Bottom);
+            foreach (var row in rows.RowDefinitions) row.MinHeight = e.NewSize.Height < 234 ? 36 : 44;
+        };
 
         _vol.Changed += v => { Svc.Audio.Volume = (float)v; if (Svc.Audio.Muted && v > 0) Svc.Audio.Muted = false; _volNum.Text = Math.Round(v * 100).ToString(CultureInfo.InvariantCulture) + "%"; };
-        _wifiSw.Toggled += async on => { _wifiSw.IsHitTestVisible = false; await Svc.Network.SetWifiAsync(on); await Task.Delay(700); await Svc.Network.RefreshAsync(); SyncWifi(); _wifiSw.IsHitTestVisible = true; };
-        _btSw.Toggled += async on => { _btSw.IsHitTestVisible = false; await Svc.Bluetooth.SetAsync(on); await Task.Delay(500); await Svc.Bluetooth.RefreshAsync(); SyncBt(); _btSw.IsHitTestVisible = true; };
+        _wifiSw.Toggled += async on =>
+        {
+            _wifiSw.IsHitTestVisible = false;
+            try
+            {
+                await Svc.Network.SetWifiAsync(on);
+                await Task.Delay(700);
+                if (!Polling) return;
+                await Svc.Network.RefreshAsync();
+                if (Polling) SyncWifi();
+            }
+            finally { _wifiSw.IsHitTestVisible = true; }
+        };
+        _btSw.Toggled += async on =>
+        {
+            _btSw.IsHitTestVisible = false;
+            try
+            {
+                await Svc.Bluetooth.SetAsync(on);
+                await Task.Delay(500);
+                if (!Polling) return;
+                await Svc.Bluetooth.RefreshAsync();
+                if (Polling) SyncBt();
+            }
+            finally { _btSw.IsHitTestVisible = true; }
+        };
         _t.Tick += async (_, _) => await LoadAsync();
         SyncBat(); SyncWifi(); SyncBt(); SyncMic(); SyncVol();
     }
 
-    public override async void Shown()
+    protected override async void StartPolling()
     {
         Relayout();
+        if (RenderOnly)
+        {
+            _t.Stop();
+            SyncBat(); SyncVol(); SyncMic();
+            SyncWifi(); SyncBt(); BuildDevices(); BuildDisplays();
+            return;
+        }
         Svc.Battery.Changed += SyncBat; Svc.Audio.VolumeChanged += SyncVol; Svc.Audio.MicChanged += SyncMic;
         SyncBat(); SyncVol(); SyncMic();
-        _t.Start();
         BuildDevices();
         await LoadAsync();
     }
 
-    public override void Hidden()
+    protected override void StopPolling()
     {
         Svc.Battery.Changed -= SyncBat; Svc.Audio.VolumeChanged -= SyncVol; Svc.Audio.MicChanged -= SyncMic;
         _t.Stop();
+        _loadVersion++;
         _devFresh = true;
     }
 
@@ -197,14 +236,14 @@ public sealed class SystemPage : PageBase, ICardPage
         var b = Svc.Battery;
         _batGlyph.Set(b.HasBattery ? Math.Max(0, b.Percent) : 100, b.HasBattery && b.Charging);
         _batPct.Text = b.HasBattery ? $"{b.Percent}%" : "";
-        _batSub.Text = b.HasBattery ? (b.Charging ? "Carregando" : "Operando na bateria") : "Sem bateria · ligado na tomada";
+        _batSub.Text = b.HasBattery ? (b.Charging ? "Carregando" : "Operando na bateria") : _compactConnections ? "Na tomada" : "Sem bateria · ligado na tomada";
     }
 
     void SyncWifi()
     {
         var n = Svc.Network; bool? on = n.WifiOn;
         SetIcon(_wifiIcon, on == true ? "wifi" : "wifi-off", on == true ? K.Accent : K.Muted);
-        _wifiSub.Text = on == null ? "Indisponível neste PC" : on == false ? "Desligado" : n.Connected && n.Ssid.Length > 0 ? n.Ssid : "Sem conexão";
+        _wifiSub.Text = on == null ? (_compactConnections ? "Indisponível" : "Indisponível neste PC") : on == false ? "Desligado" : n.Connected && n.Ssid.Length > 0 ? n.Ssid : "Sem conexão";
         _wifiSw.IsOn = on == true; _wifiSw.Opacity = on == null ? 0.35 : 1; _wifiSw.IsHitTestVisible = on != null;
     }
 
@@ -212,13 +251,24 @@ public sealed class SystemPage : PageBase, ICardPage
     {
         var b = Svc.Bluetooth; bool? on = b.RadioOn;
         SetIcon(_btIcon, "bluetooth", on == true ? K.Accent : K.Muted);
-        _btSub.Text = on == null ? "Indisponível neste PC" : on == false ? "Desligado"
-            : b.Devices.Count == 0 ? "Ligado · nenhum dispositivo conectado" : b.Devices.Count == 1 ? "1 dispositivo conectado" : $"{b.Devices.Count} dispositivos conectados";
+        int n = b.Devices.Count;
+        // Um aparelho conectou: pulso curto de confirmação no ícone do Bluetooth.
+        if (_btCount >= 0 && n > _btCount && MotionOn) Motion.Pulse(_btIcon, 1.3);
+        _btCount = n;
+        _btSub.Text = on == null ? (_compactConnections ? "Indisponível" : "Indisponível neste PC") : on == false ? "Desligado"
+            : _compactConnections ? (n == 0 ? "Ligado" : n == 1 ? "1 conectado" : $"{n} conectados")
+            : n == 0 ? "Ligado · nenhum dispositivo conectado" : n == 1 ? "1 dispositivo conectado" : $"{n} dispositivos conectados";
         _btSw.IsOn = on == true; _btSw.Opacity = on == null ? 0.35 : 1; _btSw.IsHitTestVisible = on != null;
     }
 
     void SyncVol()
     {
+        // Volume e Muted consultam o endpoint de áudio diretamente, sem cache.
+        if (RenderOnly)
+        {
+            if (_volNum.Text.Length == 0) _volNum.Text = "—";
+            return;
+        }
         _vol.Value = Svc.Audio.Volume;
         _volNum.Text = Math.Round(Svc.Audio.Volume * 100).ToString(CultureInfo.InvariantCulture) + "%";
         bool off = Svc.Audio.Muted || Svc.Audio.Volume <= 0.001f;
@@ -227,19 +277,41 @@ public sealed class SystemPage : PageBase, ICardPage
 
     void SyncMic()
     {
-        var a = Svc.Audio; bool use = a.MicInUse && Settings.Current.MonitorMicrophone;
+        var a = Svc.Audio;
+        bool monitored = Settings.Current.MonitorMicrophone;
+        bool use = monitored && a.MicInUse;
         SetIcon(_micIcon, "mic", use ? K.Orange : K.Muted);
-        _micState.Text = !Settings.Current.MonitorMicrophone ? "Desativado" : use ? "Em uso" : "Livre";
+        _micState.Text = use ? "Em uso" : "Livre";
         _micState.Foreground = use ? K.Orange : K.Label;
-        _micSub.Text = !Settings.Current.MonitorMicrophone ? "Monitoramento desativado" : use ? string.Join(", ", a.MicApps) : "Nenhum app gravando áudio";
+        _micState.Visibility = _compactConnections || !monitored ? Visibility.Collapsed : Visibility.Visible;
+        _micSub.Text = !monitored ? "Sem monitoramento"
+            : use ? string.Join(", ", a.MicApps)
+            : _compactConnections ? "Livre" : "Nenhum app gravando áudio";
     }
+
+    int _loadVersion;
 
     async Task LoadAsync()
     {
-        await Svc.Network.RefreshAsync(); SyncWifi();
-        await Svc.Bluetooth.RefreshAsync(); SyncBt(); BuildDevices();
-        if (_bri.Children.Count == 0) await Svc.Brightness.RefreshAsync();
-        BuildDisplays();
+        if (RenderOnly || !Polling) return;
+        _t.Stop();
+        int version = _loadVersion;
+        try
+        {
+            await Svc.Network.RefreshAsync();
+            if (version != _loadVersion) return;
+            SyncWifi();
+            await Svc.Bluetooth.RefreshAsync();
+            if (version != _loadVersion) return;
+            SyncBt(); BuildDevices();
+            if (_bri.Children.Count == 0) await Svc.Brightness.RefreshAsync();
+            if (version == _loadVersion) BuildDisplays();
+        }
+        finally
+        {
+            // A próxima rodada começa 20 s após a conclusão, mesmo em adaptadores lentos.
+            if (Polling && version == _loadVersion) _t.Start();
+        }
     }
 
     /// <summary>Escolhe o layout dos blocos pela altura que sobra no card (nome e % embaixo só quando cabem).</summary>
@@ -325,7 +397,11 @@ public sealed class SystemPage : PageBase, ICardPage
         ((FrameworkElement)icon).VerticalAlignment = VerticalAlignment.Center;
         ((FrameworkElement)icon).HorizontalAlignment = HorizontalAlignment.Left;
         g.Children.Add(icon);
-        g.Children.Add(K.T(label, 12, K.Dim).At(col: 1).Vc().M(9, 0, 10, 0));
+        var caption = K.T(label, 12, K.Dim);
+        g.Children.Add(caption.At(col: 1).Vc().M(9, 0, 10, 0));
+        s.ToolTip = label;
+        System.Windows.Automation.AutomationProperties.SetName(s, label);
+        g.SizeChanged += (_, e) => caption.Visibility = e.NewSize.Width < 205 ? Visibility.Collapsed : Visibility.Visible;
         g.Children.Add(s.At(col: 2).M(2, 0, 10, 0).Vc());
         num.HorizontalAlignment = HorizontalAlignment.Right;
         g.Children.Add(num.At(col: 3).Vc());
@@ -372,47 +448,78 @@ public sealed class SystemPage : PageBase, ICardPage
 }
 
 /// <summary>
-/// File Tray Page: Quick shelf for drag & drop file stash, download monitoring,
-/// screenshot intake and fast Explorer access.
+/// Painel Arquivos do ambiente unificado Prateleira/Arquivos: lista de arquivos arrastados,
+/// monitoramento de downloads e capturas de tela e acesso rápido ao Explorador.
 /// </summary>
-public sealed class FilesPage : PageBase
+sealed class FilesPanel : Grid
 {
     readonly WrapPanel _tiles = new();
-    readonly Button _dl, _ss;
-    readonly TextBlock _hint = K.T("Arraste e solte arquivos aqui para guardá-los na bandeja", 11.5, K.Faint);
-    // Estado vazio centralizado como o do Inbox: ícone, título e a dica de arrastar.
-    readonly StackPanel _empty = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+    internal int TileCount => _tiles.Children.Count;
+    readonly Button _dl, _ss, _clear;
+    readonly StackPanel _empty;
+    bool _shown;
 
-    public FilesPage()
+    public FilesPanel()
     {
-        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
+        IsVisibleChanged += (_, _) => ReleaseHiddenTiles();
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
 
-        // Título como no resto das páginas: sem ele a fileira de chips ficava colada no canto arredondado da ilha.
-        Root.Children.Add(K.PageHead("folder", "Arquivos"));
-        var top = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 0, 8) };
+        var top = new WrapPanel { Margin = new Thickness(4, 8, 4, 8) };
         _dl = K.TextBtn("Downloads", () => Toggle(true)); _ss = K.TextBtn("Capturas de tela", () => Toggle(false));
         top.Children.Add(_dl); top.Children.Add(_ss.M(6, 0, 0, 0));
-        top.Children.Add(K.TextBtn("+ Adicionar arquivo", Pick, true).M(6, 0, 0, 0));
-        top.Children.Add(K.TextBtn("Esvaziar", () => Svc.Files.Clear()).M(6, 0, 0, 0));
-        Root.Children.Add(top.At(row: 1));
+        var add = K.TextBtn("+ Adicionar", Pick, true);
+        top.Children.Add(add.M(6, 0, 0, 0));
+        _clear = K.TextBtn("Esvaziar", () => Svc.Files.Clear());
+        top.Children.Add(_clear.M(6, 0, 0, 0));
+        top.SizeChanged += (_, e) =>
+        {
+            if (!e.WidthChanged) return;
+            bool compact = e.NewSize.Width < 462;
+            ((TextBlock)_ss.Content).Text = compact ? "Capturas" : "Capturas de tela";
+            foreach (Button button in top.Children)
+                button.Padding = new Thickness(compact ? 9 : 13, 0, compact ? 9 : 13, 0);
+        };
+        Children.Add(top.At(row: 0));
 
-        _empty.Children.Add(Ico.Make("folder", 28, K.Dim, 1.4));
-        var title = K.T("Bandeja vazia.", 14, K.Fg, true);
-        title.HorizontalAlignment = HorizontalAlignment.Center;
-        _empty.Children.Add(title.M(0, 8, 0, 2));
-        _hint.HorizontalAlignment = HorizontalAlignment.Center;
-        _empty.Children.Add(_hint);
-        var host = new Grid();
+        _empty = AyaKit.EmptyState(Ico.Make("folder", 28, K.Dim, 1.4),
+            "Nenhum arquivo", "Arraste arquivos para cá ou clique em Adicionar.");
+        var host = new Grid { Margin = new Thickness(4, 0, 4, 0) };
         host.Children.Add(K.Scroll(_tiles));
         host.Children.Add(_empty);
-        Root.Children.Add(host.At(row: 2));
+        Children.Add(host.At(row: 1));
         SyncToggles();
     }
 
-    public override void Shown() { Svc.Files.Items.CollectionChanged += OnChange; Rebuild(); }
-    public override void Hidden() { Svc.Files.Items.CollectionChanged -= OnChange; }
+    public void Shown()
+    {
+        if (_shown) return;
+        _shown = true;
+        Svc.Files.Items.CollectionChanged += OnChange;
+        SyncToggles();
+        Rebuild();
+    }
+
+    public void Hidden()
+    {
+        if (!_shown) return;
+        _shown = false;
+        Svc.Files.Items.CollectionChanged -= OnChange;
+        ReleaseHiddenTiles();
+    }
+
+    void ReleaseHiddenTiles()
+    {
+        if (!_shown && !IsVisible) ClearTiles();
+    }
+
+    void ClearTiles()
+    {
+        // Encerra as entradas antes de remover os botões, mesmo com o relógio de animações pausado.
+        foreach (FrameworkElement tile in _tiles.Children) Motion.Rest(tile);
+        _tiles.Children.Clear();
+    }
+
     void OnChange(object? s, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => Rebuild();
 
     void Toggle(bool downloads)
@@ -432,13 +539,14 @@ public sealed class FilesPage : PageBase
 
     void Pick()
     {
-        var dlg = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = "Adicionar à bandeja" };
+        var dlg = new Microsoft.Win32.OpenFileDialog { Multiselect = true, Title = "Adicionar arquivos" };
         if (dlg.ShowDialog() == true) foreach (var f in dlg.FileNames) Svc.Files.Add(f);
     }
 
     void Rebuild()
     {
-        _tiles.Children.Clear();
+        ClearTiles();
+        _clear.IsEnabled = Svc.Files.Items.Count > 0;
         _empty.Visibility = Svc.Files.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         int i = 0;
         foreach (var f in Svc.Files.Items)
@@ -477,6 +585,7 @@ public sealed class FilesPage : PageBase
         var btn = new Button { Content = s, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(4), Background = K.Clear, Tag = new CornerRadius(12), ToolTip = f.Path };
         btn.Style = K.Ghost;
         FK.Accessible(btn, f.Name);
+        Interaction.Press(btn, 0.96);
         btn.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(f.Path) { UseShellExecute = true }); } catch { } };
         Point? down = null;
         btn.PreviewMouseLeftButtonDown += (_, e) => down = e.GetPosition(btn);
@@ -491,7 +600,7 @@ public sealed class FilesPage : PageBase
         var menu = new ContextMenu();
         var open = new MenuItem { Header = "Abrir" }; open.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(f.Path) { UseShellExecute = true }); } catch { } };
         var show = new MenuItem { Header = "Mostrar no Explorador" }; show.Click += (_, _) => Process.Start("explorer.exe", "/select,\"" + f.Path + "\"");
-        var rem = new MenuItem { Header = "Remover da bandeja (não apaga o arquivo)" }; rem.Click += (_, _) => Svc.Files.Remove(f);
+        var rem = new MenuItem { Header = "Remover da lista (não apaga o arquivo)" }; rem.Click += (_, _) => Svc.Files.Remove(f);
         menu.Items.Add(open); menu.Items.Add(show); menu.Items.Add(rem);
         btn.ContextMenu = menu;
         return btn;
@@ -505,9 +614,8 @@ public sealed class FilesPage : PageBase
 public sealed class AiPage : PageBase
 {
     readonly StackPanel _list = new();
-    // Estado vazio como o do Inbox: sem agente aberto a página ficava em branco.
-    readonly StackPanel _empty = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-    readonly TextBlock _foot = K.T("Métricas de uso de IA refletem estritamente os dados reportados pela infraestrutura.", 10, K.Faint);
+    readonly StackPanel _empty;
+    readonly TextBlock _foot = K.T("As métricas mostram apenas os dados de uso disponíveis.", 10, K.Faint);
 
     public AiPage()
     {
@@ -516,16 +624,11 @@ public sealed class AiPage : PageBase
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         // Cabeçalho das outras páginas, com a faísca do módulo no lugar do ícone de linha.
         var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 4, 10) };
-        head.Children.Add(Brand.Sparkle(15, K.Fg).Vc());
-        head.Children.Add(K.T("Agentes de IA", 13, K.Fg, true).M(8, 0, 0, 0).Vc());
+        head.Children.Add(Brand.Sparkle(14, K.Fg).Vc());
+        head.Children.Add(K.T("Agentes de IA", K.CompactTitleSize, K.Fg, true).M(7, 0, 0, 0).Vc());
         Root.Children.Add(head);
-        _empty.Children.Add(Brand.Sparkle(28, K.Dim));
-        var title = K.T("Nenhum agente detectado.", 14, K.Fg, true);
-        title.HorizontalAlignment = HorizontalAlignment.Center;
-        _empty.Children.Add(title.M(0, 8, 0, 2));
-        var hint = K.T("Abra um agente de IA (Claude, Codex, Cursor…) para ver o estado aqui.", 11.5, K.Faint);
-        hint.HorizontalAlignment = HorizontalAlignment.Center;
-        _empty.Children.Add(hint);
+        _empty = AyaKit.EmptyState(Brand.Sparkle(28, K.Dim), "Nenhum agente detectado",
+            "Abra o Claude, o Codex ou o Cursor para acompanhar o status aqui.");
         var host = new Grid();
         host.Children.Add(K.Scroll(_list));
         host.Children.Add(_empty);
@@ -615,6 +718,7 @@ public sealed class AiPage : PageBase
 /// </summary>
 public sealed class MirrorPage : PageBase
 {
+    bool _renderOnly;
     // A MOLDURA tem a proporção do quadro da câmera (ver Fit): preencher a célula do painel cortava a cena nas
     // laterais e ajustar pela imagem deixava faixa. Com a moldura na proporção certa, a imagem preenche sem sobra.
     readonly Image _view = new() { Stretch = Stretch.UniformToFill, RenderTransformOrigin = new Point(0.5, 0.5) };
@@ -639,6 +743,9 @@ public sealed class MirrorPage : PageBase
 
     public MirrorPage()
     {
+        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
+        Root.Children.Add(K.PageHead("camera", "Espelho"));     // mesmo cabeçalho das demais páginas
         var g = K.Cols("*", "230");
         ApplyFlip();
         System.Windows.Automation.AutomationProperties.SetName(_view, "Imagem da câmera");
@@ -662,8 +769,7 @@ public sealed class MirrorPage : PageBase
         g.Children.Add(_stage);
 
         var s = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        s.Children.Add(FK.Header("\uE722", "ESPELHO DE CÂMERA"));
-        var nav = K.Cols("auto", "*", "auto", "auto"); nav.Margin = new Thickness(0, 8, 0, 8);
+        var nav = K.Cols("auto", "*", "auto", "auto"); nav.Margin = new Thickness(0, 0, 0, 8);
         nav.Children.Add(K.IconBtn("\uE76B", "Câmera anterior", () => Cycle(-1), 12, 28, 28));
         _cam.TextAlignment = TextAlignment.Center; nav.Children.Add(_cam.At(col: 1).Vc());
         nav.Children.Add(K.IconBtn("\uE76C", "Próxima câmera", () => Cycle(1), 12, 28, 28).At(col: 2));
@@ -682,8 +788,8 @@ public sealed class MirrorPage : PageBase
         _err.TextWrapping = TextWrapping.Wrap; s.Children.Add(_err.M(0, 8, 0, 0));
         var priv = K.T("A câmera é liberada imediatamente ao sair desta tela. Nenhum dado é salvo.", 10, K.Faint);
         priv.TextWrapping = TextWrapping.Wrap; s.Children.Add(priv.M(0, 10, 0, 0));
-        g.Children.Add(s.At(col: 1));
-        Root.Children.Add(g);
+        g.Children.Add(K.Scroll(s).At(col: 1));
+        Root.Children.Add(g.At(row: 1));
     }
 
     public override bool KeepOpen => Svc.Camera.Requested;
@@ -693,8 +799,15 @@ public sealed class MirrorPage : PageBase
         if (_active) return;
         _active = true;
         int generation = ++_generation;
+        _renderOnly = (Window.GetWindow(View) as IslandWindow ?? IslandWindow.Instance) is { RenderOnly: true };
+        if (_renderOnly)
+        {
+            SyncCam(); OnState();
+            return;
+        }
         Svc.Camera.FrameUpdated += OnFrame; Svc.Camera.StateChanged += OnState;
         _cams.Clear(); _idx = 0;
+        _cam.ToolTip = null;
         _cam.Text = "Consultando câmeras…";
         OnState();
         var cameras = await Svc.Camera.ListAsync();
@@ -707,6 +820,7 @@ public sealed class MirrorPage : PageBase
     public override async void Hidden()
     {
         DisconnectView();
+        if (_renderOnly) return;
         await Svc.Camera.StopAsync();
     }
 
@@ -891,7 +1005,8 @@ public sealed class MirrorPage : PageBase
 
     void SyncCam()
     {
-        _cam.Text = _cams.Count == 0 ? "Nenhum dispositivo encontrado" : _cams[_idx].Name;
+        _cam.Text = _cams.Count == 0 ? "Sem câmera" : _cams[_idx].Name;
+        _cam.ToolTip = _cams.Count == 0 ? null : _cam.Text;
         SyncQuality();
     }
 
@@ -954,9 +1069,11 @@ public sealed class DictationPage : PageBase
     public DictationPage()
     {
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
+        Root.Children.Add(K.PageHead("mic", "Ditado"));     // mesmo cabeçalho das demais páginas
         var top = K.Cols("auto", "auto", "*");
         _mic = K.IconBtn("\uE720", "Iniciar/parar ditado por voz", () =>
         {
@@ -968,17 +1085,22 @@ public sealed class DictationPage : PageBase
         st.Children.Add(_status);
         top.Children.Add(st.At(col: 2));
         top.Margin = new Thickness(0, 0, 0, 8);
-        Root.Children.Add(top);
+        Root.Children.Add(top.At(row: 1));
 
         _text.IsReadOnly = true;
-        Root.Children.Add(_text.At(row: 1));
+        Root.Children.Add(_text.At(row: 2));
 
         var foot = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
         foot.Children.Add(K.TextBtn("Copiar", () => { if (Svc.Dictation.Text.Length > 0) Clipboard.SetText(Svc.Dictation.Text); }));
         foot.Children.Add(K.TextBtn("Colar na janela ativa", () => Svc.Dictation.PasteToActiveWindow(), true).M(6, 0, 0, 0));
         foot.Children.Add(K.TextBtn("Limpar", () => Svc.Dictation.Clear()).M(6, 0, 0, 0));
-        _err.TextWrapping = TextWrapping.Wrap; foot.Children.Add(_err.Vc().M(10, 0, 0, 0));
-        Root.Children.Add(foot.At(row: 2));
+        _err.TextWrapping = TextWrapping.Wrap;
+        var errors = K.Scroll(_err, edgeFade: false);
+        errors.MaxHeight = 44;
+        var footer = new StackPanel();
+        footer.Children.Add(foot);
+        footer.Children.Add(errors);
+        Root.Children.Add(footer.At(row: 3));
     }
 
     public override bool KeepOpen => Svc.Dictation.Requested;
@@ -1016,6 +1138,7 @@ public sealed class DictationPage : PageBase
         _mic.Content = K.Glyph(d.Requested ? "\uE71A" : "\uE720", 20, d.Requested ? K.Red : K.Fg);
         System.Windows.Automation.AutomationProperties.SetName(_mic, d.Requested ? "Parar ditado por voz" : "Iniciar ditado por voz");
         _err.Text = d.Error ?? "";
+        _err.Visibility = _err.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         // Indicador "gravando" no relógio único (pausável) em vez de storyboard infinito.
         if (d.Listening)
         {

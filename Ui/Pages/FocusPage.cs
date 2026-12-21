@@ -5,7 +5,7 @@ namespace TzIsland;
 /// (5 a 60), tempo grande no acento laranja e ajustes no pé. Água usa o anel e os segmentos no azul.
 /// Os três relógios continuam independentes e seguem rodando com a ilha recolhida (FocusService).
 /// </summary>
-public sealed class FocusPage : PageBase
+public sealed class FocusPage : PollingPage
 {
     static FocusService F => Svc.Focus;
     static WaterTracker W => Svc.Water;
@@ -46,7 +46,6 @@ public sealed class FocusPage : PageBase
     readonly WaterSurface _surface = new();
     double _wRingTarget = double.NaN;
     Button _wBell = null!, _wGoalMinus = null!, _wGoalPlus = null!;
-    bool _shown;
     bool _watchTouched;
     int _lastLapCount = -1;
 
@@ -81,21 +80,21 @@ public sealed class FocusPage : PageBase
 
     internal sealed class WaveFill(int cells)
     {
-        internal readonly WaterSurface[] Fill = Enumerable.Range(0, cells)
-            .Select(_ => new WaterSurface(Orange, 8)).ToArray();
+        internal readonly TimerBar[] Fill = Enumerable.Range(0, cells)
+            .Select(i => new TimerBar(i)).ToArray();
         int _count = -1;
         bool _animated;
 
         internal void Set(int count, bool visible)
         {
             count = Math.Clamp(count, 0, Fill.Length);
-            bool animate = visible && Settings.Current.Animations && !SystemMotion.Reduced && _count >= 0;
+            bool animate = visible && Settings.Current.Animations && !SystemMotion.Snap && _count >= 0;
             if (_count == count && (animate || !_animated)) return;
             for (int i = 0; i < Fill.Length; i++)
             {
                 if (animate && (i < _count) == (i < count)) continue;
                 int order = count > _count ? i - _count : _count - 1 - i;
-                Fill[i].Set(i < count ? 1 : 0, animate, animate ? Tz.Stagger(order, Tz.Delays.MinuteBar) : 0);
+                Fill[i].Set(i < count, animate, animate ? Tz.Stagger(order, Tz.Delays.MinuteBar) : 0);
             }
             _count = count;
             _animated = animate;
@@ -131,6 +130,7 @@ public sealed class FocusPage : PageBase
             var cell = new Grid { ClipToBounds = true };
             cell.Children.Add(b);
             cell.Children.Add(wave.Fill[i]);
+            Interaction.Press(b, 0.96);
             b.Click += (_, _) => pick(minutes);
             FK.Accessible(b, $"Definir {minutes} minutos");
             g.Children.Add(cell.At(row: 1, col: 2 * i));
@@ -198,6 +198,7 @@ public sealed class FocusPage : PageBase
             sp.Children.Add(row);
             var host = new Button { Style = K.Ghost, Tag = new CornerRadius(6), Padding = new Thickness(0, 1, 0, 1), Content = sp, HorizontalAlignment = HorizontalAlignment.Center };
             FK.Accessible(host, label);
+            Interaction.Press(host, 0.96);
             FK.SetOwnsArrows(host, true);
             _triggers.Add(host);
             host.Click += (_, _) => OpenPicker(column);
@@ -469,7 +470,7 @@ public sealed class FocusPage : PageBase
         ClosePicker();
         _tab = i;
         _tabs.Select(i);
-        bool animate = changed && _shown && Settings.Current.Animations && !SystemMotion.Reduced;
+        bool animate = changed && Polling && Settings.Current.Animations && !SystemMotion.Reduced;
         double dir = i > prev ? 1 : -1;
         for (int k = 0; k < _panels.Length; k++)
         {
@@ -528,19 +529,15 @@ public sealed class FocusPage : PageBase
         Refresh();
     }
 
-    public override void Shown()
+    protected override void StartPolling()
     {
-        if (_shown) return;
-        _shown = true;
         _header.Start();
         F.Tick += OnTick; W.Changed += OnWater;
         Refresh();
     }
 
-    public override void Hidden()
+    protected override void StopPolling()
     {
-        if (!_shown) return;
-        _shown = false;
         _surface.Set(_wRingTarget, false);
         _week.Set(W.DrinkingDaysMask, false);
         if (double.IsFinite(_wRingTarget))
@@ -553,8 +550,23 @@ public sealed class FocusPage : PageBase
         F.Tick -= OnTick; W.Changed -= OnWater;
     }
 
-    void OnTick() { if (_shown) Refresh(); }
-    void OnWater() { if (_shown) Root.Dispatcher.InvokeAsync(RefreshWater); }
+    void OnTick()
+    {
+        if (!Polling) return;
+        switch (_tab)
+        {
+            case 0: RefreshTimer(); break;
+            case 1: RefreshPomo(); break;
+            case 2: RefreshWatch(); break;
+            default: return;
+        }
+        SyncAction(true);
+    }
+
+    void OnWater() => Root.Dispatcher.InvokeAsync(() =>
+    {
+        if (Polling && _tab == 3) RefreshWater();
+    });
 
     void Refresh()
     {
@@ -562,7 +574,7 @@ public sealed class FocusPage : PageBase
         RefreshTimer();
         RefreshWatch();
         RefreshWater();
-        SyncAction(_shown);
+        SyncAction(Polling);
     }
 
     void SyncAction(bool animate)
@@ -576,7 +588,7 @@ public sealed class FocusPage : PageBase
         var pm = F.Pomo; var cfg = Settings.Current;
         _pTime.Text = FocusService.FormatRemaining(pm.Remaining);
         _pPhase.Text = pm.PhaseLabel;
-        _pBlocks.Set(cfg.FocusMinutes / Cell, _shown && _tab == 1);
+        _pBlocks.Set(cfg.FocusMinutes / Cell, Polling && _tab == 1);
         _pShortV.Text = $"{cfg.ShortBreakMinutes} min";
         _pLongV.Text = $"{cfg.LongBreakMinutes} min";
         _pCyclesV.Text = $"{cfg.SessionsBeforeLongBreak}";
@@ -587,7 +599,7 @@ public sealed class FocusPage : PageBase
     void RefreshTimer()
     {
         _tTime.Text = FocusService.FormatRemaining(F.Timer.Remaining);
-        _tBlocks.Set(F.Timer.Minutes / Cell, _shown && _tab == 0);
+        _tBlocks.Set(F.Timer.Minutes / Cell, Polling && _tab == 0);
     }
 
     static string Fmt2(TimeSpan t) => $"{(int)t.TotalMinutes}:{t.Seconds:00}.{t.Milliseconds / 10:00}";
@@ -625,7 +637,7 @@ public sealed class FocusPage : PageBase
         double liters = g * 0.25, goalL = goal * 0.25;
         _wLiters.Text = Liters(liters);
         _wGoal.Text = $"de {Liters(goalL)}";
-        bool visible = _shown && _tab == 3;
+        bool visible = Polling && _tab == 3;
         bool animate = visible && Settings.Current.Animations && !SystemMotion.Reduced;
         double pct = Math.Clamp(g / (double)goal, 0, 1);
         if (double.IsNaN(_wRingTarget) || Math.Abs(pct - _wRingTarget) > 0.0005
@@ -643,8 +655,6 @@ public sealed class FocusPage : PageBase
         _wGoalLabel.Text = $"Meta {Liters(goalL)}";
         _wGoalMinus.IsEnabled = goal > 1;
         _wGoalPlus.IsEnabled = goal < 12;
-        _wGoalMinus.Opacity = goal > 1 ? 1 : .4;
-        _wGoalPlus.Opacity = goal < 12 ? 1 : .4;
         _surface.Set(pct, animate);
         _week.Set(W.DrinkingDaysMask, animate);
         _wBell.Content = Ico.Make("bell", 14, W.Reminders ? Blue : K.Dim, 1.8);

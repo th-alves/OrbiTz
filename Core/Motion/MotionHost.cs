@@ -35,6 +35,7 @@ public static class MotionHost
     static System.Threading.Timer? _slowT;
     static System.Windows.Threading.Dispatcher? _ui;
     static int _tickQueued;     // um passo por tique: o dispatcher não acumula pedidos atrasados
+    static readonly Action TickOnce = () => { _tickQueued = 0; OnRender(null, EventArgs.Empty); };   // sem closure nova a cada 33 ms
 
     /// <summary>
     /// Pausado quando a ilha está oculta, a sessão está bloqueada ou a máquina dormindo —
@@ -80,7 +81,7 @@ public static class MotionHost
     public static void Detach(IFrameSink sink)
     {
         Drop(sink);
-        if (_on && Sinks.Count > 0 && (_fast == 0) != _slow) Kick();   // mudou o perfil dos consumidores: troca de relógio
+        if (!_stepping && _on && Sinks.Count > 0 && (_fast == 0) != _slow) Kick();
     }
 
     static void StopDriver()
@@ -123,7 +124,7 @@ public static class MotionHost
         if (Interlocked.Exchange(ref _tickQueued, 1) == 1) return;
         var d = _ui;
         if (d == null) { _tickQueued = 0; return; }
-        try { d.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, new Action(() => { _tickQueued = 0; OnRender(null, EventArgs.Empty); })); }
+        try { d.BeginInvoke(System.Windows.Threading.DispatcherPriority.Render, TickOnce); }
         catch { _tickQueued = 0; }
     }
 
@@ -150,7 +151,6 @@ public static class MotionHost
             // Custo do app por quadro (não o intervalo do vsync): é o número que compara máquinas, taxas de
             // atualização e versões. O intervalo diz quando o quadro chegou; este diz quanto trabalho houve.
             long work0 = Stopwatch.GetTimestamp();
-            Buffer.Clear();
             Buffer.AddRange(Sinks);
             bool any = false;
             foreach (var s in Buffer)
@@ -163,7 +163,11 @@ public static class MotionHost
             else if ((_fast == 0) != _slow) Kick();      // o último consumidor rápido saiu (ou entrou um): troca de relógio
             MotionStats.SampleWork((Stopwatch.GetTimestamp() - work0) / (double)Stopwatch.Frequency);
         }
-        finally { _stepping = false; }
+        finally
+        {
+            Buffer.Clear(); // não reter os consumidores do último quadro em repouso
+            _stepping = false;
+        }
     }
 }
 

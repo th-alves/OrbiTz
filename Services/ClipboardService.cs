@@ -84,7 +84,7 @@ public sealed class ClipboardService
         if (_deleteAfterCommit.Count > 0) { _dirty = true; DirtyVaults.Add(this); }
     }
 
-    public bool Enabled => Settings.Current.IsOn("clipboard");
+    public bool Enabled => Settings.Current.ClipboardHistoryEnabled && Settings.Current.IsOn("clipboard");
 
     // ---------------- captura ----------------
     /// <summary>Chamado quando o Windows avisa que a área de transferência mudou (WM_CLIPBOARDUPDATE).</summary>
@@ -99,7 +99,7 @@ public sealed class ClipboardService
     {
         for (int i = 0; i < 6; i++)
         {
-            try { Read(); return; }
+            try { if (Enabled) Read(); return; }
             catch (System.Runtime.InteropServices.COMException) { await Task.Delay(60 + i * 40); }   // outro app está com a área aberta
             catch (Exception e) { Log.Write(e); return; }
         }

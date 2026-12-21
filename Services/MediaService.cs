@@ -32,6 +32,8 @@ public sealed class MediaService
     public string Title = "", Artist = "", Album = "", App = "";
     /// <summary>AUMID do app da sessão escolhida (usado pelo espectro para capturar só esse processo).</summary>
     public string AppId = "";
+    /// <summary>Plataforma de vídeo reconhecida (YouTube, Netflix, Prime Video, Crunchyroll...), usada na capa e no ícone de fallback.</summary>
+    public VideoPlatform Platform = VideoPlatform.None;
     public BitmapImage? Cover;
     /// <summary>Cor dominante da capa, já ajustada para ficar viva sobre fundo preto (branco quando não há capa ou a opção está desligada).</summary>
     public Color Accent = Colors.White;
@@ -146,6 +148,7 @@ public sealed class MediaService
         _s = null;
         HasSession = Playing = false;
         Cover = null;
+        Platform = VideoPlatform.None;
         _sig = null;
     }
 
@@ -218,7 +221,7 @@ public sealed class MediaService
     DateTime _coverTryAt;   // quando a capa pode ser pedida de novo (ela pode chegar depois da sessão)
     int _coverTries;        // tentativas seguidas sem capa: o espaçamento dobra (2, 4, 8, 16 e 30 s)
     Color? _dom;                                   // cor dominante da capa carregada (calculada uma vez por capa)
-    (string, string, string, string, bool, bool, MediaPlaybackAutoRepeatMode, bool, bool, bool, bool, BitmapImage?, Color, bool)? _sig;
+    (string, string, string, string, bool, bool, MediaPlaybackAutoRepeatMode, bool, bool, bool, bool, BitmapImage?, Color, bool, VideoPlatform)? _sig;
 
     void Debounce()
     {
@@ -296,7 +299,7 @@ public sealed class MediaService
     /// <summary>Evento repetido sem nada novo (comum em navegadores) não acorda a interface à toa.</summary>
     void Emit()
     {
-        var sig = (Title, Artist, Album, App, Playing, Shuffle, Repeat, CanShuffle, CanRepeat, CanPrev, CanNext, Cover, Accent, HasSession);
+        var sig = (Title, Artist, Album, App, Playing, Shuffle, Repeat, CanShuffle, CanRepeat, CanPrev, CanNext, Cover, Accent, HasSession, Platform);
         if (_sig is { } prev && prev == sig) return;
         _sig = sig;
         Changed?.Invoke();
@@ -311,6 +314,7 @@ public sealed class MediaService
         if (s == null)
         {
             Title = Artist = Album = App = AppId = ""; Cover = null; Playing = false; Accent = Colors.White;
+            Platform = VideoPlatform.None;
             _sig = null; _coverKey = default; _dom = null;
             _refreshFailed = _playbackFailed = false;
             if (_mgr != null) MarkOk();   // "sem sessão" é um estado válido, não uma falha
@@ -329,19 +333,28 @@ public sealed class MediaService
             // seek e eventos repetidos do navegador reaproveitam a capa que já está na memória.
             var key = (s.SourceAppUserModelId ?? "", p.Title ?? "", p.Artist ?? "", p.AlbumTitle ?? "");
             var cover = _coverKey == key && Cover != null ? Cover : null;
+            // Plataforma da faixa atual (não da anterior): a mesma chave preserva o valor; chave nova zera.
+            var platform = _coverKey == key ? Platform : VideoPlatform.None;
+            var appId = s.SourceAppUserModelId ?? "";
             bool reload = cover == null;
             if (reload)
             {
                 cover = await LoadAsync(p.Thumbnail, cancellation.Token);
                 if (_stopped || gen != _gen) return;
                 // Navegadores mandam o próprio logotipo ou uma miniatura pequena no lugar da arte quando o site
-                // não publica uma (é o caso do YouTube): a aba ativa/sessão dá o id e a miniatura HD vem de i.ytimg.com.
+                // não publica uma. Pelo endereço ativo/sessão descobrimos a plataforma (YouTube, Netflix, Prime
+                // Video, Crunchyroll...): o YouTube recebe a arte HD de i.ytimg.com; as demais plataformas buscam
+                // a imagem oficial da própria página e, sem ela, o ícone da plataforma fica de fallback. Nunca
+                // buscamos um vídeo homônimo no YouTube para outra plataforma.
                 if (!Settings.Ephemeral && YouTubeArt.IsBrowser(s.SourceAppUserModelId))
                 {
-                    var video = await YouTubeArt.CoverAsync(p.Title, cancellation.Token);
+                    var (plat, video) = await YouTubeArt.ResolveAsync(p.Title, cancellation.Token);
+                    platform = plat;
                     if (video != null && (cover == null || cover.PixelWidth <= cover.PixelHeight || video.PixelWidth > cover.PixelWidth))
                         cover = video;
                 }
+                else if (!YouTubeArt.IsBrowser(s.SourceAppUserModelId))
+                    platform = YouTubeArt.PlatformFromApp(appId);
             }
             if (gen != _gen) return;        // pedido mais novo já partiu: não mistura capa nova com título velho
             cancellation.Token.ThrowIfCancellationRequested();
@@ -350,6 +363,7 @@ public sealed class MediaService
             Title = p.Title ?? ""; Artist = p.Artist ?? ""; Album = p.AlbumTitle ?? "";
             App = Friendly(s.SourceAppUserModelId);
             AppId = s.SourceAppUserModelId ?? "";
+            Platform = platform;
             Cover = cover;
             if (!Settings.Current.DynamicCoverColor || cover == null) Accent = Colors.White;
             else { _dom ??= CoverColor.Dominant(cover); Accent = _dom.Value; }

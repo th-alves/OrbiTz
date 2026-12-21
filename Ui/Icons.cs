@@ -130,6 +130,19 @@ public static class Ico
         ["drizzle"] = "M20 16.6 A5 5 0 0 0 18 7 h-1.26 A8 8 0 1 0 4 15.25 M8 14 v.01 M12 15 v.01 M16 16 v.01",
         ["snow"] = "M4 14.9 A7 7 0 1 1 15.7 8 h1.8 a4.5 4.5 0 0 1 2.5 8.2 M8 15 h.01 M8 19 h.01 M12 17 h.01 M12 21 h.01 M16 15 h.01 M16 19 h.01",
         ["storm"] = "M6 16.3 A7 7 0 1 1 15.7 8 h1.8 a4.5 4.5 0 0 1 2.5 8.2 M13 12 l-3 5 h4 l-3 5",
+        // ---- Plataformas de vídeo (ícone de fallback quando a página não entrega uma miniatura)
+        ["netflix"] = "M6 3 v18 M18 3 v18 M6 3 l12 18",
+        ["primevideo"] = "M4 8 a11 10 0 0 0 16 0 M9 4 l6 4 l-6 4 z",
+        ["crunchyroll"] = "M12 3 a9 9 0 1 0 0 18 a9 9 0 0 0 0 -18 z M10 8 l6 4 l-6 4 z",
+        ["disneyplus"] = "M12 3 a8 8 0 1 0 0 16 a8 8 0 0 0 0 -16 z M12 8 v6 M9 11 h6",
+        ["max"] = "M4 18 V6 l8 7 l8 -7 v12",
+        ["globoplay"] = "M12 3 a9 9 0 1 0 0 18 a9 9 0 0 0 0 -18 z M10 8 l6 4 l-6 4 z",
+        ["twitch"] = "M4 3 h16 v11 l-4 4 h-4 l-3 3 v-3 H4 z M10 8 v4 M15 8 v4",
+        ["paramountplus"] = "M3 18 l6 -10 l3 5 l2 -3 l7 8 z M12 4 v2",
+        ["plutotv"] = "M12 3 a9 9 0 1 0 0 18 a9 9 0 0 0 0 -18 z M9 9 v6 M15 9 v6",
+        ["viki"] = "M4 5 l8 14 l8 -14",
+        ["starplus"] = "M12 3 l2.7 5.7 6.3 .8 -4.6 4.3 1.2 6.2 -5.6 -3.1 -5.6 3.1 1.2 -6.2 -4.6 -4.3 6.3 -.8 z",
+        ["discoveryplus"] = "M12 3 a9 9 0 1 0 0 18 a9 9 0 0 0 0 -18 z M8 12 h8 M12 8 v8",
     };
 
     // Módulo da ilha -> ícone da mesma família usada na barra lateral. Fica aqui para a ilha e as Configurações
@@ -161,6 +174,50 @@ public static class Ico
     /// <summary>Ícone de um módulo da ilha ("ai" usa a faísca da marca e é tratado por quem chama).</summary>
     public static IconHost Module(string id, double size = 16, Brush? stroke = null, double thickness = 1.7)
         => Make(ModuleIcons.TryGetValue(id, out var n) ? n : id, size, stroke, thickness);
+
+    /// <summary>Id do ícone de fallback de uma plataforma de vídeo (vazio para None).</summary>
+    public static string PlatformIcon(VideoPlatform p) => p switch
+    {
+        VideoPlatform.YouTube => "video",
+        VideoPlatform.Netflix => "netflix",
+        VideoPlatform.PrimeVideo => "primevideo",
+        VideoPlatform.Crunchyroll => "crunchyroll",
+        VideoPlatform.DisneyPlus => "disneyplus",
+        VideoPlatform.Max => "max",
+        VideoPlatform.Globoplay => "globoplay",
+        VideoPlatform.Twitch => "twitch",
+        VideoPlatform.AppleTv => "monitor",
+        VideoPlatform.ParamountPlus => "paramountplus",
+        VideoPlatform.PlutoTv => "plutotv",
+        VideoPlatform.Viki => "viki",
+        VideoPlatform.StarPlus => "starplus",
+        VideoPlatform.DiscoveryPlus => "discoveryplus",
+        VideoPlatform.Vimeo => "video",
+        VideoPlatform.Dailymotion => "video",
+        _ => ""
+    };
+
+    /// <summary>Nome visível (pt-BR) da plataforma para dica/descrição acessível.</summary>
+    public static string PlatformName(VideoPlatform p) => p switch
+    {
+        VideoPlatform.YouTube => "YouTube",
+        VideoPlatform.Netflix => "Netflix",
+        VideoPlatform.PrimeVideo => "Prime Video",
+        VideoPlatform.Crunchyroll => "Crunchyroll",
+        VideoPlatform.DisneyPlus => "Disney+",
+        VideoPlatform.Max => "Max",
+        VideoPlatform.Globoplay => "Globoplay",
+        VideoPlatform.Twitch => "Twitch",
+        VideoPlatform.AppleTv => "Apple TV",
+        VideoPlatform.ParamountPlus => "Paramount+",
+        VideoPlatform.PlutoTv => "Pluto TV",
+        VideoPlatform.Viki => "Viki",
+        VideoPlatform.StarPlus => "Star+",
+        VideoPlatform.DiscoveryPlus => "Discovery+",
+        VideoPlatform.Vimeo => "Vimeo",
+        VideoPlatform.Dailymotion => "Dailymotion",
+        _ => ""
+    };
 }
 
 /// <summary>

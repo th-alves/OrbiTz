@@ -22,11 +22,34 @@ public static class AyaKit
         return s;
     }
 
-    public static Border Card(UIElement child, double pad = 16, double radius = 20) => new()
+    public static Border Card(UIElement child, double pad = K.Gap, double radius = 20) => new()
     {
         Background = K.Card, BorderBrush = K.CardStroke, BorderThickness = new Thickness(1),
         CornerRadius = new CornerRadius(radius), Padding = new Thickness(pad), Child = child
     };
+
+    public static StackPanel EmptyState(FrameworkElement icon, string title, string guidance) =>
+        EmptyState(icon, title, K.T(guidance, 11.5, K.Dim));
+
+    public static StackPanel EmptyState(FrameworkElement icon, string title, TextBlock guidance)
+    {
+        var panel = new StackPanel
+        {
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsHitTestVisible = false
+        };
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        var label = K.T(title, 14, K.Fg, true);
+        label.TextAlignment = TextAlignment.Center;
+        label.TextWrapping = TextWrapping.Wrap;
+        guidance.TextAlignment = TextAlignment.Center;
+        guidance.TextWrapping = TextWrapping.Wrap;
+        panel.Children.Add(icon);
+        panel.Children.Add(label.M(0, 8, 0, 2));
+        panel.Children.Add(guidance);
+        return panel;
+    }
 
     /// <summary>Caixa com contorno tracejado (estado vazio da Prateleira). Border não traceja: o traço é um Rectangle.</summary>
     public static Border Dashed(UIElement child, double radius = 18)
@@ -41,7 +64,7 @@ public static class AyaKit
         return new Border { Child = g };
     }
 
-    public static Button Pill(string text, Action click, Brush fg, Brush? bg = null, double h = 30, double size = 12, double padX = 14)
+    public static Button Pill(string text, Action click, Brush fg, Brush? bg = null, double h = 30, double size = K.ButtonLabelSize, double padX = 14)
     {
         var b = new Button
         {
@@ -71,7 +94,7 @@ public static class AyaKit
     {
         var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         sp.Children.Add(Ico.Make(icon, 14, K.Fg, 1.8).Vc());
-        sp.Children.Add(K.T(title, 13, K.Fg, true).M(7, 0, 0, 0).Vc());
+        sp.Children.Add(K.T(title, K.CompactTitleSize, K.Fg, true).M(7, 0, 0, 0).Vc());
         return sp;
     }
 }
@@ -85,7 +108,7 @@ public sealed class AyaHeader : Grid
 {
     readonly TextBlock _title, _date, _clock;
     readonly Button _pin;
-    readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromSeconds(1) };
+    readonly DispatcherTimer _t = new();
     bool _active;
     Action<SettingsChange>? _onSettings;
 
@@ -95,7 +118,7 @@ public sealed class AyaHeader : Grid
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        _title = K.T(title, 13, K.Fg, true);
+        _title = K.T(title, K.CompactTitleSize, K.Fg, true);
         var leftHost = new Grid { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
         leftHost.Children.Add(left ?? _title);
         Children.Add(leftHost);
@@ -108,7 +131,7 @@ public sealed class AyaHeader : Grid
         right.Children.Add(new Ellipse
         {
             Width = 15, Height = 15, Stroke = K.Accent, StrokeThickness = 2,
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0)
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, K.Gap / 2, 0)
         });
         _date = K.T("", 12, K.Dim).Vc();
         right.Children.Add(_date);
@@ -122,8 +145,9 @@ public sealed class AyaHeader : Grid
         _pin = new Button
         {
             Style = K.Ghost, Width = 26, Height = 26, Padding = new Thickness(0), Tag = new CornerRadius(13),
-            Margin = new Thickness(8, 0, 0, 0), Cursor = Cursors.Hand
+            Margin = new Thickness(K.Gap / 2, 0, 0, 0), Cursor = Cursors.Hand
         };
+        FK.Focusable(_pin, null);
         Interaction.Press(_pin);
         _pin.Click += (_, _) =>
         {
@@ -138,6 +162,9 @@ public sealed class AyaHeader : Grid
     }
 
     public void SetTitle(string t) => _title.Text = t;
+
+    /// <summary>Em larguras estreitas some só a data (o relógio e o restante do cabeçalho ficam).</summary>
+    public void ShowDate(bool show) => _date.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
 
     public void Start()
     {
@@ -158,11 +185,15 @@ public sealed class AyaHeader : Grid
         if (_onSettings != null) { Settings.ChangedKind -= _onSettings; _onSettings = null; }
     }
 
+    internal static TimeSpan NextMinuteDelay(DateTime now) =>
+        TimeSpan.FromMinutes(1) - TimeSpan.FromTicks(now.Ticks % TimeSpan.TicksPerMinute) + TimeSpan.FromMilliseconds(20);
+
     void OnTick(object? s, EventArgs e) => Tick();
 
     void Tick()
     {
         var now = DateTime.Now;
+        _t.Interval = NextMinuteDelay(now);
         _clock.Text = now.ToString("HH:mm", CultureInfo.InvariantCulture);
         var s = now.ToString("ddd dd MMM yyyy", AyaKit.Pt).Replace(".", "");
         _date.Text = s.Length > 0 ? char.ToUpper(s[0], AyaKit.Pt) + s[1..] : s;

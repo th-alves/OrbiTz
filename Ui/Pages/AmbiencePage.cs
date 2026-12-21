@@ -248,6 +248,7 @@ public sealed class AmbiencePage : PageBase
         sp.Children.Add(new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(2.5), Background = K.Red, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }); sp.Children.Add(_stopText.Vc());
         _stop.Content = sp;
         FK.Accessible(_stop, "Parar todos os sons");
+        Interaction.Press(_stop);
         _stop.Click += (_, _) => A.StopAll();
         var mixGrid = K.Rows("auto", "*", "auto");
         mixGrid.Children.Add(mixTop);
@@ -292,7 +293,7 @@ public sealed class AmbiencePage : PageBase
         _status.Text = n switch { 0 => "Nada tocando", 1 => "1 som ativo", _ => $"{n} sons ativos" };
         var names = AmbienceMixer.Sounds.Where(s => A.IsOn(s.Id)).Select(s => s.Name);
         _status.ToolTip = n == 0 ? "Toque nos sons para misturá-los." : string.Join(", ", names);
-        _stop.IsEnabled = n > 0; _stop.Opacity = n > 0 ? 1 : 0.4;
+        _stop.IsEnabled = n > 0;
 
         int sel = A.FadeMinutes switch { 15 => 0, 30 => 1, 60 => 2, _ => -1 };
         if (sel != _chipSel) { _chips.Select(sel, !snap && _chipSel != -2); _chipSel = sel; }

@@ -84,6 +84,8 @@ public sealed class FocusService
 
     /// <summary>Disparado ~4x/s enquanto algo roda e a cada mudança de estado.</summary>
     public event Action? Tick;
+    /// <summary>Timer ou Pomodoro terminou naturalmente (pular fase não conta).</summary>
+    public event Action? Finished;
 
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMilliseconds(250) };
     bool _stopped;
@@ -195,6 +197,7 @@ public sealed class FocusService
     {
         Hub.Notify("Timer", "Timer finalizado", $"{Timer.TotalLabel} concluídos.", true, bypassDnd: true);   // é um alarme que o próprio usuário armou
         Timer.Clear();
+        Finished?.Invoke();
         Changed();
     }
 
@@ -220,6 +223,7 @@ public sealed class FocusService
             string txt = wasFocus ? $"Hora de descansar ({Pomo.PhaseLabel.ToLowerInvariant()})." : "Vamos voltar ao foco.";
             if (held.Count > 0) txt += held.Count == 1 ? " 1 notificação esperando no Inbox." : $" {held.Count} notificações esperando no Inbox.";
             Hub.Notify("Foco", wasFocus ? "Sessão de foco concluída" : "Pausa terminou", txt, true, bypassDnd: true);
+            Finished?.Invoke();
         }
         if (S.AutoStartNextPhase) Pomo.Start();
         Changed();

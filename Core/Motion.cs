@@ -12,6 +12,8 @@ public static class SystemMotion
 {
     /// <summary>Lido do Windows na abertura e quando a preferência muda; os testes podem fixar.</summary>
     public static bool Reduced { get; set; }
+    /// <summary>Animações em corte seco: redução de movimento do Windows ou modo jogo com "cortar animações".</summary>
+    public static bool Snap => Reduced || Game.QuietAnimations;
 
     public static void RefreshFromWindows() => Reduced = !Native.AnimationsEnabled();
 }
@@ -34,7 +36,7 @@ public sealed class Spring
     // Compartilha o passo e o ciclo de vida do MotionLoop com as molas.
     public Spring Glide(double target, double duration = Tz.Glide.Duration, double delay = 0, bool fade = false)
     {
-        if (SystemMotion.Reduced || duration <= 0 || Math.Abs(target - Value) < Epsilon)
+        if (SystemMotion.Snap || duration <= 0 || Math.Abs(target - Value) < Epsilon)
         {
             Snap(target);
             return this;
@@ -50,14 +52,17 @@ public sealed class Spring
         return this;
     }
 
+    public Spring To(double target, double delay, SpringSpec spec) => To(target, delay, spec.K, spec.C);
+
     public Spring To(double target, double delay = 0, double stiffness = 0, double damping = 0)
     {
         _duration = 0;
         Target = target;
-        _delay = delay;
+        // Um atraso coreografa a saída do repouso. Reaplicá-lo em movimento congela a inversão.
+        _delay = Math.Abs(Velocity) < VelocityEpsilon ? delay : 0;
         if (stiffness > 0) Stiffness = stiffness;
         if (damping > 0) Damping = damping;
-        if (SystemMotion.Reduced) Snap(target);      // sem animação: vai direto ao fim
+        if (SystemMotion.Snap) Snap(target);      // sem animação: vai direto ao fim
         return this;
     }
 
@@ -83,7 +88,7 @@ public sealed class Spring
         if (_duration > 0)
         {
             _elapsed += dt;
-            if (_elapsed >= _duration - 1e-9 || SystemMotion.Reduced) { Snap(Target); return; }
+            if (_elapsed >= _duration - 1e-9 || SystemMotion.Snap) { Snap(Target); return; }
             double next = _from + (Target - _from) * Tz.Glide.Progress(_elapsed / _duration, _fade, _slope);
             Velocity = (next - Value) / dt;
             Value = next;
@@ -477,6 +482,46 @@ public static class Motion
         MotionEngine.To(tt, TranslateTransform.YProperty, 0, Tz.Springs.Content, delaySec);
         MotionEngine.To(sc, ScaleTransform.ScaleXProperty, 1, new SpringSpec(260, 16), delaySec);
         MotionEngine.To(sc, ScaleTransform.ScaleYProperty, 1, new SpringSpec(260, 16), delaySec);
+    }
+
+    /// <summary>
+    /// Troca de faixa: a arte nova desliza na horizontal e entra com fade; os textos associados (título, artista)
+    /// trocam só por opacidade, sem transformação sobre o texto. Interrompível como qualquer track.
+    /// </summary>
+    public static void SwapTrack(FrameworkElement art, double delay = 0, params UIElement[] texts)
+    {
+        var (_, tt) = Channels(art);
+        MotionEngine.Jump(art, UIElement.OpacityProperty, 0);
+        MotionEngine.Jump(tt, TranslateTransform.XProperty, Tz.Dist.CoverSlide);
+        MotionEngine.To(art, UIElement.OpacityProperty, 1, Tz.Springs.Fade, delay);
+        MotionEngine.To(tt, TranslateTransform.XProperty, 0, Tz.Springs.Content, delay);
+        foreach (var t in texts)
+        {
+            MotionEngine.Jump(t, UIElement.OpacityProperty, 0);
+            MotionEngine.To(t, UIElement.OpacityProperty, 1, Tz.Springs.Fade, delay);
+        }
+    }
+
+    /// <summary>Troca de ícone (play/pause): o desenho novo entra com escala curta e fade, assentando na mola da lente.</summary>
+    public static void IconIn(FrameworkElement icon, double from = 0.6)
+    {
+        var (sc, _) = Channels(icon);
+        MotionEngine.Jump(icon, UIElement.OpacityProperty, 0);
+        MotionEngine.Jump(sc, ScaleTransform.ScaleXProperty, from);
+        MotionEngine.Jump(sc, ScaleTransform.ScaleYProperty, from);
+        MotionEngine.To(icon, UIElement.OpacityProperty, 1, Tz.Springs.Fade);
+        MotionEngine.To(sc, ScaleTransform.ScaleXProperty, 1, Tz.Springs.Lens);
+        MotionEngine.To(sc, ScaleTransform.ScaleYProperty, 1, Tz.Springs.Lens);
+    }
+
+    /// <summary>Pulso curto de confirmação: a escala salta para o pico e volta ao repouso com mola.</summary>
+    public static void Pulse(FrameworkElement el, double from = 1.22)
+    {
+        var (sc, _) = Channels(el);
+        MotionEngine.Jump(sc, ScaleTransform.ScaleXProperty, from);
+        MotionEngine.Jump(sc, ScaleTransform.ScaleYProperty, from);
+        MotionEngine.To(sc, ScaleTransform.ScaleXProperty, 1, Tz.Springs.Lift);
+        MotionEngine.To(sc, ScaleTransform.ScaleYProperty, 1, Tz.Springs.Lift);
     }
 
     public static void RevealAll(IEnumerable<FrameworkElement> items, double baseDelay = 0.06, double step = Tz.Delays.Stagger, double fromY = Tz.Dist.RevealY, double fromScale = Tz.Dist.RevealScale)

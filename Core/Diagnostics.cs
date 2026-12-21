@@ -11,7 +11,10 @@ namespace TzIsland;
 /// </summary>
 public static class Diagnostics
 {
-    public sealed record Entry(DateTime At, string Signature, string Detail);
+    public sealed record Entry(DateTime At, string Signature, string Detail)
+    {
+        public string[] Frames { get; init; } = Array.Empty<string>();
+    }
 
     const int Cap = 40;
     static readonly List<Entry> _items = new();
@@ -31,17 +34,35 @@ public static class Diagnostics
     /// <summary>Assinaturas que já avisaram nesta sessão (um aviso por problema, não um por erro).</summary>
     static readonly HashSet<string> _warned = new();
 
+    static string FrameName(MethodBase method)
+    {
+        var type = method.DeclaringType!;
+        // Métodos async são compilados em uma classe aninhada <Método>d__N.
+        int end = type.Name.IndexOf('>');
+        if (method.Name == "MoveNext" && type.DeclaringType is { } owner
+            && type.Name.StartsWith('<') && end > 1)
+            return $"{owner.Name}.{type.Name[1..end]}";
+        return $"{type.Name}.{method.Name}";
+    }
+
     public static void Record(Exception e)
     {
         string? alert = null; int alertCount = 0;
         try
         {
-            string sig = $"{e.GetType().Name}: {Short(Sanitize(e.Message))}";
+            var root = e.GetBaseException();
+            string context = ReferenceEquals(root, e) ? "" : $"{e.Message} · ";
+            string sig = Short(Sanitize($"{context}{root.GetType().Name}: {root.Message}"));
+            // Só nomes de métodos do app. Não exporta argumentos nem caminhos dos símbolos.
+            var frames = new System.Diagnostics.StackTrace(root.StackTrace == null ? e : root, false).GetFrames()
+                .Select(f => f.GetMethod())
+                .Where(m => m?.DeclaringType?.Assembly == typeof(Diagnostics).Assembly)
+                .Take(4).Select(m => FrameName(m!)).ToArray();
             lock (_lock)
             {
                 Errors++;
                 int n = _counts[sig] = _counts.TryGetValue(sig, out var c) ? c + 1 : 1;
-                _items.Insert(0, new Entry(DateTime.Now, sig, Sanitize(e.ToString())));
+                _items.Insert(0, new Entry(DateTime.Now, sig, Sanitize(e.ToString())) { Frames = frames });
                 if (_items.Count > Cap) _items.RemoveAt(Cap);
                 // Um caso isolado (dispositivo removido, arquivo em uso) não merece interromper o usuário;
                 // a repetição da mesma assinatura, sim.
@@ -88,6 +109,7 @@ public static class Diagnostics
         sb.AppendLine(MotionStats.Line());
         sb.AppendLine(Perf.Line());
         sb.AppendLine($"tracks ativas {MotionEngine.ActiveCount}" + (Eco.Active ? $" · economia ligada ({Eco.Reason})" : ""));
+        sb.AppendLine("modo jogo: " + Game.Line());
         if (Health.All.Count > 0)
         {
             sb.AppendLine();
@@ -104,7 +126,11 @@ public static class Diagnostics
         {
             sb.AppendLine();
             sb.AppendLine("— últimos detalhes —");
-            foreach (var e in recent) sb.AppendLine($"[{e.At:HH:mm:ss}] {e.Detail.Split('\n').FirstOrDefault()}");
+            foreach (var e in recent)
+            {
+                sb.AppendLine($"[{e.At:HH:mm:ss}] {e.Signature}");
+                foreach (var method in e.Frames) sb.AppendLine($"    em {method}");
+            }
         }
         return Sanitize(sb.ToString());
     }

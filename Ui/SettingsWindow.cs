@@ -308,6 +308,7 @@ public sealed class SettingsWindow : Window
             Content = K.Glyph(glyph, 10, K.Dim)
         };
         FK.Accessible(b, tip);
+        Interaction.Press(b);
         WindowChrome.SetIsHitTestVisibleInChrome(b, true);
         b.Click += (_, _) => click();
         return b;
@@ -336,7 +337,7 @@ public sealed class SettingsWindow : Window
         var brandName = K.T("TzIsland", 15.2, K.Fg, true);
         brandName.FontSize = 17.6;   // ref: 22 px de caixa (o Snap pararia em 16)
         names.Children.Add(brandName);
-        names.Children.Add(K.T("Configurações", 12.8, K.Label).M(0, 2, 0, 0));   // 6,3:1 (K.Muted dava 3,4:1)
+        names.Children.Add(K.T($"Configurações · {UpdateService.CurrentText}", 12.8, K.Label).M(0, 2, 0, 0));   // 6,3:1 (K.Muted dava 3,4:1)
         brand.Children.Add(names);
         grid.Children.Add(brand);
 
@@ -379,6 +380,7 @@ public sealed class SettingsWindow : Window
             ToolTip = "Volta todas as opções ao padrão de fábrica"
         };
         FK.Accessible(resetBtn, "Redefinir configurações");
+        Interaction.Press(resetBtn);
         resetBtn.Click += (_, _) => ResetAll();
         grid.Children.Add(resetBtn.At(row: 2));
         side.Child = grid;
@@ -420,6 +422,7 @@ public sealed class SettingsWindow : Window
             text.Foreground = on ? K.Fg : hover ? K.Fg : K.Dim;
         }
 
+        Interaction.Press(pill, 0.97);
         pill.MouseEnter += (_, _) => Paint(_tab == idx, true);
         pill.MouseLeave += (_, _) => Paint(_tab == idx, false);
         pill.MouseLeftButtonUp += (_, e) => { e.Handled = true; SelectTab(idx); };
@@ -603,6 +606,8 @@ public sealed class SettingsWindow : Window
         "Atualizações" => "\uE777",
         "Recolher" => "\uE70D",
         "Janelas e Tela Cheia" => "\uE740",
+        "Modo Jogo" => "\uE7FC",
+        "Perfis de Jogo" => "\uE7FC",
         "Energia" => "\uE945",
         "Integração com o Sistema" => "\uE765",
         "Módulos Corporativos" => "\uE772",
@@ -917,6 +922,7 @@ public sealed class SettingsWindow : Window
             int i = opts.Count;
             var val = value;
             void Pick() { set(val); Paint(); after(); }
+            Interaction.Press(b, 0.96);
             b.MouseLeftButtonUp += (_, e) => { e.Handled = true; Pick(); };
             b.MouseEnter += (_, _) => PaintOne(i, true);
             b.MouseLeave += (_, _) => PaintOne(i, false);
@@ -963,7 +969,7 @@ public sealed class SettingsWindow : Window
         var l = K.T(label, K.LabelSize, K.Dim); l.TextTrimming = TextTrimming.None; l.TextWrapping = TextWrapping.Wrap;
         box.Children.Add(l);
         var t = K.Box("", multiline);
-        t.Text = get(); t.Margin = new Thickness(0, K.GapLabel, 0, 0); t.Padding = new Thickness(12, 9, 12, 9); t.FontSize = 13;
+        t.Text = get(); t.Margin = new Thickness(0, K.GapLabel, 0, 0); t.Padding = new Thickness(12, 9, 12, 9); t.FontSize = K.Snap(13);
         if (multiline) t.MinHeight = 76;
         t.LostFocus += (_, _) => { set(t.Text); Settings.Apply(); };
         box.Children.Add(t);
@@ -1190,6 +1196,7 @@ public sealed class SettingsWindow : Window
                 Settings.Apply(SettingsChange.Look);
             };
             option.Unchecked += (_, _) => Paint();
+            Interaction.Press(option, 0.96);
             option.MouseEnter += (_, _) => Paint();
             option.MouseLeave += (_, _) => Paint();
             option.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; option.IsChecked = true; } };
@@ -1326,9 +1333,12 @@ public sealed class SettingsWindow : Window
         Note(p, "Com o \"reduzir movimento\" (efeitos de animação) desligado no Windows, as animações do TzIsland também ficam desligadas. O botão abaixo abre a tela do Windows onde ela fica.");
         Btn(p, "Abrir efeitos de animação do Windows", OpenWindowsAnimations);
         Combo(p, "Estilo da animação ao abrir e fechar", AnimProfiles.All, () => S.IslandAnim, v => S.IslandAnim = v);
-        Combo(p, "Intensidade do movimento", AnimProfiles.AllIntensity, () => S.MotionIntensity, v => { S.MotionIntensity = v; Settings.Apply(SettingsChange.Motion); });
         Note(p, "Fluida: padrão, em morph.  Elástica: passa do ponto e volta, estilo Alcove.  Cristal: lenta e sem quicar.  Precisa: rápida e seca.  Bolha: cresce do centro, cartão por cartão. Ao trocar, a ilha faz uma prévia sozinha.");
+        Combo(p, "Intensidade do movimento", AnimProfiles.AllIntensity, () => S.MotionIntensity, v => { S.MotionIntensity = v; Settings.Apply(SettingsChange.Motion); });
         Btn(p, "Pré-visualizar animação", () => Settings.RequestPreview());
+        Check(p, "Olhos na ilha recolhida e expandida", () => S.EyesEnabled, v => S.EyesEnabled = v);
+        Combo(p, "Frequência das expressões dos olhos", EyeModes.All, () => S.EyesFrequency, v => S.EyesFrequency = v);
+        Note(p, "Os olhos são brancos e sem pupilas. Na madrugada (00h–06h) se movem mais devagar; durante o foco do Pomodoro e em tela cheia as expressões ficam mais raras.");
         Check(p, "Sombra externa (halo em volta da ilha)", () => S.WindowShadow, v => S.WindowShadow = v);
         Check(p, "Desfoque de fundo com a arte do álbum", () => S.MediaBlurBackground, v => S.MediaBlurBackground = v);
         Check(p, "Capa inteira na tela de Mídia (sem corte; retrato/ultrawide ficam com faixa)", () => S.CoverContain, v => S.CoverContain = v);
@@ -1377,6 +1387,7 @@ public sealed class SettingsWindow : Window
 
             Row("Sessão", $"{Diagnostics.Uptime:h\\:mm\\:ss} · {Diagnostics.Errors} erro(s) · {MotionStats.LongFrames}/{MotionStats.Frames} quadros longos", K.Fg);
             Row("Desempenho", Perf.Line() + (Eco.Active ? $" · economia: {Eco.Reason}" : ""), K.Fg);
+            Row("Modo jogo", Game.Line(), K.Fg);
             // Serviços: um serviço pode parar sem lançar exceção — aqui aparece o último sinal de vida.
             foreach (var w in Health.All)
             {
@@ -1460,6 +1471,18 @@ public sealed class SettingsWindow : Window
         BtnIn(dataActs, "Importar dados…", () => Import(false));
         BtnIn(dataActs, "Importar sem fixados…", () => Import(true));
         Host(p).Children.Add(dataStatus);
+
+        Section(p, "Sobre");
+        InfoRow(p, "Versão", UpdateService.BuildDate is { } built
+            ? $"{UpdateService.CurrentText} · build de {built:dd/MM 'às' HH:mm}"
+            : UpdateService.CurrentText, K.Fg);
+        InfoRow(p, "Aplicativo", "TzIsland — Dynamic Island para Windows", K.Dim);
+        var aboutActs = BtnRow(p);
+        BtnIn(aboutActs, "Abrir página do projeto", () =>
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(UpdateService.RepoUrl) { UseShellExecute = true }); }
+            catch (Exception e) { Log.Write(e); }
+        });
         return p;
     }
 
@@ -1568,6 +1591,108 @@ public sealed class SettingsWindow : Window
 
         Section(p, "Janelas e Tela Cheia");
         Combo(p, "Em aplicativos em tela inteira", new[] { ("Ocultar", FullscreenMode.Hide), ("Visível, sem expandir", FullscreenMode.NoExpand), ("Normal", FullscreenMode.Keep) }, () => S.Fullscreen, v => S.Fullscreen = v);
+
+        Section(p, "Modo Jogo");
+        Check(p, "Modo jogo automático em tela cheia ou janela sem bordas", () => S.GameMode, v => S.GameMode = v);
+        Note(p, "Com um jogo (ou vídeo em tela cheia) em primeiro plano, a ilha aplica as ações abaixo e continua sem roubar o foco do jogo. Ao sair, tudo volta ao normal e os avisos segurados chegam num resumo.");
+        void GameCheck(string label, GameActions flag) => Check(p, label,
+            () => (S.GameDefaultActions & flag) != 0,
+            v => S.GameDefaultActions = v ? S.GameDefaultActions | flag : S.GameDefaultActions & ~flag);
+        GameCheck("Cortar animações decorativas (transições viram corte seco)", GameActions.QuietAnimations);
+        GameCheck("Desligar os olhos durante a partida", GameActions.HideEyes);
+        GameCheck("Segurar avisos no Inbox (resumo ao sair)", GameActions.HoldBanners);
+        GameCheck("Pausar consultas de clima, calendário, agentes e atualizações", GameActions.PauseServices);
+
+        Section(p, "Perfis de Jogo");
+        Note(p, "Exceções por aplicativo: use o nome do processo, sem .exe (ex.: cs2, eldenring). Sem perfil, o app usa as ações padrão acima. Desmarcar todas as ações tira o app do modo jogo.");
+        Border FlagChip(string label, string tip, Func<bool> get, Action toggle)
+        {
+            var tb = K.Lbl(label, 11.5, K.Dim, true);
+            var b = new Border
+            {
+                Height = 28, CornerRadius = new CornerRadius(11), Padding = new Thickness(9, 0, 9, 0),
+                Margin = new Thickness(4, 0, 0, 0), BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand, Child = tb, ToolTip = tip
+            };
+            void Paint()
+            {
+                bool on = get();
+                b.Background = on ? SegOnFill : SegOffFill;
+                b.BorderBrush = on ? SegOnStroke : SegOffStroke;
+                tb.Foreground = on ? K.Accent : K.Dim;
+            }
+            Interaction.Press(b, 0.96);
+            b.MouseLeftButtonUp += (_, e) => { e.Handled = true; toggle(); Paint(); };
+            b.MouseEnter += (_, _) => { if (!get()) b.Background = K.RowHover; };
+            b.MouseLeave += (_, _) => Paint();
+            b.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { e.Handled = true; toggle(); Paint(); } };
+            FK.Focusable(b, label);
+            Paint();
+            return b;
+        }
+        var profileRows = new StackPanel();
+        var addRow = new Grid { Margin = new Thickness(0, K.GapToggle, 0, 0) };
+        addRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        addRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var appBox = K.Box("Processo (ex.: cs2)");
+        appBox.Height = 34; appBox.FontSize = K.Snap(12.5); appBox.Margin = new Thickness(0, 0, 10, 0);
+        addRow.Children.Add(appBox);
+        var addHost = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var addBtn = BtnIn(addHost, "Adicionar perfil", AddProfile);
+        addBtn.Margin = new Thickness(0);
+        Grid.SetColumn(addHost, 1);
+        addRow.Children.Add(addHost);
+        void RefreshProfiles()
+        {
+            profileRows.Children.Clear();
+            if (S.GameProfiles.Count == 0)
+            {
+                var empty = K.T("Nenhum perfil ainda: todos os apps em tela cheia usam as ações padrão.", 11.5, K.Faint);
+                empty.TextWrapping = TextWrapping.Wrap; empty.Margin = new Thickness(0, 8, 0, 2);
+                profileRows.Children.Add(empty);
+                return;
+            }
+            foreach (var prof in S.GameProfiles.ToList())
+            {
+                var profRef = prof;
+                var row = new Grid { Margin = new Thickness(0, 8, 0, 0), MinHeight = 30 };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var name = K.T(profRef.App, 12.5, K.Fg);
+                name.VerticalAlignment = VerticalAlignment.Center; name.TextTrimming = TextTrimming.CharacterEllipsis;
+                name.Margin = new Thickness(0, 0, 12, 0);
+                row.Children.Add(name);
+                var chips = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                // Só comportamento: não reconstrói a barra de seções nem recaptura o vidro à toa.
+                void Save() => Settings.Apply(SettingsChange.Behavior);
+                void Flip(GameActions flag) { profRef.Actions ^= flag; Save(); }
+                chips.Children.Add(FlagChip("Olhos", "Desligar os olhos neste app", () => (profRef.Actions & GameActions.HideEyes) != 0, () => Flip(GameActions.HideEyes)));
+                chips.Children.Add(FlagChip("Anim.", "Cortar animações decorativas neste app", () => (profRef.Actions & GameActions.QuietAnimations) != 0, () => Flip(GameActions.QuietAnimations)));
+                chips.Children.Add(FlagChip("Avisos", "Segurar avisos neste app", () => (profRef.Actions & GameActions.HoldBanners) != 0, () => Flip(GameActions.HoldBanners)));
+                chips.Children.Add(FlagChip("Fundos", "Pausar consultas periódicas neste app", () => (profRef.Actions & GameActions.PauseServices) != 0, () => Flip(GameActions.PauseServices)));
+                var remove = FlagChip("Remover", "Remover este perfil", () => false, () => { S.GameProfiles.Remove(profRef); Save(); RefreshProfiles(); });
+                remove.Margin = new Thickness(10, 0, 0, 0);
+                chips.Children.Add(remove);
+                Grid.SetColumn(chips, 1);
+                row.Children.Add(chips);
+                profileRows.Children.Add(row);
+            }
+        }
+        void AddProfile()
+        {
+            string raw = appBox.Text.Trim();
+            if (raw.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) raw = raw[..^4];
+            if (raw.Length == 0) return;
+            if (!S.GameProfiles.Any(x => string.Equals(x.App, raw, StringComparison.OrdinalIgnoreCase)))
+                S.GameProfiles.Add(new GameProfile { App = raw });
+            appBox.Text = "";
+            Settings.Apply(SettingsChange.Behavior);
+            RefreshProfiles();
+        }
+        appBox.KeyDown += (_, e) => { if (e.Key == Key.Enter) { AddProfile(); e.Handled = true; } };
+        AddRow(p, addRow);
+        AddRow(p, profileRows);
+        RefreshProfiles();
 
         Section(p, "Energia");
         Check(p, "Modo economia automático em bateria (abaixo de 20%)", () => S.AutoEco, v => { S.AutoEco = v; Eco.Evaluate(); });
@@ -1773,7 +1898,7 @@ public sealed class SettingsWindow : Window
         {
             Content = "Desfazer", Background = Brushes.Transparent, BorderThickness = new Thickness(0),
             Foreground = K.Accent, Cursor = Cursors.Hand, Padding = new Thickness(8, 0, 4, 0),
-            FontSize = 11.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center
+            FontSize = K.Snap(11.5), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center
         };
         row.Children.Add(text);
         row.Children.Add(link);
@@ -1785,6 +1910,7 @@ public sealed class SettingsWindow : Window
             Visibility = Visibility.Collapsed, Child = row
         };
         Action? undo = null;
+        Interaction.Press(link, 0.96);
         link.Click += (_, _) => { undo?.Invoke(); box.Visibility = Visibility.Collapsed; };
         void Show(string message, Action back) { text.Text = message; undo = back; box.Visibility = Visibility.Visible; }
         return (box, Show);
@@ -1885,7 +2011,7 @@ public sealed class SettingsWindow : Window
         Section(p, "Letras e Área de Transferência");
         Check(p, "Buscar letras sincronizadas na internet (LRCLIB) quando a página de Mídia estiver aberta", () => S.LyricsEnabled, v => S.LyricsEnabled = v);
         Note(p, "Só o título, o artista e a duração da faixa são enviados ao buscar a letra. Nada mais sai do seu PC.");
-        Check(p, "Histórico da área de transferência", () => S.IsOn("clipboard"), v => S.Modules["clipboard"] = v);
+        Check(p, "Salvar histórico da área de transferência", () => S.ClipboardHistoryEnabled, v => S.ClipboardHistoryEnabled = v);
         Slide(p, "Itens no histórico (sem contar os fixados)", 10, 100, () => S.ClipboardMax, v => S.ClipboardMax = (int)v);
         Note(p, "O histórico comum fica só na memória e some ao sair do app; somente os itens que você fixa são salvos em disco. Conteúdo que gerenciadores de senha marcam como privado é ignorado.");
         Btn(p, "Limpar histórico da área de transferência (mantém os fixados)", () => Svc.Clipboard.ClearUnpinned());

@@ -34,19 +34,23 @@ sealed class MixerRow : Border
     public MixerRow(MixerApp app)
     {
         App = app;
-        // Respiro simétrico (era 14 à esquerda e 12 à direita: o texto ficava 2 DIP fora do eixo dos cartões).
-        CornerRadius = new CornerRadius(20); Padding = new Thickness(14, 10, 14, 10); Margin = new Thickness(0, 0, 0, 8);
+        CornerRadius = new CornerRadius(20);
         Background = K.Surface; BorderBrush = K.CardStroke; BorderThickness = new Thickness(1);
 
         var g = K.Cols("40", "*", "40", "34");
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRowSpan(_iconHost, 2);
         _iconHost.HorizontalAlignment = HorizontalAlignment.Left; _iconHost.VerticalAlignment = VerticalAlignment.Center;
         SetIcon(app);
         g.Children.Add(_iconHost);
 
-        var mid = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         _name.TextTrimming = TextTrimming.CharacterEllipsis;
-        mid.Children.Add(_name); mid.Children.Add(_vol.M(0, 3, 0, 0)); mid.Children.Add(_peak);
-        g.Children.Add(mid.At(col: 1));
+        g.Children.Add(_name.At(col: 1));
+        var levels = new StackPanel();
+        levels.Children.Add(_vol.M(0, 3, 0, 0));
+        levels.Children.Add(_peak);
+        g.Children.Add(levels.At(row: 1, col: 1));
 
         _pct.HorizontalAlignment = HorizontalAlignment.Right;
         g.Children.Add(_pct.At(col: 2).Vc());
@@ -54,7 +58,23 @@ sealed class MixerRow : Border
         _mute = K.IconBtn(" ", "Silenciar", () => { Svc.Mixer.SetMuted(App, !App.Muted); Sync(); }, 13, 30, 28, K.Fg);
         _mute.Tag = new CornerRadius(9); _mute.Content = _muteIcon; _mute.HorizontalAlignment = HorizontalAlignment.Right;
         g.Children.Add(_mute.At(col: 3).Vc());
+        Grid.SetRowSpan(_mute, 2);
         Child = g;
+
+        void LayoutRow(bool compact)
+        {
+            Padding = compact ? new Thickness(8, 6, 8, 6) : new Thickness(14, 10, 14, 10);
+            Margin = new Thickness(0, 0, 0, compact ? 5 : 8);
+            g.ColumnDefinitions[0].Width = new GridLength(compact ? 36 : 40);
+            // Na linha estreita, a porcentagem fica ao lado do nome e libera espaço para o slider.
+            Grid.SetRowSpan(_pct, compact ? 1 : 2);
+            Grid.SetColumnSpan(levels, compact ? 2 : 1);
+        }
+        LayoutRow(false);
+        SizeChanged += (_, e) =>
+        {
+            if (e.WidthChanged) LayoutRow(e.NewSize.Width < 300);
+        };
 
         _vol.Changed += v =>
         {
@@ -99,6 +119,7 @@ sealed class MixerRow : Border
     public void Sync()
     {
         _name.Text = App.Name;
+        _name.ToolTip = App.Name;
         _name.Foreground = App.Active ? K.Fg : K.Dim;
         _vol.Value = App.Volume;
         _vol.Opacity = App.Muted ? 0.35 : 1;
@@ -114,7 +135,7 @@ sealed class MixerRow : Border
 /// Mixer de volume: volume de cada app que está usando o som (com o ícone real do programa), volume geral e
 /// escolha da saída de áudio (fones, caixas, monitor). Atualiza só enquanto a página está aberta.
 /// </summary>
-public sealed class MixerPage : PageBase
+public sealed class MixerPage : PollingPage
 {
     static MixerService M => Svc.Mixer;
 
@@ -139,16 +160,12 @@ public sealed class MixerPage : PageBase
 
         Root.Children.Add(K.PageHead("sliders", "Mixer de volume", null, _count));
 
-        var body = K.Cols("*", "236");
+        var body = K.Cols("3*", "2*");
+        body.ColumnDefinitions[1].MaxWidth = 236;
 
         // ---------- Lista de apps
-        var empty = new StackPanel { Margin = new Thickness(0, 40, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
-        var eic = Ico.Make("volume", 30, K.Muted, 1.4); eic.HorizontalAlignment = HorizontalAlignment.Center;
-        empty.Children.Add(eic);
-        empty.Children.Add(K.T("Nenhum app usando o som", 14, K.Fg, true).M(0, 10, 0, 2));
-        var eh = K.T("Toque uma música ou um vídeo e o app aparece aqui.", 11.5, K.Faint); eh.HorizontalAlignment = HorizontalAlignment.Center;
-        empty.Children.Add(eh);
-        _empty = empty;
+        _empty = AyaKit.EmptyState(Ico.Make("volume", 28, K.Dim, 1.4),
+            "Nenhum app reproduzindo áudio", "Reproduza uma música ou um vídeo para ver o app aqui.");
         var listHost = new Grid();
         listHost.Children.Add(K.Scroll(_list));
         listHost.Children.Add(_empty);
@@ -169,11 +186,22 @@ public sealed class MixerPage : PageBase
         side.Children.Add(_master.M(0, 8, 0, 0));
         side.Children.Add(_masterPeak);
         // Respiro no lugar do traço de separação.
-        side.Children.Add(new Border { Height = 14, Background = Brushes.Transparent, IsHitTestVisible = false });
+        var gap = new Border { Height = 14, IsHitTestVisible = false };
+        side.Children.Add(gap);
         side.Children.Add(FK.Header(Ico.Make("headphones", 13, K.Faint, 1.8), "Saída"));
         side.Children.Add(_devices.M(0, 8, 0, 0));
 
         var card = FK.Card(K.Scroll(side));
+        card.SizeChanged += (_, e) =>
+        {
+            bool compact = e.NewSize.Width < 210 || e.NewSize.Height < 210;
+            card.Padding = compact ? new Thickness(10, 8, 10, 8) : K.CardPad;
+            _masterNum.FontSize = compact ? 23 : 28;
+            mrow.Margin = new Thickness(0, compact ? 3 : 8, 0, 0);
+            _master.Margin = new Thickness(0, compact ? 4 : 8, 0, 0);
+            gap.Height = compact ? 6 : 14;
+            _devices.Margin = new Thickness(0, compact ? 4 : 8, 0, 0);
+        };
         body.Children.Add(card.At(col: 1));
         Root.Children.Add(body.At(row: 1));
 
@@ -182,7 +210,7 @@ public sealed class MixerPage : PageBase
         _scan.Tick += (_, _) => Scan();
     }
 
-    public override void Shown()
+    protected override void StartPolling()
     {
         Svc.Audio.VolumeChanged += SyncMaster;
         _scanTicks = 0;
@@ -191,7 +219,7 @@ public sealed class MixerPage : PageBase
         _meter.Start(); _scan.Start();
     }
 
-    public override void Hidden()
+    protected override void StopPolling()
     {
         Svc.Audio.VolumeChanged -= SyncMaster;
         _meter.Stop(); _scan.Stop();
@@ -238,6 +266,7 @@ public sealed class MixerPage : PageBase
         _master.Value = v; _master.Opacity = mute ? 0.35 : 1;
         _masterNum.Text = mute ? "Mudo" : $"{Math.Round(v * 100)}%";
         _devName.Text = M.HasDevice ? M.DeviceName : "Nenhuma saída de áudio";
+        _devName.ToolTip = _devName.Text;
         _masterMuteIcon.Child = Ico.Make(mute ? "volume-off" : v < 0.5 ? "volume-low" : "volume", 16, mute ? K.Red : K.Fg, 1.8);
         _masterMute.ToolTip = mute ? "Ativar som" : "Silenciar tudo";
     }
@@ -262,6 +291,7 @@ public sealed class MixerPage : PageBase
             };
             if (!d.IsDefault)
             {
+                Interaction.Press(b, 0.97);
                 b.MouseEnter += (_, _) => b.Background = K.Raised;
                 b.MouseLeave += (_, _) => b.Background = K.Clear;
                 b.MouseLeftButtonDown += (_, e) =>

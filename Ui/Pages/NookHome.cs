@@ -7,21 +7,28 @@ namespace TzIsland;
 /// lado a lado separados por fios e as abas Diariamente / Trabalho no pé. Os dados são os mesmos serviços do app
 /// (mídia, agenda, clima, foco, tarefas, área de transferência).
 /// </summary>
-public sealed class HomePage : PageBase
+public sealed class HomePage : PollingPage
 {
     /// <summary>Mantido para o teste de medida do relógio (vão tinta hora → data).</summary>
     public const double InkGap = 7.2;
 
     readonly AyaHeader _header;
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromSeconds(1) };
-    bool _shown;
+    internal bool MediaTimerRunning => _t.IsEnabled;
     bool _shotWx;
+    bool _trackReady;
+    bool? _playing;
 
     // ---- Diariamente: mídia
     readonly Image _cover = new() { Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    readonly Grid _coverHost = new();
+    readonly Border _coverIcon = new() { Child = Ico.Make("music", 26, K.Faint, 1.6) };
+    string _coverIconId = "music";
     readonly Border _coverBox;
+    internal Border AlbumSlot => _coverBox;
+    internal bool HasCoverReferences => _cover.Source != null;
     readonly TextBlock _mTitle = K.T("Nada tocando", 13, K.Fg, true), _mSub = K.T("", 10.5, K.Dim);
-    readonly PillSlider _prog = new PillSlider { ReadOnly = true, Fill = K.AccentGradient, Height = 10, TrackHeight = 3 }.Named("Progresso da música");
+    readonly PillSlider _prog = new PillSlider { ReadOnly = true, Fill = K.AccentGradient, Height = 10, TrackHeight = 3, Snake = true }.Named("Progresso da música");
     readonly Button _play;
     // ---- Diariamente: clima
     readonly StackPanel _wxBody = new(), _weather = new() { VerticalAlignment = VerticalAlignment.Center };
@@ -47,6 +54,9 @@ public sealed class HomePage : PageBase
     // ---- Abas
     readonly Grid _daily = new(), _work = new();
     readonly Border _tabDaily, _tabWork;
+    int _tab = -1;
+    bool DailyActive => Polling && _tab == 0;
+    bool WorkActive => Polling && _tab == 1;
 
     public HomePage()
     {
@@ -69,10 +79,15 @@ public sealed class HomePage : PageBase
         // ---- Mídia
         RenderOptions.SetBitmapScalingMode(_cover, BitmapScalingMode.HighQuality);
         _play = AyaKit.Circle("play", "Reproduzir/Pausar", () => Svc.Media.PlayPause(), 28, K.CardStrong, K.Fg, 12);
+        // Sem capa, o ícone de música/vídeo/plataforma aparece no lugar (a capa ocupa o quadrado inteiro quando existe, cobrindo o ícone).
+        _coverIcon.Vc();
+        _coverIcon.HorizontalAlignment = HorizontalAlignment.Center;
+        _coverHost.Children.Add(_coverIcon);
+        _coverHost.Children.Add(_cover);
         _coverBox = new Border
         {
             Width = 82, Height = 82, CornerRadius = new CornerRadius(12), Background = K.CardStrong,
-            VerticalAlignment = VerticalAlignment.Top, Child = _cover, Cursor = Cursors.Hand
+            VerticalAlignment = VerticalAlignment.Top, Child = _coverHost, Cursor = Cursors.Hand
         };
         K.RoundClip(_coverBox, 12);
         _coverBox.MouseLeftButtonUp += (_, _) => Open("media");
@@ -194,7 +209,7 @@ public sealed class HomePage : PageBase
             _previewPhase = null;
             if (phase == Svc.Focus.Pomo.Phase)
                 Svc.Focus.PomoSetMinutes((int)Math.Round(_minutes.Value));
-            if (_shown) OnFocus();
+            OnFocus();
         };
         track.PreviewMouseWheel += (_, e) => { _minutes.Value += Math.Sign(e.Delta); e.Handled = true; };
         track.IsKeyboardFocusWithinChanged += (_, _) => track.Background = track.IsKeyboardFocusWithin ? K.CardStrong : Brushes.Transparent;
@@ -203,7 +218,7 @@ public sealed class HomePage : PageBase
         pomo.SizeChanged += (_, e) =>
         {
             if (!e.WidthChanged) return;
-            _pTime.FontSize = e.NewSize.Width < 180 ? 15 : 20;
+            _pTime.FontSize = e.NewSize.Width < 180 ? 15.2 : 20;
             bool compact = e.NewSize.Width < 172;
             ((TextBlock)_chipFoco.Content).Text = compact ? "F" : "Foco";
             ((TextBlock)_chipPausa.Content).Text = compact ? "P" : "Pausa";
@@ -239,6 +254,7 @@ public sealed class HomePage : PageBase
             Cursor = Cursors.Hand, ToolTip = "Abrir Prateleira", Content = shelfContent
         };
         FK.Accessible(shelf, "Abrir Prateleira");
+        Interaction.Press(shelf, 0.97);
         shelf.Click += (_, _) => Open("clipboard");
 
         // ---- Montagem das duas abas (4 colunas + 3 fios)
@@ -273,6 +289,7 @@ public sealed class HomePage : PageBase
         Root.Children.Add(body.At(row: 1));
 
         _t.Tick += (_, _) => Tick();
+        Root.IsVisibleChanged += (_, _) => ReleaseHiddenCover();
         SelectTab(0);
     }
 
@@ -313,13 +330,17 @@ public sealed class HomePage : PageBase
         }
     }
 
-    void SelectTab(int i)
+    internal void SelectTab(int i)
     {
+        if (_tab == i) return;
+        if (Polling) StopTab();
+        _tab = i;
         _daily.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (i != 0) _cover.Source = null;
         _work.Visibility = i == 1 ? Visibility.Visible : Visibility.Collapsed;
-        if (_shown) { OnFocus(); OnTasks(); }
         PaintTab(_tabDaily, i == 0);
         PaintTab(_tabWork, i == 1);
+        if (Polling) StartTab();
     }
 
     static void PaintTab(Border b, bool on)
@@ -331,41 +352,112 @@ public sealed class HomePage : PageBase
     static void Open(string page) => IslandWindow.Instance?.OpenPage(page);
     static void OpenTasks() => IslandWindow.Instance?.OpenProductivity("tasks");
 
-    public override void Shown()
+    protected override void StartPolling()
     {
-        if (_shown) return;
-        _shown = true;
-        _header.Start(); _t.Start();
-        Svc.Water.Changed += OnWater; Svc.Media.Changed += OnMedia; Svc.Focus.Tick += OnFocus; Svc.Tasks.Changed += OnTasks;
-        Svc.Calendar.Changed += OnCalendar; Svc.Weather.Changed += OnWeather; Svc.Clipboard.Changed += OnClipboard;
-        RefreshAll();
+        _header.Start();
+        Svc.Calendar.Changed += OnCalendar;
+        StartTab();
     }
 
-    public override void Hidden()
+    protected override void StopPolling()
     {
-        if (!_shown) return;
-        _shown = false;
-        _taskTick.ShowTask(null, false);
-        _action.Set(Svc.Focus.Pomo.Running, Svc.Focus.Pomo.Touched, false);
-        _header.Stop(); _t.Stop();
-        Svc.Water.Changed -= OnWater; Svc.Media.Changed -= OnMedia; Svc.Focus.Tick -= OnFocus; Svc.Tasks.Changed -= OnTasks;
-        Svc.Calendar.Changed -= OnCalendar; Svc.Weather.Changed -= OnWeather; Svc.Clipboard.Changed -= OnClipboard;
-
+        _header.Stop();
+        Svc.Calendar.Changed -= OnCalendar;
+        StopTab();
+        ReleaseHiddenCover();
     }
 
-    void RefreshAll()
+    void ReleaseHiddenCover()
     {
-        OnWater(); OnMedia(); OnFocus(); OnTasks(); OnCalendar(); OnWeather(); OnClipboard();
+        if (!Polling && !Root.IsVisible) _cover.Source = null;
+    }
+
+    void StartTab()
+    {
+        if (_tab == 0)
+        {
+            Settings.Changed += SyncFlow;
+            Game.Changed += SyncFlow;
+            Svc.Water.Changed += OnWater;
+            Svc.Media.Changed += OnMedia;
+            Svc.Weather.Changed += OnWeather;
+        }
+        else
+        {
+            Svc.Focus.Tick += OnFocus;
+            Svc.Tasks.Changed += OnTasks;
+            Svc.Clipboard.Changed += OnClipboard;
+        }
+        RefreshTab();
+    }
+
+    void StopTab()
+    {
+        if (_tab == 0)
+        {
+            Settings.Changed -= SyncFlow;
+            Game.Changed -= SyncFlow;
+            Svc.Water.Changed -= OnWater;
+            Svc.Media.Changed -= OnMedia;
+            Svc.Weather.Changed -= OnWeather;
+            _t.Stop();
+            _prog.Flowing = false;
+            if (_trackReady) TrackTransition.Reset(_cover, _mTitle, _mSub);
+            _trackReady = false;
+            _playing = null;
+        }
+        else
+        {
+            Svc.Focus.Tick -= OnFocus;
+            Svc.Tasks.Changed -= OnTasks;
+            Svc.Clipboard.Changed -= OnClipboard;
+            _taskTick.ShowTask(null, false);
+            _action.Set(Svc.Focus.Pomo.Running, Svc.Focus.Pomo.Touched, false);
+        }
+    }
+
+    void SyncFlow() => _prog.Flowing = PillSlider.MediaMotionEnabled(DailyActive);
+
+    void RefreshTab()
+    {
+        RefreshComponent(nameof(OnCalendar), RefreshCalendar);
+        if (_tab == 0)
+        {
+            OnWater();
+            OnMedia();
+            OnWeather();
+        }
+        else
+        {
+            RefreshComponent(nameof(OnFocus), RefreshFocus);
+            RefreshComponent(nameof(OnTasks), RefreshTasks);
+            RefreshComponent(nameof(OnClipboard), RefreshClipboard);
+        }
+    }
+
+    void OnCalendar() { if (Polling) RefreshComponent(nameof(OnCalendar), RefreshCalendar); }
+    void OnWater() { if (DailyActive) RefreshComponent(nameof(OnWater), RefreshWater); }
+    void OnMedia() { if (DailyActive) RefreshComponent(nameof(OnMedia), RefreshMedia); }
+    void OnWeather() { if (DailyActive) RefreshComponent(nameof(OnWeather), RefreshWeather); }
+    void OnFocus() { if (WorkActive) RefreshComponent(nameof(OnFocus), RefreshFocus); }
+    void OnTasks() { if (WorkActive) RefreshComponent(nameof(OnTasks), RefreshTasks); }
+    void OnClipboard() { if (WorkActive) RefreshComponent(nameof(OnClipboard), RefreshClipboard); }
+
+    internal static void RefreshComponent(string component, Action refresh)
+    {
+        try { refresh(); }
+        catch (Exception ex) { Log.Write(new InvalidOperationException($"Início · {component}", ex)); }
     }
 
     void Tick()
     {
+        if (!DailyActive) return;
         var (p, d) = Svc.Media.Timeline();
         _prog.Value = d > 0 ? p / d : 0;
-        if (Svc.Focus.Pomo.Running) OnFocus();
+        SyncFlow();
     }
 
-    void OnWater()
+    void RefreshWater()
     {
         int glasses = Svc.Water.Glasses, goal = Svc.Water.Goal;
         _waterRing.Value = glasses / (double)goal;
@@ -374,16 +466,30 @@ public sealed class HomePage : PageBase
         _addWater.IsEnabled = glasses < goal;
     }
 
-    void OnMedia()
+    void RefreshMedia()
     {
         var m = Svc.Media;
-        _mTitle.Text = m.HasSession && m.Title.Length > 0 ? m.Title : "Nada tocando";
-        _mSub.Text = m.HasSession ? (m.Artist.Length > 0 ? m.Artist : m.App) : "Abra um reprodutor";
-        _cover.Source = m.Cover;
+        // O SMTC pode mudar a posição em pausa sem avisar o serviço.
+        _t.IsEnabled = DailyActive && m.HasSession;
+        TrackTransition.Update(_cover, _mTitle, _mSub, ref _trackReady, DailyActive && MotionOn);
         _coverBox.Background = m.Cover == null ? K.CardStrong : Brushes.Transparent;
-        _play.Content = Ico.Make(m.Playing ? "pause" : "play", 12, K.Fg, 1.8);
+        string iconId = m.Platform != VideoPlatform.None ? Ico.PlatformIcon(m.Platform) : "music";
+        if (iconId != _coverIconId)
+        {
+            _coverIcon.Child = Ico.Make(iconId, 26, K.Faint, 1.6);
+            _coverIconId = iconId;
+        }
+        bool playing = m.Playing;
+        if (_playing != playing)
+        {
+            bool animate = _playing.HasValue && DailyActive && MotionOn;
+            _play.Content = Ico.Make(playing ? "pause" : "play", 12, K.Fg, 1.8);
+            _playing = playing;
+            if (animate && _play.Content is FrameworkElement playIcon) Motion.IconIn(playIcon);
+        }
         var (p, d) = Svc.Media.Timeline();
         _prog.Value = d > 0 ? p / d : 0;
+        SyncFlow();
     }
 
     void PreviewDuration()
@@ -393,7 +499,7 @@ public sealed class HomePage : PageBase
         UpdateRuler((int)_minutes.Minimum, (int)_minutes.Maximum, _minutes.Value);
     }
 
-    void OnFocus()
+    void RefreshFocus()
     {
         var f = Svc.Focus;
         var pm = f.Pomo;
@@ -406,8 +512,7 @@ public sealed class HomePage : PageBase
         _chipPausa.Background = focus ? K.CardStrong : AyaKit.Soft(K.Orange);
         ((TextBlock)_chipPausa.Content).Foreground = focus ? K.Dim : K.Orange;
         _action.SetPhase(focus);
-        _action.Set(pm.Running, pm.Touched, _shown && _work.Visibility == Visibility.Visible);
-        if (_work.Visibility != Visibility.Visible) return;
+        _action.Set(pm.Running, pm.Touched, WorkActive);
         var (min, max) = FocusService.PomoRange(pm.Phase);
         _syncMinutes = true;
         try
@@ -459,26 +564,25 @@ public sealed class HomePage : PageBase
             _ticks[i].Background = min + i * (minutes - min) / (double)(_ticks.Count - 1) <= remaining ? K.Orange : K.Muted;
     }
 
-    void OnTasks()
+    void RefreshTasks()
     {
         var next = Svc.Tasks.Sorted().FirstOrDefault(t => !t.Done);
-        _taskTick.ShowTask(next?.Id, _shown && _work.Visibility == Visibility.Visible);
+        _taskTick.ShowTask(next?.Id, WorkActive);
         _taskText.Text = next == null ? "Ainda não há tarefas" : next.Text;
     }
 
-    void OnClipboard()
+    void RefreshClipboard()
     {
         int n = Svc.Clipboard.Items.Count;
         _shelfText.Text = n == 0 ? "Nada copiado ainda" : n == 1 ? "1 texto na área de transferência" : $"{n} textos na área de transferência";
     }
 
-    void OnCalendar()
+    void RefreshCalendar()
     {
-        _calDaily.Refresh();
-        _calWork.Refresh();
+        (_tab == 0 ? _calDaily : _calWork).Refresh(DateTime.Today);
     }
 
-    void OnWeather()
+    void RefreshWeather()
     {
         if (_shotWx) return;
         _wxBody.Children.Clear();
@@ -502,8 +606,13 @@ public sealed class HomePage : PageBase
     }
 
     // ---- Harness (--shot/--fixture): mantém a API usada pelo App e pelos testes
-    internal void ShotWork() { SelectTab(1); RefreshAll(); }
-    public void ShotMedia() => OnMedia();
+    internal void ShotWork()
+    {
+        bool refreshOnSwitch = Polling && _tab != 1;
+        SelectTab(1);
+        if (!refreshOnSwitch) RefreshTab();
+    }
+    public void ShotMedia() => RefreshComponent(nameof(OnMedia), RefreshMedia);
     public void ShotBrightness() { }
     public void ShotDate(DateTime d) { }   // o cabeçalho usa a data real; o parâmetro fica para a API do harness
     public void ShotWeather(double temp, string label, string icon = "cloud")
@@ -558,6 +667,7 @@ public sealed class HomePage : PageBase
 
         public MiniCal()
         {
+            CreateDays();
             var g = new Grid { VerticalAlignment = VerticalAlignment.Center };
             g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -585,26 +695,41 @@ public sealed class HomePage : PageBase
 
         public FrameworkElement View { get; }
 
-        public void Refresh()
+        readonly (TextBlock Weekday, TextBlock Number)[] _days = new (TextBlock, TextBlock)[5];
+        DateTime _displayedDate;
+
+        void CreateDays()
         {
-            var today = DateTime.Today;
-            _month.Text = today.ToString("MMM", AyaKit.Pt).Replace(".", "");
-            _month.Text = char.ToUpper(_month.Text[0], AyaKit.Pt) + _month.Text[1..];
-            _week.Children.Clear();
             for (int d = -2; d <= 2; d++)
             {
-                var day = today.AddDays(d);
                 // A coluna mais larga define as cinco, inclusive quando o dia atual está em negrito.
                 var cell = new StackPanel { MinWidth = 20, Margin = new Thickness(1, 0, 1, 0) };
-                var wd = K.T(day.ToString("ddd", AyaKit.Pt).Replace(".", "")[..1].ToUpper(AyaKit.Pt), 8.5, K.Dim);
+                var wd = K.T("", 8.5, K.Dim);
                 wd.HorizontalAlignment = HorizontalAlignment.Center;
-                var num = K.T(day.Day.ToString("00", CultureInfo.InvariantCulture), 10.5, d == 0 ? K.Accent : K.Dim, d == 0);
+                var num = K.T("", 10.5, d == 0 ? K.Accent : K.Dim, d == 0);
+                _days[d + 2] = (wd, num);
                 num.HorizontalAlignment = HorizontalAlignment.Center;
                 num.TextTrimming = TextTrimming.None;
                 cell.Children.Add(wd);
                 cell.Children.Add(num.M(0, 1, 0, 0));
                 if (d == 0) cell.Children.Add(new Border { Width = 4, Height = 4, CornerRadius = new CornerRadius(2), Background = K.Accent, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) });
                 _week.Children.Add(cell);
+            }
+        }
+
+        public void Refresh(DateTime today)
+        {
+            if (_displayedDate != today)
+            {
+                var month = today.ToString("MMM", AyaKit.Pt).Replace(".", "");
+                _month.Text = char.ToUpper(month[0], AyaKit.Pt) + month[1..];
+                for (int i = 0; i < _days.Length; i++)
+                {
+                    var day = today.AddDays(i - 2);
+                    _days[i].Weekday.Text = day.ToString("ddd", AyaKit.Pt)[..1].ToUpper(AyaKit.Pt);
+                    _days[i].Number.Text = day.Day.ToString("00", CultureInfo.InvariantCulture);
+                }
+                _displayedDate = today;
             }
             var e = Svc.Calendar.Next();
             if (e == null)

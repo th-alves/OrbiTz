@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -9,11 +10,18 @@ using System.Windows.Media.Imaging;
 
 namespace TzIsland;
 
+/// <summary>Plataforma de vídeo reconhecida pela URL ativa/sessão do navegador ou pelo aplicativo da sessão.</summary>
+public enum VideoPlatform
+{
+    None, YouTube, Netflix, PrimeVideo, Crunchyroll, DisneyPlus, Max, Globoplay, Twitch,
+    AppleTv, ParamountPlus, PlutoTv, Viki, StarPlus, DiscoveryPlus, Vimeo, Dailymotion
+}
+
 /// <summary>
-/// Miniatura HD do YouTube para sessões de navegadores. O navegador costuma mandar o próprio logotipo ou uma
-/// miniatura pequena quando o site não publica arte de alta resolução, e o YouTube não publica no SMTC: o id do
-/// vídeo vem da barra de endereço (UI Automation), da sessão do navegador ou da busca pelo título, e a arte vem
-/// de i.ytimg.com. Só entra para navegadores; outros apps seguem com a arte do SMTC.
+/// Miniatura e identidade de vídeos em navegadores. Para o YouTube a arte HD vem de i.ytimg.com a partir
+/// do id da barra de endereço/sessão ou da busca pelo título; para plataformas de streaming (Netflix, Prime
+/// Video, Crunchyroll etc.) tenta a imagem oficial da própria página e nunca troca por um vídeo homônimo do
+/// YouTube; sem miniatura, a plataforma vira o ícone de fallback da interface.
 /// </summary>
 public static class YouTubeArt
 {
@@ -28,6 +36,10 @@ public static class YouTubeArt
     static readonly Regex ResultRx = new(
         "\"videoRenderer\":\\{\"videoId\":\"([A-Za-z0-9_-]{11})\".{0,2500}?\"title\":\\{\"runs\":\\[\\{\"text\":\"((?:[^\"\\\\]|\\\\.)+)\"",
         RegexOptions.Compiled | RegexOptions.Singleline);
+    static readonly Regex MetaTagRx = new(@"<meta\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
+    static readonly Regex MetaKeyRx = new(@"\b(?:property|name)\s*=\s*[""']([^""']+)[""']", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    static readonly Regex MetaContentRx = new(@"\bcontent\s*=\s*[""']([^""']+)[""']", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    static readonly string[] ImageMetaKeys = { "og:image", "og:image:secure_url", "twitter:image", "twitter:image:src" };
 
     static HttpClient CreateHttp()
     {
@@ -43,6 +55,66 @@ public static class YouTubeArt
 
     /// <summary>Mantido para chamadas antigas: hoje vale para qualquer navegador conhecido.</summary>
     public static bool IsChrome(string? appId) => IsBrowser(appId);
+
+    /// <summary>Plataforma de streaming conhecida pela URL aberta no navegador (None se não for reconhecida).</summary>
+    public static VideoPlatform PlatformFromUrl(string? url)
+    {
+        if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var u)) return VideoPlatform.None;
+        if (u.Scheme != Uri.UriSchemeHttp && u.Scheme != Uri.UriSchemeHttps) return VideoPlatform.None;
+        string host = u.Host.ToLowerInvariant();
+        string path = u.AbsolutePath.ToLowerInvariant();
+        bool H(string h) => host == h || host.EndsWith("." + h, StringComparison.Ordinal);
+        if (H("youtu.be") || H("youtube.com"))
+            return host == "music.youtube.com" ? VideoPlatform.None : VideoPlatform.YouTube;
+        if (H("netflix.com")) return VideoPlatform.Netflix;
+        if (H("primevideo.com")) return VideoPlatform.PrimeVideo;
+        bool amazon = host == "amazon.com" || host.StartsWith("amazon.", StringComparison.Ordinal)
+            || host.Contains(".amazon.", StringComparison.Ordinal);
+        if (amazon && (path.Contains("/video", StringComparison.Ordinal) || path.Contains("prime-video", StringComparison.Ordinal)))
+            return VideoPlatform.PrimeVideo;
+        if (H("crunchyroll.com")) return VideoPlatform.Crunchyroll;
+        if (H("disneyplus.com") || H("disney-plus.net") || H("disneyplus.com.br")) return VideoPlatform.DisneyPlus;
+        if (H("max.com") || H("hbomax.com") || H("hbomax.eu")) return VideoPlatform.Max;
+        if (H("globoplay.globo.com") || H("globoplay.com")) return VideoPlatform.Globoplay;
+        if (H("twitch.tv")) return VideoPlatform.Twitch;
+        if (host == "tv.apple.com" || host.EndsWith(".tv.apple.com", StringComparison.Ordinal)) return VideoPlatform.AppleTv;
+        if (H("paramountplus.com")) return VideoPlatform.ParamountPlus;
+        if (H("pluto.tv")) return VideoPlatform.PlutoTv;
+        if (H("viki.com")) return VideoPlatform.Viki;
+        if (host.Contains("starplus", StringComparison.Ordinal)) return VideoPlatform.StarPlus;
+        if (H("discoveryplus.com")) return VideoPlatform.DiscoveryPlus;
+        if (H("vimeo.com")) return VideoPlatform.Vimeo;
+        if (H("dailymotion.com") || H("dai.ly")) return VideoPlatform.Dailymotion;
+        return VideoPlatform.None;
+    }
+
+    /// <summary>Plataforma conhecida pelo nome/AUMID do aplicativo da sessão (apps nativos de streaming).</summary>
+    public static VideoPlatform PlatformFromApp(string? app)
+    {
+        if (string.IsNullOrWhiteSpace(app)) return VideoPlatform.None;
+        string a = app.ToLowerInvariant();
+        if (a.Contains("netflix", StringComparison.Ordinal)) return VideoPlatform.Netflix;
+        if (a.Contains("primevideo", StringComparison.Ordinal) || a.Contains("prime video", StringComparison.Ordinal)
+            || a.Contains("prime-video", StringComparison.Ordinal)) return VideoPlatform.PrimeVideo;
+        if (a.Contains("crunchyroll", StringComparison.Ordinal)) return VideoPlatform.Crunchyroll;
+        if (a.Contains("disney", StringComparison.Ordinal)) return VideoPlatform.DisneyPlus;
+        if (a.Contains("globoplay", StringComparison.Ordinal)) return VideoPlatform.Globoplay;
+        if (a.Contains("twitch", StringComparison.Ordinal)) return VideoPlatform.Twitch;
+        if (a.Contains("appletv", StringComparison.Ordinal) || a.Contains("apple tv", StringComparison.Ordinal)) return VideoPlatform.AppleTv;
+        if (a.Contains("paramount", StringComparison.Ordinal)) return VideoPlatform.ParamountPlus;
+        if (a.Contains("plutotv", StringComparison.Ordinal) || a.Contains("pluto tv", StringComparison.Ordinal)) return VideoPlatform.PlutoTv;
+        if (a.Contains("viki", StringComparison.Ordinal)) return VideoPlatform.Viki;
+        if (a.Contains("starplus", StringComparison.Ordinal) || a.Contains("star plus", StringComparison.Ordinal)) return VideoPlatform.StarPlus;
+        if (a.Contains("discoveryplus", StringComparison.Ordinal) || a.Contains("discovery plus", StringComparison.Ordinal)) return VideoPlatform.DiscoveryPlus;
+        if (a.Contains("vimeo", StringComparison.Ordinal)) return VideoPlatform.Vimeo;
+        if (a.Contains("dailymotion", StringComparison.Ordinal)) return VideoPlatform.Dailymotion;
+        if (a.Contains("hbomax", StringComparison.Ordinal) || a.Contains("hbo max", StringComparison.Ordinal)
+            || a == "max" || a.StartsWith("max.exe", StringComparison.Ordinal)) return VideoPlatform.Max;
+        if (a.Contains("youtube music", StringComparison.Ordinal) || a.Contains("youtubemusic", StringComparison.Ordinal))
+            return VideoPlatform.None;
+        if (a.Contains("youtube", StringComparison.Ordinal)) return VideoPlatform.YouTube;
+        return VideoPlatform.None;
+    }
 
     /// <summary>Id de 11 caracteres de URLs do YouTube (watch, shorts, live, embed, youtu.be); null se não for.</summary>
     public static string? ParseVideoId(string? url)
@@ -63,26 +135,33 @@ public static class YouTubeArt
         return id is { Length: 11 } && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-') ? id : null;
     }
 
-    /// <summary>
-    /// Id do vídeo aberto na aba ativa de uma janela de navegador cujo título bate com a sessão de mídia; null se
-    /// não houver. Janela de outro vídeo não serve: trocaria a capa de outra mídia do navegador.
-    /// </summary>
-    public static string? ActiveVideoId(string? title)
+    static bool IsWebUrl(string? v)
+    {
+        if (string.IsNullOrWhiteSpace(v)) return false;
+        v = v.Trim();
+        return v.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+            || v.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Endereço http(s) da aba ativa de uma janela de navegador cujo título bate com a sessão de mídia.</summary>
+    internal static string? ActiveAddress(string? title, CancellationToken token = default)
     {
         if (string.IsNullOrWhiteSpace(title)) return null;
         try
         {
             foreach (string cls in new[] { "Chrome_WidgetWin_1", "MozillaWindowClass" })
             {
+                if (token.IsCancellationRequested) return null;
                 var wins = AutomationElement.RootElement.FindAll(TreeScope.Children,
                     new PropertyCondition(AutomationElement.ClassNameProperty, cls));
                 foreach (AutomationElement w in wins)
                 {
+                    if (token.IsCancellationRequested) return null;
                     try
                     {
                         if (!IsBrowserProcess(w.Current.ProcessId)) continue;
                         if (w.Current.Name?.Contains(title, StringComparison.OrdinalIgnoreCase) != true) continue;
-                        if (AddressFromWindow(w) is { } id) return id;
+                        if (AddressFromWindow(w, token) is { } url) return url;
                     }
                     catch { }   // janela fechou no meio da leitura
                 }
@@ -92,25 +171,30 @@ public static class YouTubeArt
         return null;
     }
 
-    static string? AddressFromWindow(AutomationElement w)
+    /// <summary>Id do vídeo do YouTube na aba ativa (mantido para chamadas/testes antigos).</summary>
+    public static string? ActiveVideoId(string? title) => ParseVideoId(ActiveAddress(title));
+
+    static string? AddressFromWindow(AutomationElement w, CancellationToken token = default)
     {
         foreach (string aid in AddressIds)
         {
+            if (token.IsCancellationRequested) return null;
             var box = w.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, aid));
-            if (box?.GetCurrentPattern(ValuePattern.Pattern) is ValuePattern vp && ParseVideoId(vp.Current.Value) is { } id)
-                return id;
+            if (box?.GetCurrentPattern(ValuePattern.Pattern) is ValuePattern vp && IsWebUrl(vp.Current.Value))
+                return vp.Current.Value.Trim();
         }
-        // Alguns navegadores mudam o id da barra: qualquer campo editável com URL do YouTube serve.
+        // Alguns navegadores mudam o id da barra: qualquer campo editável com uma URL http(s) serve.
         try
         {
             var edits = w.FindAll(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
             foreach (AutomationElement edit in edits)
             {
+                if (token.IsCancellationRequested) return null;
                 try
                 {
-                    if (edit.GetCurrentPattern(ValuePattern.Pattern) is ValuePattern vp && ParseVideoId(vp.Current.Value) is { } id)
-                        return id;
+                    if (edit.GetCurrentPattern(ValuePattern.Pattern) is ValuePattern vp && IsWebUrl(vp.Current.Value))
+                        return vp.Current.Value.Trim();
                 }
                 catch { }
             }
@@ -134,7 +218,7 @@ public static class YouTubeArt
     /// acessível (janela minimizada/oculta). Devolve Seen=true quando achou o título na sessão, mesmo que a aba
     /// não seja do YouTube, para não trocar a arte por um vídeo homônimo da busca.
     /// </summary>
-    static (bool Seen, string? Id) SessionVideoId(string title)
+    static (bool Seen, string? Url) SessionAddress(string title, CancellationToken token = default)
     {
         title = title.Trim();
         if (title.Length < 4) return (false, null);
@@ -150,8 +234,10 @@ public static class YouTubeArt
             Path.Combine(local, "Vivaldi", "User Data", "Default", "Sessions"),
         };
         bool seen = false;
+        string? fallback = null;
         foreach (string dir in dirs)
         {
+            if (token.IsCancellationRequested) return (false, null);
             if (!Directory.Exists(dir)) continue;
             try
             {
@@ -161,18 +247,33 @@ public static class YouTubeArt
                     .Take(2);
                 foreach (var file in files)
                 {
-                    var (found, id) = ScanSessionFile(file.FullName, title);
+                    if (token.IsCancellationRequested) return (false, null);
+                    var (found, url) = ScanSessionFileUrl(file.FullName, title, token);
+                    if (token.IsCancellationRequested) return (false, null);
                     if (found) seen = true;
-                    if (id != null) return (true, id);
+                    if (url != null)
+                    {
+                        if (PlatformFromUrl(url) != VideoPlatform.None) return (true, url);
+                        fallback ??= url;
+                    }
                 }
             }
             catch { }
         }
-        return (seen, null);
+        return (seen, fallback);
     }
 
-    internal static (bool Found, string? Id) ScanSessionFile(string path, string title)
+    /// <summary>Id do vídeo do YouTube a partir da sessão gravada (mantido para chamadas/testes antigos).</summary>
+    internal static (bool Found, string? Id) ScanSessionFile(string path, string title, CancellationToken token = default)
     {
+        var (found, url) = ScanSessionFileUrl(path, title, token);
+        return (found, ParseVideoId(url));
+    }
+
+    /// <summary>URL mais próxima do título gravado numa sessão do navegador (UTF-16LE); prefere site de vídeo conhecido.</summary>
+    internal static (bool Found, string? Url) ScanSessionFileUrl(string path, string title, CancellationToken token = default)
+    {
+        if (token.IsCancellationRequested) return (false, null);
         byte[] bytes;
         try
         {
@@ -182,15 +283,19 @@ public static class YouTubeArt
             fs.ReadExactly(bytes);
         }
         catch { return (false, null); }
+        if (token.IsCancellationRequested) return (false, null);
 
         bool seen = false;
+        string? firstUrl = null;
         // Strings da sessão são UTF-16LE; tenta as duas paridades de alinhamento.
         for (int off = 0; off <= 1 && off < bytes.Length; off++)
         {
+            if (token.IsCancellationRequested) return (false, null);
             string text = Encoding.Unicode.GetString(bytes, off, bytes.Length - off);
             int from = 0;
             for (int n = 0; n < 40; n++)
             {
+                if (token.IsCancellationRequested) return (false, null);
                 int idx = text.IndexOf(title, from, StringComparison.OrdinalIgnoreCase);
                 if (idx < 0) break;
                 from = idx + Math.Max(1, title.Length);
@@ -207,10 +312,11 @@ public static class YouTubeArt
                     if (dist < bestDist) { bestDist = dist; bestUrl = m.Value; }
                 }
                 if (bestUrl == null) continue;
-                if (ParseVideoId(bestUrl) is { } id) return (true, id);
+                if (PlatformFromUrl(bestUrl) != VideoPlatform.None) return (true, bestUrl);
+                firstUrl ??= bestUrl;
             }
         }
-        return (seen, null);
+        return (seen || firstUrl != null, firstUrl);
     }
 
     /// <summary>Busca o vídeo pelo título no YouTube quando a sessão/barra de endereço não dá o id.</summary>
@@ -261,21 +367,79 @@ public static class YouTubeArt
         return sb.ToString().Trim();
     }
 
-    /// <summary>Prefere a arte HD. Um vídeo sem essa variante ainda pode ter a miniatura 16:9.</summary>
-    public static async Task<BitmapImage?> CoverAsync(string? title, CancellationToken token = default)
+    /// <summary>
+    /// Resolve a plataforma do navegador e tenta a miniatura dela. YouTube usa i.ytimg.com; as demais
+    /// plataformas leem a imagem oficial da própria página (og:image/twitter:image) e nunca caem na busca
+    /// do YouTube. <c>Seen</c> evita busca por título quando a janela/sessão já apontava para outro site.
+    /// </summary>
+    internal static async Task<(VideoPlatform Platform, BitmapImage? Cover)> ResolveAsync(
+        string? title, CancellationToken token = default)
     {
         try
         {
-            string? id = await Task.Run(() => ActiveVideoId(title), token).WaitAsync(ScanTimeout, token).ConfigureAwait(false);
-            if (id == null && !string.IsNullOrWhiteSpace(title))
+            bool hasTitle = !string.IsNullOrWhiteSpace(title);
+            string? url = null;
+            bool seen = false;
+            if (hasTitle)
             {
-                var (seen, sessionId) = await Task.Run(() => SessionVideoId(title), token)
-                    .WaitAsync(ScanTimeout, token).ConfigureAwait(false);
-                id = sessionId;
-                if (id == null && !seen)
-                    id = await SearchVideoIdAsync(title, token).ConfigureAwait(false);
+                using (var cts = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    cts.CancelAfter(ScanTimeout);
+                    try { url = await Task.Run(() => ActiveAddress(title, cts.Token), cts.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                    catch (OperationCanceledException) { url = null; }
+                }
+                if (url != null) seen = true;
+                else
+                {
+                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    cts.CancelAfter(ScanTimeout);
+                    try
+                    {
+                        var session = await Task.Run(() => SessionAddress(title!, cts.Token), cts.Token).ConfigureAwait(false);
+                        seen = session.Seen;
+                        url = session.Url;
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                    catch (OperationCanceledException) { seen = false; }
+                }
             }
-            if (id == null) return null;
+            var platform = PlatformFromUrl(url);
+            if (url != null) seen = true;
+            if (platform == VideoPlatform.YouTube)
+            {
+                string? id = ParseVideoId(url);
+                return (VideoPlatform.YouTube, id == null ? null : await FetchYouTubeAsync(id, token).ConfigureAwait(false));
+            }
+            if (platform != VideoPlatform.None)
+            {
+                var cover = await FetchPlatformThumbAsync(url!, token).ConfigureAwait(false);
+                return (platform, cover);
+            }
+            if (!seen && hasTitle)
+            {
+                string? id = await SearchVideoIdAsync(title!, token).ConfigureAwait(false);
+                if (id != null)
+                {
+                    var cover = await FetchYouTubeAsync(id, token).ConfigureAwait(false);
+                    return (VideoPlatform.YouTube, cover);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch (TimeoutException) { }
+        catch (Exception e) { Log.Write(e); }
+        return (VideoPlatform.None, null);
+    }
+
+    /// <summary>Prefere a arte HD do YouTube (ou da plataforma da página); mantido para chamadas antigas.</summary>
+    public static async Task<BitmapImage?> CoverAsync(string? title, CancellationToken token = default)
+        => (await ResolveAsync(title, token).ConfigureAwait(false)).Cover;
+
+    static async Task<BitmapImage?> FetchYouTubeAsync(string id, CancellationToken token)
+    {
+        try
+        {
             // 16:9 limpos, do maior para o menor: maxresdefault/hq720 (1280x720) cobrem os vídeos HD;
             // quando a variante HD não existe, mqdefault (320x180) evita faixas pretas de sd/hqdefault 4:3.
             foreach (string variant in new[] { "maxresdefault", "hq720", "mqdefault" })
@@ -289,8 +453,80 @@ public static class YouTubeArt
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-        catch (TimeoutException) { }
+        catch (OperationCanceledException) { }
         catch (Exception e) { Log.Write(e); }
         return null;
+    }
+
+    /// <summary>Imagem oficial da página da plataforma (metatag og:image/twitter:image), com limites de tempo/tamanho.</summary>
+    static async Task<BitmapImage?> FetchPlatformThumbAsync(string pageUrl, CancellationToken token)
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+            cts.CancelAfter(TimeSpan.FromSeconds(5));
+            var ct = cts.Token;
+            using var response = await Http.GetAsync(pageUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return null;
+            string? html = await ReadTextLimitedAsync(response.Content, 512 * 1024, ct).ConfigureAwait(false);
+            if (string.IsNullOrEmpty(html)) return null;
+            string? imageUrl = FindMetaImage(html, pageUrl);
+            if (imageUrl == null) return null;
+            using var imageResp = await Http.GetAsync(imageUrl, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (!imageResp.IsSuccessStatusCode) return null;
+            byte[] bytes = await ReadBytesLimitedAsync(imageResp.Content, 8 * 1024 * 1024, ct).ConfigureAwait(false);
+            if (bytes.Length == 0) return null;
+            using var ms = new MemoryStream(bytes);
+            var image = MediaService.Decode(ms);
+            // Logotipos pequenos e ícones não servem como capa: só arte com alguma resolução.
+            return image != null && Math.Max(image.PixelWidth, image.PixelHeight) >= 240 ? image : null;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { return null; }
+    }
+
+    internal static string? FindMetaImage(string html, string pageUrl)
+    {
+        string? best = null;
+        int bestRank = int.MaxValue;
+        foreach (Match tag in MetaTagRx.Matches(html))
+        {
+            string key = MetaKeyRx.Match(tag.Value) is { Success: true } km ? km.Groups[1].Value.ToLowerInvariant() : "";
+            int rank = Array.IndexOf(ImageMetaKeys, key);
+            if (rank < 0 || rank >= bestRank) continue;
+            if (MetaContentRx.Match(tag.Value) is not { Success: true } cm) continue;
+            string raw = WebUtility.HtmlDecode(cm.Groups[1].Value).Trim();
+            if (raw.Length == 0 || raw.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) continue;
+            string? abs = null;
+            if (raw.StartsWith("//", StringComparison.Ordinal)) abs = "https:" + raw;
+            else if (Uri.TryCreate(new Uri(pageUrl), raw, out var u)
+                     && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps)) abs = u.AbsoluteUri;
+            if (abs == null) continue;
+            best = abs;
+            bestRank = rank;
+            if (rank == 0) break;
+        }
+        return best;
+    }
+
+    static async Task<string?> ReadTextLimitedAsync(HttpContent content, int max, CancellationToken token)
+    {
+        var bytes = await ReadBytesLimitedAsync(content, max, token).ConfigureAwait(false);
+        return bytes.Length == 0 ? null : Encoding.UTF8.GetString(bytes);
+    }
+
+    static async Task<byte[]> ReadBytesLimitedAsync(HttpContent content, int max, CancellationToken token)
+    {
+        if (max <= 0) return Array.Empty<byte>();
+        using var stream = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        using var ms = new MemoryStream();
+        var buffer = new byte[Math.Min(64 * 1024, max)];
+        while (ms.Length < max)
+        {
+            int read = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, max - ms.Length)), token).ConfigureAwait(false);
+            if (read <= 0) break;
+            ms.Write(buffer, 0, read);
+        }
+        return ms.ToArray();
     }
 }

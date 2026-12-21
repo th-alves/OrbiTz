@@ -50,6 +50,19 @@ internal static class Native
     public const uint RDW_INVALIDATE = 0x0001, RDW_UPDATENOW = 0x0100, RDW_ERASE = 0x0004, RDW_FRAME = 0x0400, RDW_ALLCHILDREN = 0x0080;
     [DllImport("gdi32.dll")] public static extern IntPtr CreateRoundRectRgn(int l, int t, int r, int b, int w, int h);
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+    [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+    /// <summary>Segundos desde a última entrada do usuário (mouse/teclado), para os olhos sonolentos.</summary>
+    public static double IdleSeconds()
+    {
+        try
+        {
+            var li = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+            if (!GetLastInputInfo(ref li)) return 0;
+            return Math.Max(0, unchecked((uint)Environment.TickCount - li.dwTime)) / 1000.0;
+        }
+        catch { return 0; }
+    }
     [DllImport("user32.dll", SetLastError = true)]
     static extern bool SystemParametersInfoW(uint action, uint param, out int value, uint winIni);
     /// <summary>

@@ -61,7 +61,8 @@ public static class Eco
         Active = on;
         Reason = why;
 
-        if (on) { Svc.Weather.Suspend(); Svc.Calendar.Suspend(); }
+        // O modo jogo também suspende clima/calendário: sair da economia não os religa durante uma partida.
+        if (on || Game.PauseServices) { Svc.Weather.Suspend(); Svc.Calendar.Suspend(); }
         else { Svc.Weather.Resume(); Svc.Calendar.Resume(); }
         Log.Write(on ? "economia: ligada (" + why + ")" : "economia: desligada");
         Changed?.Invoke();

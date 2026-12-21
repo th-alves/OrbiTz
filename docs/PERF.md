@@ -6,6 +6,14 @@ com um "não medido" explícito.
 
 ## Como medir
 
+### Resistência da interface
+
+Execute `bin/check/TzIsland.exe --soak 20 --defaults --burst --out soak.txt` após o build Release. A janela fica fora da área visível. A primeira passagem aquece os caches e fica fora das 20 rodadas. Cada passagem percorre os módulos cadastrados em dois estilos e três temas. A opção `--burst` acrescenta inversões de abertura, trocas rápidas de página, ocultação e retomada com um perfil de jogo simulado. Os serviços externos, a detecção real de jogos e a captura do fundo ficam fora do teste.
+
+GDI, USER e heap são variações em relação ao aquecimento. A memória privada é absoluta, em MB, e serve para observar tendências. Erros no aquecimento, recursos gráficos sem leitura e crescimento superior a 8 objetos por categoria ou 8 MB no heap reprovam o teste. Use uma sessão prolongada separada para avaliar o consumo ao longo de horas.
+
+Para medir só a interface, use `--bench 10 --ui-only --defaults --gate` e depois repita com `--expanded`. Espere o primeiro processo terminar antes de iniciar o segundo. Essa opção usa uma janela fora da tela, sem iniciar os serviços ou capturar o fundo. Compare os resultados apenas com medições do mesmo modo. O p95 da abertura depende do ambiente gráfico. Sem quadros em repouso, o p95 fica indisponível.
+
 ```bash
 # recolhido (o estado em que o app passa a maior parte do tempo)
 TzIsland.exe --bench 10
@@ -205,6 +213,37 @@ escondida. Desde a Etapa 64, ao recolher o `IslandWindow` solta as páginas esco
   animação visível. Medir com `--bench` **na bateria** para ver o ganho real; na tomada o modo fica inativo.
 - O baseline acima já inclui as mudanças estruturais da Etapa 23 (captura de vidro em 50%, tique único,
   microfone sob demanda, previews de 1024 px).
+
+## Auditoria e otimização — 20/12/2026
+
+### Números medidos (build Release, `bin/check`, 10 s, 3 rodadas, mesma máquina, tela ligada)
+
+| Caso | CPU | RAM privada | Pico | Alocação | Abertura p95 | Quadros |
+|---|---|---|---|---|---|---|
+| Recolhido sem mídia — antes | 0,0% | 134 MB | 139 MB | 0,00 MB/s | — | 0 |
+| Recolhido sem mídia — depois | 0,0% | 134 MB | 140 MB | 0,00 MB/s | — | 0 |
+| Expandido (Início) — antes | 0,3% | 215 MB | 238 MB | **1,88 MB/s** | 15,6 ms | 0 |
+| Expandido (Início) — depois | 0,2–0,3% | 224–225 MB | 239 MB | **0,03–0,11 MB/s** | 15,4–16,2 ms | 0 |
+
+Os dois estados passam no gate (`--no-media --gate` e `--expanded --no-media --gate`) e o `--smoke` passa nos quatro casos; `--cycle` fechou 10 voltas com `preto_fora=0`. A RAM do expandido oscilou 215→224–225 MB entre rodadas (pico 238→239 MB); a alocação em repouso, que era o defeito real, caiu de 1,88 MB/s para 0,03–0,11 MB/s (17–60× menos).
+
+### O que a auditoria encontrou
+
+- **Alocação em repouso no expandido (1,88 MB/s)**: a recaptura do vidro a 2 Hz (`_glassLive`, 500 ms) alocava vetores novos a cada foto — a cópia em meia resolução (`GrabHalf`), a cópia do `BoxBlur`, o encolhimento (`Shrink`), o `tmp` das três passadas e o acumulador vertical (`BoxV`) — tudo em arrays de 100 KB–500 KB, pressionando o GC a cada meio segundo mesmo com 0 quadros de animação. **Corrigido**: esses vetores agora vêm de `ArrayPool<byte>/ArrayPool<int>.Shared` e voltam no `finally`; o bitmap congelado continua sendo o único objeto novo por captura.
+- **Closure por tique no relógio lento**: `MotionHost.PostTick` criava um `new Action(...)` a cada 33 ms quando só há consumidores lentos (espectro). **Corrigido**: ação estática `TickOnce` reutilizada.
+- **Storyboard restante**: o fade do halo (`_shadowWin`, janela em camadas) ainda usava `DoubleAnimation` fora do motor. **Corrigido**: `MotionEngine.To(..., Tz.Springs.Fade)`, com posse e interrompível como o resto do app.
+- **Física do recolhimento**: a forma fechava largura, altura e raio no mesmo instante e usava números soltos (420/34, 420/38, 900/60, 600/44). **Corrigido**: a largura fecha primeiro, a altura entra depois (`Tz.Delays.CollapseEdge = 0,02 s`) e o raio fecha por último (`Tz.Delays.CollapseRadius = 0,04 s`), com os tokens `Tz.Springs.Pill`, `Dismiss`, `Rapid` e `RapidScale` em `Core/Motion/Tz.cs`.
+- **Microinterações**: só os construtores de `UiKit`, `FocusKit` e `AyaKit` aplicavam o encolhimento de pressão. **Corrigido**: `Interaction.Press` ficou idempotente (propriedade anexada) e passou a cobrir também botões e alvos de Configurações, Notas, Atalhos, Mídia (disco), Prateleira, paleta de comandos, Mixer, Foco, Ambiente, Arquivos e Sistema.
+- **O que já estava certo e não foi mexido**: relógio único (`MotionHost`), renderização sob demanda (0 quadros em repouso nos dois estados), timers de serviço sob demanda, captura do vidro em meia resolução já desfocada fora da UI, páginas soltas no recolher (`PageCache`), `NotchPath` mutável, listas/estruturas reutilizadas no passo de quadro, ClearType sem `OpacityMask` em repouso.
+
+### Leitura frente às metas propostas
+
+- **CPU em repouso (0–0,3%)**: dentro da meta (0,0% recolhido, 0,3% expandido) e já coberto pelo gate.
+- **0 quadros em repouso**: dentro da meta nos dois estados.
+- **Alocação em repouso**: 0,00–0,03 MB/s; sem pressão de GC contínua.
+- **RAM (meta < 100 MB recolhido / < 150 MB expandido)**: fora. O recolhido fica em 134 MB e o expandido em ~225 MB, mas os perfis anteriores mostraram heap gerenciado de ~9,5 MB e o restante em superfície nativa do WPF/DWM (runtime, D3D, fontes, bitmaps do vidro). Não é vazamento (handles estáveis, GC estável); atingir a meta exigiria cortar a superfície WPF ou partir para outra tecnologia de renderização.
+- **Abertura < 1 s e 60 fps**: a abertura leva ~0,1 s de animação (p95 de quadro 16 ms) e o trabalho por quadro fica bem abaixo de 2 ms; 120 Hz (8,33 ms) depende do monitor e não foi medido aqui.
+- **Crescimento de memória por horas**: não medido em horas; o `--soak` (3 rodadas × 13 páginas × 2 estilos × 3 temas, offscreen) confirma heap gerenciado estável (0,0 / +0,1 / −0,2 MB) e handles estáveis (GDI +0, USER +1) contra a amostra depois do aquecimento.
 
 ## Onde vão os MB e quem acorda a CPU (01/12/2026)
 

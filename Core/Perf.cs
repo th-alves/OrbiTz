@@ -12,13 +12,14 @@ public static class Perf
 {
     static readonly Process P = Process.GetCurrentProcess();
     static TimeSpan _cpuAt;
-    static DateTime _at;
+    static long _at;
+    static bool _hasInterval;
     static long _allocAt;
     static bool _primed;
 
     /// <summary>CPU do processo (0–100, média do intervalo entre duas amostras).</summary>
     public static double CpuPercent { get; private set; }
-    /// <summary>Memória privada residente (MB).</summary>
+    /// <summary>Memória privada comprometida (MB).</summary>
     public static double RamMb { get; private set; }
     /// <summary>Pico de memória privada desde a abertura (MB): o custo transitório que a RAM de repouso esconde.</summary>
     public static double PeakRamMb { get; private set; }
@@ -37,7 +38,8 @@ public static class Perf
         {
             P.Refresh();
             _cpuAt = P.TotalProcessorTime;
-            _at = DateTime.UtcNow;
+            _at = Stopwatch.GetTimestamp();
+            _hasInterval = false;
             _allocAt = GC.GetTotalAllocatedBytes(false);
             Read();
             _primed = true;
@@ -52,17 +54,19 @@ public static class Perf
         try
         {
             P.Refresh();
-            var now = DateTime.UtcNow;
-            double s = (now - _at).TotalSeconds;
+            var now = Stopwatch.GetTimestamp();
+            double s = Stopwatch.GetElapsedTime(_at, now).TotalSeconds;
             if (s > 0.2)
             {
-                double used = (P.TotalProcessorTime - _cpuAt).TotalSeconds;
+                var cpu = P.TotalProcessorTime;
+                double used = (cpu - _cpuAt).TotalSeconds;
                 CpuPercent = Math.Clamp(used / s / Math.Max(1, Environment.ProcessorCount) * 100, 0, 100);
                 long alloc = GC.GetTotalAllocatedBytes(false);
                 AllocMbPerSec = (alloc - _allocAt) / s / 1048576.0;
                 _allocAt = alloc;
-                _cpuAt = P.TotalProcessorTime;
+                _cpuAt = cpu;
                 _at = now;
+                _hasInterval = true;
             }
             Read();
         }
@@ -78,7 +82,14 @@ public static class Perf
         UserHandles = (int)GetGuiResources(P.Handle, 1);
     }
 
-    public static string Line() => $"CPU {CpuPercent:0.0}% · RAM {RamMb:0} MB · p95 {P95:0.0} ms";
+    public static string Line()
+    {
+        Sample();
+        string cpu = _hasInterval ? $"{CpuPercent:0.0}%" : "n/d";
+        string ram = RamMb > 0 ? $"{RamMb:0} MB" : "n/d";
+        string frame = MotionStats.Frames > 0 ? $"{P95:0.0} ms" : "n/d";
+        return $"CPU {cpu} · RAM {ram} · p95 {frame}";
+    }
 
     /// <summary>
     /// Saída de console para <c>--bench</c>: o app é WinExe, então sem isso o Console.WriteLine

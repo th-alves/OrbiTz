@@ -4,6 +4,7 @@ using Windows.Media.Capture;
 using Windows.Media.Capture.Frames;
 using Windows.Media.MediaProperties;
 using Windows.Media.SpeechRecognition;
+using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Storage.Streams;
 
 namespace TzIsland;
@@ -90,6 +91,7 @@ public sealed class CameraService
     volatile MediaFrameReader? _reader;
     readonly CaptureRequests _requests = new();
     readonly object _frameGate = new();
+    FrameBuffer? _frameBuffer;
     int _pending;
     string? _deviceId;
     string? _requestedDeviceId;
@@ -240,6 +242,26 @@ public sealed class CameraService
         FrameUpdated?.Invoke();
     }
 
+    // _pending reserva este buffer até o WritePixels terminar, inclusive em cancelamentos.
+    internal sealed class FrameBuffer
+    {
+        byte[] _pixels = Array.Empty<byte>();
+        IBuffer? _target;
+
+        internal byte[] Copy(SoftwareBitmap bitmap)
+        {
+            int length = checked(bitmap.PixelWidth * bitmap.PixelHeight * 4);
+            if (_target == null || _pixels.Length != length)
+            {
+                var pixels = new byte[length];
+                _target = pixels.AsBuffer();
+                _pixels = pixels;
+            }
+            bitmap.CopyToBuffer(_target);
+            return _pixels;
+        }
+    }
+
     void OnFrame(MediaFrameReader r, MediaFrameArrivedEventArgs a)
     {
         if (!ReferenceEquals(r, _reader) || Interlocked.CompareExchange(ref _pending, 1, 0) != 0) return;
@@ -254,10 +276,13 @@ public sealed class CameraService
                 ? SoftwareBitmap.Convert(sb, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied) : null;
             if (conv != null) bmp = conv;
             int w = bmp.PixelWidth, h = bmp.PixelHeight;
-            var buf = new Windows.Storage.Streams.Buffer((uint)(w * h * 4));
-            bmp.CopyToBuffer(buf);
-            var bytes = new byte[buf.Length];
-            using (var dr = DataReader.FromBuffer(buf)) dr.ReadBytes(bytes);
+            FrameBuffer buffer;
+            lock (_frameGate)
+            {
+                if (!ReferenceEquals(r, _reader)) return;
+                buffer = _frameBuffer ??= new FrameBuffer();
+            }
+            var bytes = buffer.Copy(bmp);
             var ui = Application.Current?.Dispatcher;
             if (ui == null || ui.HasShutdownStarted) return;
             var operation = ui.InvokeAsync(() =>
@@ -305,7 +330,7 @@ public sealed class CameraService
     {
         var reader = _reader;
         var cap = _cap;
-        lock (_frameGate) { _reader = null; IsOn = false; Frame = null; }
+        lock (_frameGate) { _reader = null; IsOn = false; Frame = null; _frameBuffer = null; }
         _cap = null;
         Formats = Array.Empty<CameraFormat>();
         try

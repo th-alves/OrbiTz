@@ -67,26 +67,29 @@ if ($versaoAtual -and [version]$Version -lt [version]$versaoAtual) {
     Fail "$Version é menor que a versão atual do csproj ($versaoAtual). Use uma versão maior que $versaoAtual."
 }
 
-function Test-GitHubTag($name) {
+function Get-ReleaseResource($path) {
     try {
-        Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/git/ref/tags/$name" `
-            -Headers @{ "User-Agent" = "TzIsland-release" } -Method Get | Out-Null
-        return $true
-    }
-    catch {
-        # 404 = tag livre; qualquer outra falha não prova que a tag existe
-        return $false
+        return Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/$path" -Headers @{ "User-Agent" = "TzIsland-release" } -Method Get
+    } catch {
+        if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) { return $null }
+        throw
     }
 }
 
-$tagJaExiste = Test-GitHubTag $tag
-if ($tagJaExiste -and $versaoAtual -eq $Version) {
-    Fail "a tag $tag já existe e o csproj já está em $Version. Suba o número: o Release $tag já foi publicado e o app instalado não troca de build sem uma versão maior."
+function Confirm-ReleaseTarget {
+    if (Get-ReleaseResource "releases/tags/$tag") { Fail "O Release $tag ja existe. Nao publique outra build com essa versao." }
+    $ref = Get-ReleaseResource "git/ref/tags/$tag"
+    if (!$ref) { return }
+    $head = git rev-parse --verify HEAD
+    if ($LASTEXITCODE -ne 0 -or !$head -or $ref.object.type -ne 'commit' -or $ref.object.sha -ne $head -or $versaoAtual -ne $Version) {
+        Fail "A tag $tag precisa apontar diretamente para HEAD e corresponder a versao do projeto."
+    }
+    $changes = git status --porcelain --untracked-files=all -- . ':(exclude)release.ps1' ':(exclude)AGENTS.md'
+    if ($LASTEXITCODE -ne 0 -or $changes) { Fail "Existem alteracoes fora da tag $tag. Confira git status." }
+    if ($NoPublish) { Fail "A tag existente exige uma build nova para evitar reutilizar executaveis antigos." }
+    Write-Host "Tag $tag confirmada em $head, sem Release publico."
 }
-if ($tagJaExiste) {
-    Fail "a tag $tag já existe no repositório. Apague o Release antigo ou use outro número."
-}
-
+Confirm-ReleaseTarget
 # ---------------------------------------------------------------- 1. versão no csproj
 Step "Atualizando a versão para $Version em TzIsland.csproj"
 
@@ -127,6 +130,11 @@ else {
 
 if (-not (Test-Path "publish\TzIsland.exe")) {
     Fail "publish/TzIsland.exe nao existe - rode sem -NoPublish."
+}
+
+$builtVersion = (Get-Item -LiteralPath "publish\TzIsland.exe").VersionInfo.ProductVersion
+if (($builtVersion -split '\+', 2)[0] -ne $Version) {
+    Fail "Executavel em publish e '$builtVersion', esperado '$Version'. Empacotamento cancelado."
 }
 
 # ---------------------------------------------------------------- 2b. a build publicada passa no fixture

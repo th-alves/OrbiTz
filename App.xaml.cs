@@ -20,14 +20,30 @@ public partial class App : Application
     // Tetos do gate sem flags: os medidos em 06/12/2026 (docs/PERF.md) com margem para a variação da máquina.
     double _gateP95 = 50, _gateWork = 2, _gateRam = 230, _gateCpu = 3;
     bool _doctor;                     // --doctor: despeja o diagnóstico e encerra
+    string? _benchStartup;
     internal bool DeleteDataOnExit;
     (bool expanded, double settleSec, double openP95, long openFrames) _benchCtx;   // preenchido quando a ilha assenta
+
+    void MeasureStartup(IslandWindow win, double windowMs, double? servicesMs)
+    {
+        win.ContentRendered += FirstRender;
+        void FirstRender(object? sender, EventArgs args)
+        {
+            win.ContentRendered -= FirstRender;
+            var rendered = DateTime.UtcNow;
+            using var process = Process.GetCurrentProcess();
+            double totalMs = (rendered - process.StartTime.ToUniversalTime()).TotalMilliseconds;
+            string services = servicesMs.HasValue ? $"Svc.Start {servicesMs:0.0} ms" : "sem serviços";
+            _benchStartup = $"  Processo até ContentRendered {totalMs:0} ms · {services} · construção da janela {windowMs:0.0} ms";
+        }
+    }
 
     protected override void OnStartup(StartupEventArgs e)
     {
         // Ferramentas nunca aplicam uma atualização pendente da instalação real.
+        if (e.Args.Contains("--ui-only") && !e.Args.Contains("--bench")) { Shutdown(2); return; }
         bool tool = e.Args.Contains("--doctor") || e.Args.Contains("--bench") || e.Args.Contains("--smoke")
-            || Shot.Parse(e.Args) != null;
+            || e.Args.Contains("--soak") || Shot.Parse(e.Args) != null;
         if (!tool) Velopack.VelopackApp.Build().SetAutoApplyOnStartup(true).Run();
         base.OnStartup(e);
         if (tool)
@@ -44,6 +60,9 @@ public partial class App : Application
         // a última release quebrou exatamente ao construir a janela, e a matriz de DPI só reprovava PNG branco.
         if (e.Args.Contains("--smoke")) { RunSmoke(); return; }
 
+        // Estabilidade (dev, offscreen): repete a volta completa pela ilha e reprova crescimento de handles, heap ou erro.
+        if (e.Args.Contains("--soak")) { RunSoak(e.Args); return; }
+
         // Diagnóstico completo (dev): roda o app de verdade, imprime tudo e encerra.
         if (e.Args.Contains("--doctor")) _doctor = true;
 
@@ -51,6 +70,20 @@ public partial class App : Application
         int bi = Array.IndexOf(e.Args, "--bench");
         if (bi >= 0 && bi + 1 < e.Args.Length && int.TryParse(e.Args[bi + 1], out var secs)) _bench = Math.Clamp(secs, 1, 600);
         if (bi >= 0 && _bench == 0) { Shutdown(2); return; }
+
+        // Perfil isolado da UI, sem iniciar serviços, bandeja ou captura de tela.
+        if (_bench > 0 && e.Args.Contains("--ui-only"))
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            ApplyBenchSize(e.Args);
+            var uiClock = Stopwatch.StartNew();
+            var view = new IslandWindow { RenderOnly = true, WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = -20000, Top = -20000 };
+            MeasureStartup(view, uiClock.Elapsed.TotalMilliseconds, null);
+            view.Show();
+            StartBench(e.Args.Contains("--expanded"), e.Args);
+            return;
+        }
 
         var cli = Cli.Parse(e.Args);
 
@@ -118,8 +151,11 @@ public partial class App : Application
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, _) => SystemMotion.RefreshFromWindows();
         ApplyBenchSize(e.Args);
         Settings.Changed += OnSettings;
+        var startup = _bench > 0 ? Stopwatch.StartNew() : null;
         Svc.Start();
+        double servicesMs = startup?.Elapsed.TotalMilliseconds ?? 0;
         var win = new IslandWindow();
+        if (startup != null) MeasureStartup(win, startup.Elapsed.TotalMilliseconds - servicesMs, servicesMs);
         win.Show();
         // Auto-diagnóstico de "a ilha não aparece": um ajuste salvo que impede o desenho (tamanho zero, opacidade
         // zero, posição fora de todos os monitores) é corrigido na abertura, antes de virar um chamado de suporte.
@@ -263,6 +299,7 @@ public partial class App : Application
     {
         var (expanded, settleSec, openP95, openFrames) = _benchCtx;
         string state = expanded ? (_benchSize is { } b ? $"expandido {b.w:0}x{b.h:0}" : "expandido") : "recolhido";
+        if (IslandWindow.Instance?.RenderOnly == true) state += " (UI isolada, sem serviços ou captura)";
         var sampled = _runs.Where(r => r.Frames > 0).ToList();
         // Mediana por campo, sem repetir o seletor em cada número da linha.
         double MedOf(Func<BenchRun, double> pick) => Med(_runs.Select(pick));
@@ -312,6 +349,7 @@ public partial class App : Application
             string frames = r.Frames == 0 ? "p95 n/d · 0 quadros" : $"p95 {r.P95:0.0} ms · {r.Frames} quadros ({(r.Longs == 1 ? "1 longo" : $"{r.Longs} longos")})";
             lines.Add($"  r{i + 1} · CPU {r.Cpu:0.0}% · RAM {r.Ram:0} MB · pico {r.Peak:0} MB · aloca {r.Alloc:0.00} MB/s · {r.Gdi} GDI / {r.User} USER · {frames}");
         }
+        if (_benchStartup != null) lines.Add(_benchStartup);
         try { foreach (var l in lines) Console.WriteLine(l); } catch { }
         string text = string.Join(Environment.NewLine, lines) + Environment.NewLine;
         try { WriteToolReport("bench.txt", text); } catch (Exception ex) { Log.Write(ex); }
@@ -435,7 +473,12 @@ public partial class App : Application
         // preto que sobra fora da silhueta (a região do HWND não repinta sozinha).
         int cyc = Array.IndexOf(args, "--cycle");
         // --burst: também captura o meio do morph, quadro a quadro (a faixa preta era só transitória).
-        if (cyc >= 0 && cyc + 1 < args.Length) { RunCycle(args[cyc + 1], args.Contains("--burst")); return; }
+        if (cyc >= 0 && cyc + 1 < args.Length)
+        {
+            if (args.Contains("--offscreen")) RunOffscreenCycle(args[cyc + 1], args.Contains("--cover"), shot.Page);
+            else RunCycle(args[cyc + 1], args.Contains("--burst"));
+            return;
+        }
 
         // --settings: fotografa a janela de Configurações (útil para conferir abas novas).
         if (args.Contains("--settings"))
@@ -633,6 +676,42 @@ public partial class App : Application
     /// Roda offscreen (<see cref="IslandWindow.RenderOnly"/>): nada aparece no desktop e a tela não é
     /// capturada, então serve para CI e para rodar enquanto se trabalha. Cada caso é conferido pelo
     /// tamanho em pixels e pela fração de pixels desenhados; sai com código 1 se algum sair em branco.
+    // Diagnóstico de inversões sem capturar a tela. Não mede resíduos fora do HWND.
+    async void RunOffscreenCycle(string dir, bool cover, string? page)
+    {
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        var win = new IslandWindow { RenderOnly = true, WindowStartupLocation = WindowStartupLocation.Manual,
+            Left = -20000, Top = -20000 };
+        int code = 0;
+        try
+        {
+            win.Show();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            if (cover)
+            {
+                Svc.Media.HasSession = Svc.Media.Playing = true;
+                Svc.Media.Title = "Faixa de teste";
+                Svc.Media.Cover = Shot.SyntheticCover(1600, 900);
+                win.RefreshMini();
+            }
+            win.ShotPage(page ?? "home");
+            win.UpdateLayout();
+            foreach (var (state, count) in new[] { ("abrir", 4), ("inverter", 2), ("reabrir", 16), ("fechar", 16) })
+            {
+                win.CycleToggle();
+                for (int i = 0; i < count; i++)
+                {
+                    await Task.Delay(32);
+                    win.UpdateLayout();
+                    Shot.Save((FrameworkElement)win.Content, win.Width, win.Height, dir, $"{state}-{i:00}", 1.25);
+                }
+            }
+        }
+        catch (Exception ex) { Log.Write(ex); code = 1; }
+        finally { win.Close(); }
+        ExitHarness(code);
+    }
+
     /// <summary>
     /// Harness do ciclo abrir→fechar: 10 voltas com animação de verdade, uma captura da TELA por estado e a medida
     /// do preto que sobrou fora da silhueta. A captura de base é feita com a janela escondida: é o que devia estar
@@ -714,7 +793,8 @@ public partial class App : Application
                     // Fundo transparente = a janela foi criada mas nada foi desenhado: o arquivo existir não prova nada.
                     // Como no smoke, a área reservada para expandir não entra na meta da pílula.
                     double pillPixels = Settings.Current.CollapsedWidth * Settings.Current.CollapsedHeight * scale * scale;
-                    bool painted = shot.State == "collapsed"
+                    bool pill = shot.State == "collapsed" || shot.State.StartsWith("eyes");
+                    bool painted = pill
                         ? pillPixels > 0 && info.Ink * info.Width * info.Height >= pillPixels * 0.5
                         : info.Ink >= 0.05;
                     bool ok = info.Width == pw && info.Height == ph && painted;
@@ -787,6 +867,186 @@ public partial class App : Application
     }
 
     /// <summary>
+    /// Estabilidade (dev, offscreen): repete a volta completa pela ilha — páginas, estados, dois estilos e três
+    /// temas — e compara handles GDI/USER, heap gerenciado e erros contra a amostra depois do aquecimento. Um
+    /// vazamento por rodada aparece como crescimento contínuo; passa da folga, sai com código 1 (Core/Soak.cs).
+    /// <c>--soak [N]</c> define as rodadas (padrão 3). Roda no CI.
+    /// </summary>
+    async void RunSoak(string[] args)
+    {
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        int rounds = 3;
+        int si = Array.IndexOf(args, "--soak");
+        if (si >= 0 && si + 1 < args.Length && int.TryParse(args[si + 1], out var n)) rounds = Math.Clamp(n, 2, 20);
+        var lines = new List<string> { $"soak: {rounds} rodadas × 2 estilos × 3 temas × {Modules.All.Length} páginas · offscreen" };
+        bool burst = args.Contains("--burst");
+        if (burst) lines.Add("  inversões, trocas rápidas e modo jogo simulado em cada rodada");
+        int failures = 0;
+        IslandWindow? win = null;
+        try
+        {
+            foreach (var m in Modules.All) Settings.Current.Modules[m.Id] = true;
+            win = new IslandWindow { RenderOnly = true, StressTransitions = burst, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
+            win.Show();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+            async Task BurstAsync()
+            {
+                async Task SettleAsync()
+                {
+                    var clock = Stopwatch.StartNew();
+                    while (!win.SoakSettled)
+                    {
+                        if (clock.Elapsed.TotalSeconds > 5) throw new TimeoutException("A ilha não estabilizou em 5 s.");
+                        await Task.Delay(16);
+                    }
+                }
+
+                win.ShotPage("home");
+                for (int j = 0; j < 5; j++)
+                {
+                    win.CycleToggle();
+                    await Task.Delay(40);
+                }
+                await SettleAsync();
+                win.CheckSoakState("home");
+                foreach (string id in new[] { "media", "home", "media", "focus", "clipboard", "files", "clipboard" })
+                {
+                    win.ShowPage(id);
+                    win.UpdateLayout();
+                    win.CheckSoakState(id);
+                    await Task.Delay(20);
+                }
+
+                var exit = Stopwatch.StartNew();
+                while (!win.ShelfExitComplete)
+                {
+                    if (exit.Elapsed.TotalSeconds > 5) throw new TimeoutException("Arquivos permaneceu visível na Prateleira.");
+                    await Task.Delay(16);
+                }
+                win.CheckSoakState("clipboard");
+                // Ocultar durante a entrada e voltar antes de a animação acabar.
+                var sample = new TrayFile { Path = "teste-de-visibilidade.txt" };
+                Svc.Files.Items.Add(sample);
+                try
+                {
+                    win.ShowPage("files");
+                    win.CheckSoakState("files");
+                    win.Visibility = Visibility.Hidden;
+                    win.CheckSoakState("files", false);
+                    win.Visibility = Visibility.Visible;
+                    win.CheckSoakState("files");
+                    win.ApplyShotState("collapsed");
+                    win.CheckSoakState(null);
+                    win.ApplyShotState("expanded");
+                    win.CheckSoakState("files");
+                }
+                finally
+                {
+                    win.Visibility = Visibility.Visible;
+                    Svc.Files.Items.Remove(sample);
+                }
+                win.ShowPage("home");
+                win.UpdateLayout();
+                win.CheckSoakState("home");
+
+                var settings = Settings.Current;
+                var enabled = settings.GameMode;
+                var actions = settings.GameDefaultActions;
+                try
+                {
+                    settings.GameMode = true;
+                    settings.GameDefaultActions = GameActions.QuietAnimations | GameActions.HideEyes;
+                    Game.Evaluate(true, Guid.NewGuid().ToString("N"));
+                    if (!Game.QuietAnimations || !Game.HideEyes) throw new InvalidOperationException("Modo jogo não ativado.");
+                    win.Visibility = Visibility.Hidden;
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    win.CheckSoakState("home", false);
+                }
+                finally
+                {
+                    win.Visibility = Visibility.Visible;
+                    Game.Evaluate(false, "");
+                    settings.GameMode = enabled;
+                    settings.GameDefaultActions = actions;
+                }
+                if (Game.Active) throw new InvalidOperationException("Modo jogo não encerrado.");
+                win.CheckSoakState("home");
+                win.CycleToggle();
+                await SettleAsync();
+                win.CheckSoakState(null);
+            }
+
+            async Task PassAsync()
+            {
+                foreach (var style in new[] { IslandStyle.Floating, IslandStyle.Classic })
+                {
+                    Settings.Current.Style = style;
+                    foreach (var look in new[] { IslandLook.LiquidGlass, IslandLook.DarkGlass, IslandLook.SolidBlack })
+                    {
+                        Settings.Current.Look = look;
+                        Settings.Apply(SettingsChange.Look | SettingsChange.Layout);
+                        win.UpdateLayout();
+                        win.ApplyShotState("expanded");
+                        foreach (var id in Modules.Order().ToList())
+                        {
+                            win.ShotPage(id);
+                            win.CheckSoakState(id);
+                            win.UpdateLayout();
+                            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                        }
+                        win.ApplyShotState("banner");
+                        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                        win.ApplyShotState("collapsed");
+                        win.UpdateLayout();
+                        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    }
+                }
+                if (burst) await BurstAsync();
+            }
+
+            async Task<Soak.Sample> SampleAsync()
+            {
+                await Task.Delay(80);
+                GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+                Perf.Sample();
+                return new Soak.Sample(Perf.GdiHandles, Perf.UserHandles, GC.GetTotalMemory(true) / 1048576.0, Diagnostics.Errors);
+            }
+
+            // Aquecimento: a primeira volta reserva fontes, pincéis e o cache de páginas do app.
+            await PassAsync();
+            var baseline = await SampleAsync();
+            lines.Add($"  aquecimento · GDI {baseline.Gdi} · USER {baseline.User} · heap {baseline.HeapMb:0.0} MB · erros {baseline.Errors} · privada {Perf.RamMb:0.0} MB");
+            for (int r = 1; r <= rounds; r++)
+            {
+                await PassAsync();
+                var end = await SampleAsync();
+                var (ok, text) = Soak.Compare(baseline, end);
+                if (!ok) failures++;
+                lines.Add($"  rodada {r}/{rounds} · {text} · privada {Perf.RamMb:0.0} MB");
+            }
+        }
+        catch (Exception e) { failures++; lines.Add("  FALHOU: " + e.GetType().Name + ": " + e.Message); Log.Write(e); }
+        finally { try { win?.Close(); } catch (Exception e) { Log.Write(e); } }
+        if (Diagnostics.Errors > 0)
+        {
+            failures++;
+            foreach (var error in Diagnostics.Recent(3))
+                lines.Add($"  {error.Signature} · {string.Join(" > ", error.Frames)}");
+        }
+        try { foreach (var l in lines) Console.WriteLine(l); } catch { }
+        string report = string.Join(Environment.NewLine, lines) + Environment.NewLine;
+        int output = Array.IndexOf(args, "--out");
+        try
+        {
+            if (output >= 0 && output + 1 < args.Length) File.WriteAllText(args[output + 1], report);
+            else WriteToolReport("soak.txt", report);
+        }
+        catch (Exception e) { failures++; Log.Write(e); }
+        ExitHarness(failures == 0 ? 0 : 1);
+    }
+
+    /// <summary>
     /// Fixtures reproduzíveis das duas correções que só foram vistas no estado vazio: capa 16:9 sintética na tela de
     /// Mídia e quadro falso de câmera (4:3 e 16:9) na moldura do espelho, nas 4 densidades. Sem Spotify, YouTube ou
     /// webcam; roda no CI (<c>--fixture</c>) e reprova se o PNG sair vazio.
@@ -818,6 +1078,7 @@ public partial class App : Application
                 bool mok = mi.Width == pw && mi.Height == ph && mi.Ink >= 0.05 && discOk;
                 if (!mok) failures++;
                 lines.Add($"{dpi,3}% · mídia capa 16:9 · disco centralizado {discOk} · tinta {mi.Ink:P0}{(mok ? "" : "  FALHOU")}");
+                if (!mw.ShotCoverCycle()) { failures++; lines.Add("FALHOU: ciclo da capa em Mídia"); }
                 mw.ShotLyrics();
                 mw.UpdateLayout();
                 string lp = Shot.Save((FrameworkElement)mw.Content, mw.Width, mw.Height, shot.Dir, $"fixture-dpi{dpi}-lyrics", sc);
@@ -843,6 +1104,7 @@ public partial class App : Application
                            && hi.Height == (int)Math.Ceiling(hw.Height * sc) && hi.Ink >= 0.05;
                 if (!hok) failures++;
                 lines.Add($"{dpi,3}% · início · {row} | tinta {hi.Ink:P0}{(hok ? "" : "  FALHOU")}");
+                if (!hw.ShotCoverCycle()) { failures++; lines.Add("FALHOU: ciclo da capa no Início"); }
                 hw.Close();
 
                 // 2) Moldura do espelho: 4:3 e 16:9, cada uma com a proporção do quadro, sem corte nem faixa.

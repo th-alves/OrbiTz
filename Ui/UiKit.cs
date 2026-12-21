@@ -166,9 +166,7 @@ public static class K
 
     static Style MakeButtonStyle(bool ghost)
     {
-        string hover = ghost
-            ? "<Setter TargetName=\"bd\" Property=\"Background\" Value=\"#1AFFFFFF\"/>"
-            : "<Setter TargetName=\"bd\" Property=\"Opacity\" Value=\"0.85\"/>";
+        var feedback = ghost ? RowHover : Ink;
         string xaml = $$"""
 <Style {{Ns}} TargetType="Button">
   <Setter Property="Foreground" Value="White"/>
@@ -182,14 +180,25 @@ public static class K
   <Setter Property="Template">
     <Setter.Value>
       <ControlTemplate TargetType="Button">
-        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding Tag}" Padding="{TemplateBinding Padding}" RenderTransformOrigin="0.5,0.5">
-          <Border.RenderTransform><ScaleTransform x:Name="sc"/></Border.RenderTransform>
-          <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+        <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding Tag}">
+          <Grid>
+            <Border x:Name="feedback" IsHitTestVisible="False" CornerRadius="{TemplateBinding Tag}" Background="{{feedback}}" Opacity="0"/>
+            <Border Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+          </Grid>
         </Border>
-        <!-- O "apertar" saiu do template: era storyboard com To sem From (saltava ao reentrar).
-             Agora é Interaction.Press, uma mola com posse que parte do valor atual. -->
         <ControlTemplate.Triggers>
-          <Trigger Property="IsMouseOver" Value="True">{{hover}}</Trigger>
+          <Trigger Property="IsMouseOver" Value="True">
+            <Setter TargetName="feedback" Property="Opacity" Value="{{(ghost ? "0.6" : "0.10")}}"/>
+          </Trigger>
+          <Trigger Property="IsPressed" Value="True">
+            <Setter TargetName="feedback" Property="Opacity" Value="{{(ghost ? "1" : "0.18")}}"/>
+          </Trigger>
+          <Trigger Property="IsEnabled" Value="False">
+            <Setter TargetName="feedback" Property="Opacity" Value="0"/>
+            <Setter TargetName="bd" Property="Opacity" Value="0.4"/>
+          </Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate>
     </Setter.Value>
@@ -314,6 +323,7 @@ public static class K
     };
 
     /// <summary>Corpo do rótulo e do título de cartão: 18 px a 125% (medido na referência congelada).</summary>
+    public const double ButtonLabelSize = 12, CompactTitleSize = 13;
     public const double LabelSize = 14.4, TitleSize = 14.4;
 
     /// <summary>Altura da caixa de linha dos rótulos de controle. Zero = a caixa natural da fonte.
@@ -431,7 +441,7 @@ public static class K
         return b;
     }
 
-    public static Button TextBtn(string text, Action click, bool accent = false, double size = 12)
+    public static Button TextBtn(string text, Action click, bool accent = false, double size = ButtonLabelSize)
     {
         // Altura fixa de 28 DIP (35 px a 125%) e rótulo K.Lbl: a caixa de linha é que centraliza, não o padding
         // vertical — era ele que deixava o texto 2 px alto nos botões de ação ("Limpar histórico", "Downloads").
@@ -444,7 +454,7 @@ public static class K
             BorderThickness = new Thickness(1), BorderBrush = Brushes.Transparent,
             Background = accent ? White : Card, Content = Lbl(text, size, accent ? Ink : Fg, true)
         };
-        AutomationProperties.SetName(b, text);
+        FK.Accessible(b, text);
         Interaction.Press(b);
         b.Click += (_, _) => click();
         return b;
@@ -516,17 +526,19 @@ public static class K
     /// </summary>
     public static Grid PageHead(string icon, string title, string? meta = null, UIElement? right = null)
     {
-        var head = new Grid { Margin = new Thickness(4, 0, 4, 10) };
-        var left = new StackPanel { Orientation = Orientation.Horizontal };
-        left.Children.Add(Ico.Make(icon, 15, Fg, 1.8));
-        left.Children.Add(T(title, 13, Fg, true).M(8, 0, 0, 0).Vc());
-        if (meta is { Length: > 0 }) left.Children.Add(T(meta, 11.5, Muted).M(9, 1, 0, 0).Vc());
+        var head = K.Cols("*", "auto");
+        head.Margin = new Thickness(4, 0, 4, 10);
+        var left = K.Cols("auto", "*", "auto");
+        if (right != null) left.Margin = new Thickness(0, 0, GapLabel, 0);
+        left.Children.Add(Ico.Make(icon, 14, Fg, 1.8).Vc());
+        left.Children.Add(T(title, CompactTitleSize, Fg, true).M(7, 0, 0, 0).Vc().At(col: 1));
+        if (meta is { Length: > 0 }) left.Children.Add(T(meta, 11.5, Muted).M(9, 1, 0, 0).Vc().At(col: 2));
         head.Children.Add(left);
         if (right != null)
         {
             ((FrameworkElement)right).HorizontalAlignment = HorizontalAlignment.Right;
             ((FrameworkElement)right).VerticalAlignment = VerticalAlignment.Center;
-            head.Children.Add(right);
+            head.Children.Add(right.At(col: 1));
         }
         return head;
     }
@@ -721,7 +733,7 @@ public static class SmoothScroll
 }
 
 /// <summary>Pill-shaped slider with gradient fill. `Changed` dispara em toda mudança: arraste, setas, leitor de tela.</summary>
-public sealed class PillSlider : FrameworkElement
+public sealed class PillSlider : FrameworkElement, IFrameSink
 {
     /// <summary>Passo das setas; `Jump` é o passo com Shift e o de PageUp/PageDown.</summary>
     const double Step = 0.02, Jump = 0.10;
@@ -734,7 +746,14 @@ public sealed class PillSlider : FrameworkElement
     public bool ReadOnly
     {
         get => _ro;
-        set { _ro = value; Focusable = !value; KeyboardNavigation.SetIsTabStop(this, !value); Cursor = value ? Cursors.Arrow : Cursors.Hand; }
+        set
+        {
+            _ro = value;
+            Focusable = !value;
+            KeyboardNavigation.SetIsTabStop(this, !value);
+            Cursor = value ? Cursors.Arrow : Cursors.Hand;
+            if (_snake) { SyncFlow(); InvalidateVisual(); }
+        }
     }
     public event Action<double>? Changed;
     Brush _fill = K.AccentGradient;
@@ -742,7 +761,18 @@ public sealed class PillSlider : FrameworkElement
     bool _showThumb;
     public bool ShowThumb { get => _showThumb; set { _showThumb = value; InvalidateVisual(); } }
     /// <summary>Espessura do trilho (6 por padrão; as Configurações pedem o trilho fino da referência).</summary>
-    public double TrackHeight { get; set; } = 6;
+    public double TrackHeight
+    {
+        get => _trackHeight;
+        set
+        {
+            if (_trackHeight == value) return;
+            _trackHeight = value;
+            if (_snake) SyncFlow();
+            InvalidateVisual();
+        }
+    }
+    double _trackHeight = 6;
     /// <summary>Raio do thumb branco (6 por padrão).</summary>
     public double ThumbRadius { get; set; } = 6;
     /// <summary>Halo lime em volta do thumb (true por padrão; as Configurações usam só a bolinha branca).</summary>
@@ -750,35 +780,192 @@ public sealed class PillSlider : FrameworkElement
     /// <summary>Cor do "bolinha" (por padrão branca); a página de Mídia usa a cor da capa.</summary>
     public Brush ThumbBrush { get; set; } = K.White;
 
+    // ---- efeito "cobrinha" (barras de progresso somente leitura) ----
+    const double WaveStep = Tz.Snake.Wavelength / 16;
+    const double FlatAt = 0.999;
+    readonly PathGeometry _waveGeo = new();
+    readonly PathFigure _waveFig = new() { IsClosed = false, IsFilled = false };
+    readonly PolyLineSegment _waveSeg = new();
+    readonly Pen _wavePen = new(Brushes.White, 1) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+    const double FrameInterval = 1.0 / 30;
+    double _elapsed;
+    bool _attached;
+    bool _snake, _flowing;
+
+    /// <summary>Primeiro argumento da ondulação (0..1): o laço contínuo escreve aqui a cada quadro.</summary>
+    public static readonly DependencyProperty WavePhaseProperty = DependencyProperty.Register(
+        nameof(WavePhase), typeof(double), typeof(PillSlider),
+        new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public double WavePhase { get => (double)GetValue(WavePhaseProperty); set => SetValue(WavePhaseProperty, value); }
+
+    /// <summary>Desenha o preenchimento como uma linha ondulada que se achata ao chegar em 100%.</summary>
+    public bool Snake
+    {
+        get => _snake;
+        set
+        {
+            if (_snake == value) return;
+            _snake = value;
+            InvalidateVisual(); SyncFlow();
+        }
+    }
+
+    void OnSettingsChanged() => SyncFlow();
+
+    /// <summary>Liga o laço contínuo da onda (a página abre/fecha conforme toca, fica visível e respeita as animações).</summary>
+    public bool Flowing
+    {
+        get => _flowing;
+        set { if (_flowing == value) return; _flowing = value; SyncFlow(); }
+    }
+
+    internal static bool MediaMotionEnabled(bool shown) =>
+        shown && Svc.Media.HasSession && Svc.Media.Playing && Settings.Current.Animations
+        && !SystemMotion.Snap && IslandWindow.Instance?.RenderOnly != true;
+
+    internal static double WaveAmplitude(double progress, double width, double height, double trackHeight)
+    {
+        double h = Math.Clamp(trackHeight, 1, 20);
+        if (!(progress > 0.0005 && progress < FlatAt && progress * width > h)) return 0;
+        double span = Math.Min(progress * width, width - h / 2) - h / 2;
+        if (span <= WaveStep) return 0;
+        double amp = Math.Min(h * 0.7, (height - h) / 2) * Math.Min(1, (1 - progress) / Tz.Snake.Taper);
+        return amp >= 0.04 ? amp : 0;
+    }
+
+    void SyncFlow()
+    {
+        bool active = _snake && _ro && _flowing && IsLoaded && IsVisible
+            && WaveAmplitude(_v, ActualWidth, ActualHeight, TrackHeight) > 0
+            && Settings.Current.Animations && !SystemMotion.Snap && IslandWindow.Instance?.RenderOnly != true;
+        if (active != _attached)
+        {
+            _attached = active;
+            _elapsed = 0;
+            if (active) MotionHost.Attach(this);
+            else MotionHost.Detach(this);
+        }
+        if (_snake && (!Settings.Current.Animations || SystemMotion.Snap) && WavePhase != 0) WavePhase = 0;
+    }
+
+    double IFrameSink.MinInterval => FrameInterval;
+
+    bool IFrameSink.Step(double dt)
+    {
+        if (!_attached) return false;
+        _elapsed += dt;
+        if (_elapsed >= FrameInterval)
+        {
+            int frames = (int)(_elapsed / FrameInterval);
+            double elapsed = frames * FrameInterval;
+            _elapsed -= elapsed;
+            WavePhase = (WavePhase + elapsed / Tz.Snake.Period) % 1;
+        }
+        return true;
+    }
+
     public PillSlider()
     {
         Height = 22; Cursor = Cursors.Hand;
         FK.Focusable(this, null);      // foco, tab stop e o anel; o nome chega de `Named(...)`, no ponto de uso
+        _waveFig.Segments.Add(_waveSeg);
+        _waveGeo.Figures.Add(_waveFig);
+        // A página pode ser descartada ao recolher (PageCache): o ajuste global só segura o laço enquanto
+        // o controle está na árvore; a página também avisa quando Animations/Reduced mudam (Shown/Hidden).
+        Loaded += (_, _) =>
+        {
+            Settings.Changed -= OnSettingsChanged;
+            Settings.Changed += OnSettingsChanged;
+            SyncFlow();
+        };
+        Unloaded += (_, _) =>
+        {
+            Settings.Changed -= OnSettingsChanged;
+            if (_attached) MotionHost.Detach(this);
+            _attached = false;
+        };
+        SizeChanged += (_, _) => { if (_snake) SyncFlow(); };
+        IsVisibleChanged += (_, _) => SyncFlow();
     }
 
     public double Value
     {
         get => _v;
-        set { value = Math.Clamp(value, 0, 1); if (Math.Abs(value - _v) > 0.0005 && !_drag) { _v = value; InvalidateVisual(); } }
+        set
+        {
+            value = double.IsFinite(value) ? Math.Clamp(value, 0, 1) : 0;
+            if (!_drag && value != _v && (_snake || Math.Abs(value - _v) > 0.0005))
+            {
+                _v = value;
+                InvalidateVisual();
+                if (_snake && _flowing) SyncFlow();   // mudanças de preferência/visibilidade também param o laço
+            }
+        }
     }
 
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = Math.Clamp(TrackHeight, 1, 20), y = (ActualHeight - h) / 2, r = Math.Max(1, ThumbRadius);
-        dc.DrawRoundedRectangle(K.Track, null, new Rect(0, y, w, h), h / 2, h / 2);
+        double trackStart = _snake && _ro ? _v * w : 0;
+        if (trackStart < w)
+            dc.DrawRoundedRectangle(K.Track, null, new Rect(trackStart, y, w - trackStart, h), h / 2, h / 2);
         // A barra de leitura (o progresso) não tem ponto: em 0:00 ele parecia um botão para arrastar, e não dá para
         // mover. Nas barras que o usuário move o mínimo continua: o disco é o único indicador de posição delas
         // (Volume e Brilho não têm thumb) e, sem ele, em 0% sobrava um trilho vazio, sem onde pegar.
         double fw = _ro ? _v * w : Math.Max(h, _v * w);
-        if (fw > 0) dc.DrawRoundedRectangle(Fill, null, new Rect(0, y, fw, h), h / 2, h / 2);
+        double thumbY = ActualHeight / 2;
+        if (_snake && _ro) DrawSnake(dc, w, h, y);
+        else if (fw > 0) dc.DrawRoundedRectangle(Fill, null, new Rect(0, y, fw, h), h / 2, h / 2);
         if (_showThumb)
         {
             double lo = Math.Min(r + 1, w / 2), hi = Math.Max(lo, w - r - 1);   // controle estreito: sem máximo negativo
-            var c = new Point(Math.Clamp(_v * w, lo, hi), ActualHeight / 2);
+            double half = Halo ? r + 4 : r;
+            double tLo = Math.Min(half + 1, ActualHeight / 2), tHi = Math.Max(tLo, ActualHeight - half - 1);
+            var c = new Point(Math.Clamp(_v * w, lo, hi), Math.Clamp(thumbY, tLo, tHi));
             // Halo lime + bolinha branca: o indicador lê como peça física, sem borda dura.
             if (Halo) dc.DrawEllipse(K.AccentGlow, null, c, r + 4, r + 4);
             dc.DrawEllipse(ThumbBrush, null, c, r, r);
         }
+    }
+
+    /// <summary>
+    /// Preenchimento ondulado: linha central com senoide e amplitude que suaviza no começo, acompanha o
+    /// progresso e zera nos últimos 14% (em 100% vira o preenchimento reto de sempre).
+    /// </summary>
+    void DrawSnake(DrawingContext dc, double w, double h, double y)
+    {
+        double p = Math.Clamp(_v, 0, 1);
+        if (p <= 0.0005) return;
+        double fw = p * w;
+        double cy = ActualHeight / 2;
+        double amp = WaveAmplitude(p, w, ActualHeight, h);
+        if (amp == 0)
+        {
+            dc.DrawRoundedRectangle(Fill, null, new Rect(0, y, fw, h), h / 2, h / 2);
+            return;
+        }
+        double x0 = h / 2, x1 = Math.Min(fw, w - h / 2);
+        double span = x1 - x0;
+        double k = 2 * Math.PI / Tz.Snake.Wavelength;
+        double phase = WavePhase * 2 * Math.PI;
+        // Amostragem fixa em DIPs: o avanço da faixa não desloca as cristas.
+        int count = (int)Math.Ceiling(span / WaveStep);
+        var points = _waveSeg.Points;
+        while (points.Count < count) points.Add(new Point());
+        while (points.Count > count) points.RemoveAt(points.Count - 1);
+        _waveFig.StartPoint = new Point(x0, cy);
+        for (int i = 0; i < count; i++)
+        {
+            double x = Math.Min(x1, x0 + (i + 1) * WaveStep);
+            double ramp = Math.Clamp(Math.Min(x - x0, x1 - x) / Tz.Snake.StartRamp, 0, 1);
+            double a = amp * ramp * ramp * (3 - 2 * ramp);
+            double dy = a * Math.Sin((x - x0) * k - phase);
+            points[i] = new Point(x, cy + dy);
+        }
+        _wavePen.Brush = Fill;
+        _wavePen.Thickness = h;
+        dc.DrawGeometry(null, _wavePen, _waveGeo);
     }
 
     void Set(Point p) => Apply(p.X / Math.Max(1, ActualWidth));
@@ -787,6 +974,7 @@ public sealed class PillSlider : FrameworkElement
     void Apply(double v)
     {
         _v = Math.Clamp(v, 0, 1);
+        if (_snake && _flowing) SyncFlow();
         InvalidateVisual();
         Changed?.Invoke(_v);
     }
@@ -1116,6 +1304,39 @@ public abstract class PageBase : IPage
     public virtual bool KeepOpen => false;
     /// <summary>Elemento que recebe o portador do matched geometry (o ícone/tempo recolhido viaja até ele).</summary>
     public virtual FrameworkElement? Hero => null;
+    /// <summary>Animações ligadas, sem redução de movimento do Windows e com desenho real (fora do --shot).</summary>
+    protected static bool MotionOn => Settings.Current.Animate && IslandWindow.Instance?.RenderOnly != true;
     /// <summary>Elementos que entram em cascata quando a página aparece (padrão: cartões e blocos de primeiro nível).</summary>
     public virtual IEnumerable<FrameworkElement> RevealTargets => Motion.Targets(Root);
+}
+
+// A aba pode continuar selecionada enquanto o Windows oculta ou suspende a ilha.
+// Só páginas com atualizações visuais periódicas participam desta pausa.
+public abstract class PollingPage : PageBase
+{
+    bool _selected;
+    protected internal bool Polling { get; private set; }
+
+    public sealed override void Shown()
+    {
+        _selected = true;
+        SyncPolling((Window.GetWindow(View) as IslandWindow ?? IslandWindow.Instance)?.CanPollPages ?? true);
+    }
+
+    public sealed override void Hidden()
+    {
+        _selected = false;
+        SyncPolling(false);
+    }
+
+    internal void SyncPolling(bool available)
+    {
+        bool run = _selected && available;
+        if (Polling == run) return;
+        Polling = run;
+        if (run) StartPolling(); else StopPolling();
+    }
+
+    protected abstract void StartPolling();
+    protected abstract void StopPolling();
 }

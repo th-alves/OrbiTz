@@ -36,7 +36,7 @@ public static class Dpapi
         {
             Marshal.Copy(plain, 0, input.Data, plain.Length);
             if (!CryptProtectData(ref input, "TzIsland", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, UIForbidden, out var output))
-                throw new InvalidOperationException("CryptProtectData falhou: " + Marshal.GetLastWin32Error());
+                throw Failure("CryptProtectData", Marshal.GetLastWin32Error());
             try { return Copy(output); }
             finally { if (output.Data != IntPtr.Zero) LocalFree(output.Data); }
         }
@@ -51,11 +51,17 @@ public static class Dpapi
         {
             Marshal.Copy(cipher, 0, input.Data, cipher.Length);
             if (!CryptUnprotectData(ref input, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, UIForbidden, out var output))
-                throw new InvalidOperationException("CryptUnprotectData falhou: " + Marshal.GetLastWin32Error());
+                throw Failure("CryptUnprotectData", Marshal.GetLastWin32Error());
             try { return Copy(output); }
             finally { if (output.Data != IntPtr.Zero) LocalFree(output.Data); }
         }
         finally { Marshal.FreeHGlobal(input.Data); }
+    }
+
+    static InvalidOperationException Failure(string operation, int code)
+    {
+        var cause = new System.ComponentModel.Win32Exception(code);
+        return new InvalidOperationException($"{operation} falhou: {code} ({cause.Message})", cause);
     }
 
     static byte[] Copy(DataBlob b)

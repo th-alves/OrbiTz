@@ -42,11 +42,12 @@ public sealed class FileTrayService
     void Rewatch()
     {
         var s = Settings.Current;
-        Setup(ref _dl, s.WatchDownloads, s.DownloadsPath, "Downloads");
+        bool enabled = s.IsOn("clipboard");
+        Setup(ref _dl, enabled && s.WatchDownloads, s.DownloadsPath, "Downloads");
         string? directory = s.ShowDownloadProgress ? _dl?.Files.Path : null;
         if (Svc.Downloads.Reconfigure(directory) && directory != null && _dl != null)
             Svc.Downloads.Wake(_dl.Lifetime.Token); // também detecta o que já estava na pasta ao abrir
-        Setup(ref _ss, s.WatchScreenshots, s.ScreenshotsPath, "Capturas de tela");
+        Setup(ref _ss, enabled && s.WatchScreenshots, s.ScreenshotsPath, "Capturas de tela");
     }
 
     void StopWatch(ref Watch? watch)
@@ -130,7 +131,7 @@ public sealed class FileTrayService
                 token.ThrowIfCancellationRequested();
                 var published = await Ui.InvokeAsync(() =>
                 {
-                    if (token.IsCancellationRequested || !File.Exists(path)) return false;
+                    if (token.IsCancellationRequested || !Settings.Current.IsOn("clipboard") || !File.Exists(path)) return false;
                     Add(path, true, origin);
                     if (origin == "Downloads") Svc.Downloads.Completed(path, token: token);
                     Hub.Notify(origin, origin == "Downloads" ? "Novo download" : "Nova captura", System.IO.Path.GetFileName(path));
@@ -152,7 +153,7 @@ public sealed class FileTrayService
 
     public void Add(string path, bool auto = false, string origin = "Manual")
     {
-        if (Items.Any(i => string.Equals(i.Path, path, StringComparison.OrdinalIgnoreCase))) return;
+        if (!Settings.Current.IsOn("clipboard") || Items.Any(i => string.Equals(i.Path, path, StringComparison.OrdinalIgnoreCase))) return;
         var t = new TrayFile { Path = path, Auto = auto, Origin = origin };
         Items.Insert(0, t);
         while (Items.Count > 60) Items.RemoveAt(Items.Count - 1);

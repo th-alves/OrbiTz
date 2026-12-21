@@ -38,7 +38,7 @@ public sealed class AmbienceService
     public int FadeMinutes
     {
         get => S.AmbienceFadeMinutes;
-        set { S.AmbienceFadeMinutes = value; Settings.Save(); Rearm(); Changed?.Invoke(); }
+        set { S.AmbienceFadeMinutes = value; Settings.Save(); Rearm(); SyncTimer(); Changed?.Invoke(); }
     }
 
     /// <summary>Segundos que faltam para o fade-out, ou null se não houver timer armado.</summary>
@@ -55,6 +55,7 @@ public sealed class AmbienceService
         }
         if (_on.Count > 0 && _fadeAt == null) Rearm();
         if (_on.Count == 0) _fadeAt = null;
+        SyncTimer();
         Changed?.Invoke();
     }
 
@@ -69,6 +70,7 @@ public sealed class AmbienceService
     {
         foreach (var id in _on.ToList()) _mix.Layers[id].Target = 0;
         _on.Clear(); _fadeAt = null; CancelFade();
+        SyncTimer();
         Changed?.Invoke();
     }
 
@@ -93,15 +95,24 @@ public sealed class AmbienceService
             catch (Exception e) { Log.Write(e); _out?.Dispose(); _out = null; }
         }
         else if (_out.PlaybackState != PlaybackState.Playing) _out.Play();
-        _t.Start();
     }
+
+    internal static bool NeedsTick(DateTime? fadeAt, bool fading, int activeLayers, bool outputOpen) =>
+        fadeAt != null || fading || (activeLayers == 0 && outputOpen);
+
+    void SyncTimer() => _t.IsEnabled = NeedsTick(_fadeAt, _fading, _on.Count, _out != null);
 
     void Tick()
     {
         if (_fadeAt != null && !_fading && DateTime.Now >= _fadeAt) { _fading = true; _mix.FadeTarget = 0f; }
         if (_fading && _mix.FadeDone) { StopAll(); }
         // nada tocando e tudo já silenciou (fade das camadas terminou): fecha o dispositivo de saída
-        if (_on.Count == 0 && !_mix.AnyAudible) { CloseOutput(); _t.Stop(); }
+        if (_on.Count == 0 && !_mix.AnyAudible)
+        {
+            CloseOutput();
+            if (_fading) CancelFade();
+            SyncTimer();
+        }
         if (_fadeAt != null) Changed?.Invoke();       // atualiza a contagem regressiva na tela
     }
 

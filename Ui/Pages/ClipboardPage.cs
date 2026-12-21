@@ -1,50 +1,61 @@
 namespace TzIsland;
 
 /// <summary>
-/// Prateleira (área de transferência) no layout do app de referência: barra superior com o título, caixa
-/// tracejada enquanto está vazia e cartões dos itens copiados quando há conteúdo. Clique copia de volta,
-/// duplo clique cola na janela que estava ativa e o alfinete fixa o item.
+/// Painel Prateleira (área de transferência) do ambiente unificado Prateleira/Arquivos: caixa tracejada
+/// enquanto está vazia e cartões dos itens copiados quando há conteúdo. Clique copia de volta, duplo clique
+/// cola na janela que estava ativa e o alfinete fixa o item.
 /// </summary>
-public sealed class ClipboardPage : PageBase
+sealed class ClipboardPanel : Grid
 {
-    readonly AyaHeader _header;
     readonly StackPanel _list = new();
     readonly Border _empty;
+    bool _shown;
 
-    public ClipboardPage()
+    public event Action<bool>? CanClearChanged;
+
+    public ClipboardPanel()
     {
-        _header = new AyaHeader("Prateleira", AyaKit.TitleLeft("clipboard", "Prateleira"),
-            AyaKit.Circle("trash", "Limpar histórico (mantém os fixados)", () => Svc.Clipboard.ClearUnpinned(), 26, K.CardStrong, K.Dim, 13));
-        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
-        Root.Children.Add(_header.M(4, 2, 4, 0));
+        // A saída ainda pode desenhar os cartões até o fim da transição.
+        IsVisibleChanged += (_, _) => ReleaseHiddenCards();
+        RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        // Estado vazio: caixa tracejada com o ícone e o texto central (como a referência).
-        var emptyIn = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var ic = Ico.Make("clipboard", 24, K.Muted, 1.5);
-        ic.HorizontalAlignment = HorizontalAlignment.Center;
-        emptyIn.Children.Add(ic);
-        var lbl = K.T("O texto copiado aparece aqui", 12, K.Dim);
-        lbl.HorizontalAlignment = HorizontalAlignment.Center;
-        emptyIn.Children.Add(lbl.M(0, 10, 0, 0));
-        var hint = K.T("Copie algo (Ctrl+C) e o item aparece nesta prateleira.", 10, K.Muted);
-        hint.HorizontalAlignment = HorizontalAlignment.Center;
-        emptyIn.Children.Add(hint.M(0, 4, 0, 0));
-        _empty = AyaKit.Dashed(emptyIn);
+        _empty = AyaKit.Dashed(AyaKit.EmptyState(Ico.Make("clipboard", 28, K.Dim, 1.4),
+            "Prateleira vazia", "Copie textos, imagens ou arquivos com Ctrl+C."));
         _empty.Margin = new Thickness(4, 8, 4, 6);
 
         var host = new Grid { Margin = new Thickness(4, 8, 4, 0) };
         host.Children.Add(K.Scroll(_list));
         host.Children.Add(_empty);
-        Root.Children.Add(host.At(row: 1));
+        Children.Add(host.At(row: 0));
 
-        Root.Children.Add(K.T("Clique copia · duplo clique cola · o alfinete fixa o item (só os fixados ficam salvos no disco)", 9.5, K.Faint).M(6, 4, 4, 2).At(row: 2));
-        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        var footer = K.T("Clique para copiar · Duplo clique para colar · Só os fixados ficam salvos no disco.", 9.5, K.Faint);
+        footer.TextWrapping = TextWrapping.Wrap;
+        Children.Add(footer.M(6, 4, 4, 2).At(row: 1));
     }
 
-    public override void Shown() { _header.Start(); Svc.Clipboard.Changed += OnChanged; Rebuild(); }
-    public override void Hidden() { _header.Stop(); Svc.Clipboard.Changed -= OnChanged; }
-    void OnChanged() => Application.Current.Dispatcher.InvokeAsync(Rebuild);
+    public void Shown()
+    {
+        if (_shown) return;
+        _shown = true;
+        Svc.Clipboard.Changed += OnChanged;
+        Rebuild();
+    }
+
+    public void Hidden()
+    {
+        if (!_shown) return;
+        _shown = false;
+        Svc.Clipboard.Changed -= OnChanged;
+        ReleaseHiddenCards();
+    }
+
+    void ReleaseHiddenCards()
+    {
+        if (!_shown && !IsVisible) _list.Children.Clear();
+    }
+
+    void OnChanged() => Application.Current.Dispatcher.InvokeAsync(() => { if (_shown) Rebuild(); });
 
     void Rebuild()
     {
@@ -52,6 +63,7 @@ public sealed class ClipboardPage : PageBase
         var all = Svc.Clipboard.Items.ToList();
         var pinned = all.Where(x => x.Pinned).ToList();
         var recent = all.Where(x => !x.Pinned).ToList();
+        CanClearChanged?.Invoke(recent.Count > 0);
         _empty.Visibility = all.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (all.Count == 0) return;
         Section("FIXADOS", pinned);
@@ -135,6 +147,7 @@ public sealed class ClipboardPage : PageBase
             e.Handled = true;
             if (e.ClickCount >= 2) { PasteSoon(); return; }
             if (!Svc.Clipboard.Copy(it)) return;
+            IslandWindow.Instance?.PulseNav("clipboard");
             MotionEngine.To(done, UIElement.OpacityProperty, 1, Tz.Springs.Fade, 0,
                 () => MotionEngine.To(done, UIElement.OpacityProperty, 0, Tz.Springs.Fade, 0.55));
         };

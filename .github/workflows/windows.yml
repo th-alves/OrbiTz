@@ -30,6 +30,11 @@ jobs:
       - name: O app abre (smoke, offscreen)
         run: dotnet run --project TzIsland.csproj -c Release --no-build -- --smoke
 
+      # Estabilidade: repete a volta completa pela ilha (páginas, estados, estilos e temas) em memória e
+      # reprova crescimento de handles/heap ou erro novo. Offscreen, como o smoke.
+      - name: Estabilidade (soak, offscreen)
+        run: dotnet run --project TzIsland.csproj -c Release --no-build -- --soak
+
       # Matriz de DPI (4 densidades x Clássico/Flutuante) sem abrir janela: o harness usa RenderOnly,
       # então nada pisca no desktop e a tela não é capturada. Cada caso é conferido pelo tamanho em
       # pixels e pela fração de pixels desenhados; sai com código 1 se algum sair em branco.
