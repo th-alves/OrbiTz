@@ -22,6 +22,60 @@ public sealed class BatteryRing : FrameworkElement, IFrameSink
 
     public double Thickness { get; set; } = 3.6;
 
+    // Respiração dos LEDs: 20 FPS é suave para 0,4 Hz e evita acordar o vsync quando é o único consumidor.
+    public double MinInterval => 1.0 / 20;
+
+    // Geometrias dos segmentos em cache: só mudam quando o tamanho/espessura muda. Antes cada quadro
+    // criava 24 StreamGeometry e 48 Pen/Brush diferentes.
+    Geometry[]? _arcs;
+    (double w, double h, double t) _arcKey = (-1, -1, -1);
+    readonly Dictionary<int, (Pen main, Pen glow)> _penCache = new();
+    Pen? _trackPen;
+    double _penThickness = -1;
+
+    static Pen MakePen(Color c, double t)
+    {
+        var br = new SolidColorBrush(c);
+        br.Freeze();
+        var p = new Pen(br, t) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        p.Freeze();
+        return p;
+    }
+
+    void SyncPens(double t)
+    {
+        if (Math.Abs(_penThickness - t) < 0.001 && _trackPen != null) return;
+        _penThickness = t;
+        _trackPen = MakePen(Colors.White, t);
+        _penCache.Clear();
+    }
+
+    (Pen main, Pen glow) PenFor(double level, double t)
+    {
+        int key = (int)Math.Round(Math.Clamp(level, 0, 1) * 32);
+        if (_penCache.TryGetValue(key, out var pair)) return pair;
+        var col = LevelColor(key / 32.0);
+        pair = (MakePen(Color.FromRgb(col.R, col.G, col.B), t), MakePen(Color.FromArgb(70, col.R, col.G, col.B), t + 4.5));
+        _penCache[key] = pair;
+        return pair;
+    }
+
+    void SyncArcs(double w, double h, double t)
+    {
+        if (_arcs != null && Math.Abs(_arcKey.w - w) < 0.01 && Math.Abs(_arcKey.h - h) < 0.01 && Math.Abs(_arcKey.t - t) < 0.01) return;
+        _arcKey = (w, h, t);
+        var c = new Point(w / 2, h / 2);
+        double r = Math.Min(w, h) / 2 - t / 2 - 2.2;
+        var arr = new Geometry[Segs];
+        double step = 360.0 / Segs, sweep = step - Gap;
+        for (int i = 0; i < Segs; i++)
+        {
+            double a0 = -90 + i * step + Gap / 2, a1 = a0 + sweep;
+            arr[i] = Arc(c, r, a0, a1);
+        }
+        _arcs = arr;
+    }
+
     public BatteryRing(UIElement icon)
     {
         _icon = icon;
@@ -89,37 +143,53 @@ public sealed class BatteryRing : FrameworkElement, IFrameSink
     {
         double w = ActualWidth, h = ActualHeight;
         if (w <= 0 || h <= 0) return;
+        double t = Thickness;
+        SyncArcs(w, h, t);
+        SyncPens(t);
         var c = new Point(w / 2, h / 2);
-        double r = Math.Min(w, h) / 2 - Thickness / 2 - 2.2;
+        double r = Math.Min(w, h) / 2 - t / 2 - 2.2;
 
         // fundo do círculo (mesmo tom dos outros ícones da seção)
-        dc.DrawEllipse(K.Track, null, c, r - Thickness / 2 - 2.6, r - Thickness / 2 - 2.6);
+        dc.DrawEllipse(K.Track, null, c, r - t / 2 - 2.6, r - t / 2 - 2.6);
 
         double v = Math.Clamp(_v.Value, 0, 1.04), on = Math.Clamp(_on.Value, 0, 1);
         int lit = _target < 0 ? 0 : (int)Math.Round(v * Segs);
         if (_target > 0 && lit == 0 && v > 0.004) lit = 1;            // 1–4% ainda mostra um LED
-        var col = LevelColor(_target < 0 ? 0 : Math.Min(1, v));
+        var arcs = _arcs!;
 
-        double step = 360.0 / Segs, sweep = step - Gap;
-        for (int i = 0; i < Segs; i++)
+        // Apagados: um PushOpacity por grupo reutiliza o mesmo lápis branco congelado.
+        double trackA = 0.10 + 0.06 * on;
+        if (trackA > 0.004)
         {
-            double a0 = -90 + i * step + Gap / 2, a1 = a0 + sweep;
-            var geo = Arc(c, r, a0, a1);
-            bool isLit = i < lit;
-            if (!isLit)
+            dc.PushOpacity(Math.Min(1, trackA));
+            for (int i = lit; i < Segs; i++) dc.DrawGeometry(null, _trackPen, arcs[i]);
+            dc.Pop();
+        }
+        if (lit <= 0) return;
+        var (mainPen, glowPen) = PenFor(_target < 0 ? 0 : Math.Min(1, v), t);
+        double pulse = _target < 0.15 ? _pulse : 1;
+        double full = on * pulse;
+        if (lit > 1 && full > 0.004)
+        {
+            dc.PushOpacity(Math.Min(1, full));
+            for (int i = 0; i < lit - 1; i++)
             {
-                dc.DrawGeometry(null, Pen(Color.FromArgb((byte)(255 * (0.10 + 0.06 * on)), 255, 255, 255), Thickness), geo);
-                continue;
+                dc.DrawGeometry(null, glowPen, arcs[i]);
+                dc.DrawGeometry(null, mainPen, arcs[i]);
             }
-            // o LED da "ponta" acende mais forte conforme a fração; os anteriores ficam cheios
-            double head = i == lit - 1 ? Math.Clamp(v * Segs - i, 0.35, 1) : 1;
-            double a = on * head * (_target < 0.15 ? _pulse : 1);
-            dc.DrawGeometry(null, Pen(Color.FromArgb((byte)(70 * a), col.R, col.G, col.B), Thickness + 4.5), geo);   // brilho
-            dc.DrawGeometry(null, Pen(Color.FromArgb((byte)(255 * a), col.R, col.G, col.B), Thickness), geo);
+            dc.Pop();
+        }
+        // o LED da "ponta" acende mais forte conforme a fração; os anteriores ficam cheios
+        double head = Math.Clamp(v * Segs - (lit - 1), 0.35, 1);
+        double a = full * head;
+        if (a > 0.004)
+        {
+            dc.PushOpacity(Math.Min(1, a));
+            dc.DrawGeometry(null, glowPen, arcs[lit - 1]);
+            dc.DrawGeometry(null, mainPen, arcs[lit - 1]);
+            dc.Pop();
         }
     }
-
-    static Pen Pen(Color c, double t) => new(new SolidColorBrush(c), t) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
 
     static Geometry Arc(Point c, double r, double a0, double a1)
     {

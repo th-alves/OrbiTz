@@ -34,6 +34,7 @@ public static class Eco
 
     public static void Stop()
     {
+        if (!_started || _stopped) return;
         _stopped = true;
         _t.Stop();
         _t.Tick -= OnTick;

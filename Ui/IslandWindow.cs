@@ -49,7 +49,11 @@ public sealed partial class IslandWindow : Window, IFrameSink
     /// <summary>Altura da captura guardada para a faixa do cabeçalho (só o topo, não a ilha inteira).</summary>
     const double HeaderBand = BannerHeight + 26;
     readonly Shapes.Rectangle _tint = new(), _sheen = new() { IsHitTestVisible = false };
+    readonly TranslateTransform _sheenShift = new();       // paralaxe do reflexo conforme o cursor (0 no centro)
     readonly Shapes.Path _outline = new() { IsHitTestVisible = false, StrokeThickness = 0.8 };
+    // Borda interna: mesmo contorno da externa, traço 2× e recortada pelo preenchimento → só a metade de dentro aparece,
+    // dando espessura de vidro sem pintar por fora da silhueta.
+    readonly Shapes.Path _innerRim = new() { IsHitTestVisible = false, StrokeThickness = 1.6 };
     // Grão: textura fixa de 96×96 repetida a 3% — quebra o banding do preto e dá sensação de material.
     static readonly Brush GrainBrush = MakeGrain();
     readonly Shapes.Rectangle _grain = new() { IsHitTestVisible = false, Fill = GrainBrush };
@@ -176,8 +180,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
     // Download ao vivo: linha fina no fundo da pílula (indeterminada, pois o navegador não informa o tamanho final)
     readonly Grid _dlBar = new() { Height = 3, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0, 24, 4), Opacity = 0, IsHitTestVisible = false };
     readonly Border _dlTrack = new() { CornerRadius = new CornerRadius(1.5), Background = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)) };
-    readonly Border _dlFill = new() { CornerRadius = new CornerRadius(1.5), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
+    readonly Border _dlFill = new() { CornerRadius = new CornerRadius(1.5), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Stretch };
     readonly TranslateTransform _dlShift = new();
+    readonly ScaleTransform _dlScale = new(0, 1);          // barra cheia em ScaleX: animar largura de layout custava reorganizar o Grid por quadro
     bool _dlRunning, _dlFinishing;
     MotionHandle? _dlSweep;
     readonly TextBlock _aTitle = K.T("", 12.5, Brushes.White, true), _aTime = K.Num("", 12.5, K.Orange);
@@ -212,6 +217,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     readonly Spring _w, _h, _r, _miniO, _bannerO, _expO, _expS, _expY, _dotX;
 
     readonly Dictionary<string, IPage> _pages = new();
+    readonly HashSet<string> _failedPages = new();   // construtor lançou: não repete a tentativa nem o aviso
     readonly Dictionary<string, Button> _navBtns = new();
     readonly Dictionary<string, SolidColorBrush> _navBrush = new();
     readonly Dictionary<string, ScaleTransform> _navScale = new();
@@ -516,6 +522,14 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _layers.Children.Add(_carry);
         _layers.Children.Add(_flyingCover);
         _layers.Children.Add(_outline);
+        _layers.Children.Add(_innerRim);
+        // O reflexo mantém a compensação de escala do palco (_frostScale, do laço acima) e ganha a paralaxe do cursor.
+        var sheenTf = new TransformGroup();
+        sheenTf.Children.Add(_frostScale); sheenTf.Children.Add(_sheenShift);
+        _sheen.RenderTransform = sheenTf;
+        _innerRim.Stroke = InnerRimBrush;
+        _innerRim.StrokeThickness = 1.6;
+        _innerRim.Visibility = Visibility.Collapsed;
         // Medidor interno (Etapa 0): Ctrl+Shift+M alterna tempo de quadro / consumidores ativos.
         _statsBox.Child = _statsText;
         _layers.Children.Add(_statsBox);
@@ -542,7 +556,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _mini.Children.Add(_eyes);
         _mini.RenderTransform = _miniShift;
         // barra de download
-        _dlFill.RenderTransform = _dlShift;
+        var dlTf = new TransformGroup();
+        dlTf.Children.Add(_dlScale); dlTf.Children.Add(_dlShift);
+        _dlFill.RenderTransform = dlTf;
         _dlBar.Children.Add(_dlTrack); _dlBar.Children.Add(_dlFill);
         K.RoundClip(_dlBar, 1.5);
         _mini.Children.Add(_dlBar);
@@ -641,10 +657,10 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _island.MouseEnter += (_, _) => { _collapseT.Stop(); PeekCurious(); if (_st == St.Collapsed && S.ExpandOnHover && !_noExpand) { _hoverT.Interval = TimeSpan.FromMilliseconds(S.HoverDelayMs); _hoverT.Start(); } };
         _island.MouseWheel += OnIslandWheel;
         _island.MouseDown += OnIslandMiddle;
-        _island.MouseLeave += (_, _) => { _hoverT.Stop(); if (_st == St.Expanded) ArmCollapse(); };
+        _island.MouseLeave += (_, _) => { ResetSheen(); _hoverT.Stop(); if (_st == St.Expanded) ArmCollapse(); };
         // No canvas inteiro, não só no corpo: mexer o mouse na barra lateral também é uso (antes a barra não
         // renovava a atividade e a ilha recolhia por inatividade com o ponteiro em cima dela).
-        _root.PreviewMouseMove += (_, _) => { _activity = DateTime.Now; };
+        _root.PreviewMouseMove += (_, e) => { _activity = DateTime.Now; FollowSheen(e.GetPosition(_island)); };
         _island.PreviewMouseDown += OnPreviewDown;
         _island.MouseLeftButtonDown += (_, e) => { _mouseDown = true; _downPos = e.GetPosition(this); };
         _island.MouseMove += OnIslandMove;
@@ -1684,7 +1700,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
                 if (next != null) ShowPage(next, false);
                 else
                 {
-                    if (_pageActive) CurrentPage()?.Hidden();
+                    if (_pageActive && CurrentPage() is { } open) PageHidden(open);
                     HideGuests();
                     _pageHost.Children.Clear(); _pageId = null; _pageActive = false;
                 }
@@ -1696,14 +1712,14 @@ public sealed partial class IslandWindow : Window, IFrameSink
             }
             if (!S.IsOn("dictation"))
             {
-                if (_pages.GetValueOrDefault("dictation") is DictationPage dictation) dictation.Hidden();
+                if (_pages.GetValueOrDefault("dictation") is DictationPage dictation) PageHidden(dictation);
                 if (Svc.Dictation.Requested) _ = Svc.Dictation.StopAsync();
             }
             BuildNav();
             if (_st == St.Expanded && !_pageActive && _pageId is { } restored)
             {
                 ShowPage(restored, false);
-                if (CurrentPage() is { } page) { _pageActive = true; page.Shown(); SyncGuests(); }
+                if (CurrentPage() is { } page) { _pageActive = true; PageShown(page); SyncGuests(); }
             }
         }
         if ((kind & (SettingsChange.Behavior | SettingsChange.Modules)) != 0) RegisterHotkeys();
@@ -1757,7 +1773,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _navHost.Margin = new Thickness(0, 10, 0, 10);
         _navPanel.Margin = new Thickness(0);
         PlaceRail();
-        _backdrop.Width = PageWidth + S.BlurAmount * 2; _backdrop.Height = PageHeight + S.BlurAmount; _backdrop.Margin = new Thickness(0, 0, 0, 0);
+        SyncGlassFrame();
         ApplyLook();
         if (S.Fullscreen != FullscreenMode.Hide) Visibility = Visibility.Visible;
         SyncMotionPause();
@@ -1821,6 +1837,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
                 _outline.Stroke = SpecularRim(72);
                 break;
         }
+        _innerRim.Visibility = glass ? Visibility.Visible : Visibility.Collapsed;
+        ApplyGlassTone();
         SyncGlassTimer();
         ApplyGlassBlur();
     }
@@ -1861,6 +1879,51 @@ public sealed partial class IslandWindow : Window, IFrameSink
             new GradientStop(Color.FromArgb((byte)(alpha * 0.2), 255, 255, 255), 0.55),
             new GradientStop(Color.FromArgb((byte)(alpha * 0.55), 255, 255, 255), 1)
         }, 90);
+
+    /// <summary>Brilho interno do vidro (luz entrando pela borda superior esquerda), estático e congelado.</summary>
+    static readonly Brush InnerRimBrush = MakeInnerRim();
+
+    static Brush MakeInnerRim()
+    {
+        var b = new LinearGradientBrush(
+            new GradientStopCollection
+            {
+                new GradientStop(Color.FromArgb(150, 255, 255, 255), 0),
+                new GradientStop(Color.FromArgb(34, 255, 255, 255), 0.38),
+                new GradientStop(Color.FromArgb(0, 255, 255, 255), 0.62),
+                new GradientStop(Color.FromArgb(78, 255, 255, 255), 1)
+            }, new Point(0, 0), new Point(1, 1));
+        b.Freeze();
+        return b;
+    }
+
+    /// <summary>Pesos do vidro (opacidades de tint/reflexo/foto/borda interna) em função da luminância do fundo.</summary>
+    internal readonly record struct GlassTone(double Tint, double Backdrop, double Sheen, double Rim);
+
+    internal static GlassTone ToneFor(IslandLook look, double luminance)
+    {
+        double l = Math.Clamp(luminance, 0, 1);
+        return look switch
+        {
+            IslandLook.SolidBlack => new GlassTone(1, 1, 1, 0),
+            IslandLook.DarkGlass => new GlassTone(0.90 + 0.10 * l, 0.94 + 0.06 * l, 0.82 + 0.18 * l, 0.72 + 0.28 * l),
+            _ => new GlassTone(0.86 + 0.14 * l, 0.96 + 0.04 * l, 0.90 + 0.10 * l, 0.76 + 0.24 * l)
+        };
+    }
+
+    /// <summary>Histerese de 0,02 na luminância medida: o fundo mudando devagar não pisca o peso do tint.</summary>
+    internal static double BlendLuminance(double previous, double sample)
+        => Math.Abs(sample - previous) < 0.02 ? previous : Math.Clamp(sample, 0, 1);
+
+    double _glassLum = 0.25;
+    void ApplyGlassTone()
+    {
+        var t = ToneFor(S.Look, _glassLum);
+        _tint.Opacity = t.Tint;
+        _backdrop.Opacity = t.Backdrop;
+        _sheen.Opacity = t.Sheen;
+        _innerRim.Opacity = t.Rim;
+    }
 
     /// <summary>
     /// Vidro sobre a linha de título. A captura de fundo já é desfocada, mas atrás dela pode estar o nome/marca de um
@@ -1982,6 +2045,15 @@ public sealed partial class IslandWindow : Window, IFrameSink
 
     internal static string NavId(string id) => id == "files" ? "clipboard" : id;
 
+    /// <summary>Instrumentação do harness <c>--pages</c>: (id, fase: ctor/shown/hidden/fit, ms). Nulo em uso normal.</summary>
+    internal static Action<string, string, double>? PageTimed;
+    static long PageClock() => PageTimed != null ? Stopwatch.GetTimestamp() : 0;
+    static void PageElapsed(string id, string phase, long t0)
+    {
+        if (PageTimed is { } cb && t0 != 0)
+            cb(id, phase, (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency);
+    }
+
     // ---------------- Pages ----------------
     IPage? Make(string id) => id switch
     {
@@ -1995,12 +2067,28 @@ public sealed partial class IslandWindow : Window, IFrameSink
     {
         id = NavId(id);
         if (_pages.TryGetValue(id, out var p)) return p;
-        var np = Make(id);
+        if (_failedPages.Contains(id)) return null;
+        long t0 = PageClock();
+        IPage? np = null;
+        // Um módulo defeituoso não pode derrubar a ilha nem esconder os outros: a página que lança fica de fora,
+        // o erro vai para o log e o Diagnóstico, e o usuário recebe um aviso único.
+        if (!Isolate.Run("página " + id, () => np = Make(id)))
+        {
+            _failedPages.Add(id);
+            Hub.Notify("TzIsland", "Módulo indisponível",
+                $"Não foi possível abrir {Modules.Title(id)}. Configurações → Diagnóstico mostra o erro.",
+                important: true, bypassDnd: true);
+            return null;
+        }
         if (np == null) return null;
+        PageElapsed(id, "ctor", t0);
         np.View.RenderTransform = new TranslateTransform();
         _pages[id] = np;
         return np;
     }
+
+    static void PageShown(IPage page) => Isolate.Run(page.GetType().Name + " (mostrar)", page.Shown);
+    static void PageHidden(IPage page) => Isolate.Run(page.GetType().Name + " (ocultar)", page.Hidden);
 
     /// <summary>
     /// Etapa 4 — matched geometry: o ícone da faixa da pílula não pisca e some; ele viaja até o herói da página
@@ -2034,8 +2122,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (_exp.Width == w - 2 * Ear && _exp.Height == h) return;
         _exp.Width = w - 2 * Ear;
         _exp.Height = h;
-        _backdrop.Width = _headerBlur.Width = w + S.BlurAmount * 2;
-        _backdrop.Height = h + S.BlurAmount;
+        SyncGlassFrame();
         PlaceRail();
         if (!RailOn) return;
         if (animate && S.Animations && !SystemMotion.Reduced)
@@ -2067,7 +2154,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (_pageId == id && _pageHost.Children.Contains(next.View)) { MoveDot(); return; }
         next.View.Visibility = Visibility.Visible;
         IPage? prev = _pageId != null && _pages.TryGetValue(_pageId, out var pp) && _pageHost.Children.Contains(pp.View) ? pp : null;
-        if (prev != null && _pageActive) prev.Hidden();
+        long tHide = PageClock();
+        if (prev != null && _pageActive) PageHidden(prev);
+        PageElapsed(prev != null ? NavId(_pageId!) : id, "hidden", tHide);
         // Navegação rápida (Tab/setas): páginas que ainda estavam saindo não sobrevivem a esta troca. Antes cada
         // troca deixava a anterior no palco até a mola assentar; em sequência, duas ou três apareciam sobrepostas.
         foreach (var c in _pageHost.Children.OfType<FrameworkElement>().ToList())
@@ -2093,7 +2182,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
         }
         EndCoverFlight();
         _pageId = id;
+        long tFit = PageClock();
         FitPage(animate);
+        PageElapsed(id, "fit", tFit);
         if (!_pageHost.Children.Contains(next.View)) _pageHost.Children.Add(next.View);
         if (prev != null && prev.View != next.View)
         {
@@ -2105,7 +2196,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
             Motion.Rest(prev.View, 1, 0);
         }
         // se esta página já estava ligada como "convidada" (um cartão dela mora na página anterior), não liga duas vezes
-        if (_pageActive && !_guestOn.Remove(id)) next.Shown();
+        long tShown = PageClock();
+        if (_pageActive && !_guestOn.Remove(id)) PageShown(next);
+        PageElapsed(id, "shown", tShown);
 
         // Troca de seção coordenada em todos os estilos: a página nova desliza na direção da barra, o fade entra
         // junto e os blocos chegam em cascata. As tracks são independentes: interromper no meio retargeta, sem saltar.
@@ -2293,7 +2386,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // Recolhida também é vidro: sem uma foto nova, a pílula mostrava o conteúdo de quando ela abriu (o nome de um
         // app ao fundo ficava congelado atrás do vidro). A captura roda fora do caminho da animação.
         if (!exp && !RenderOnly) Dispatcher.InvokeAsync(CaptureBackdrop, DispatcherPriority.Background);
-        if (!exp && prev == St.Expanded && _pageActive) { _pageActive = false; CurrentPage()?.Hidden(); }
+        if (!exp && prev == St.Expanded && _pageActive) { _pageActive = false; if (CurrentPage() is { } open) PageHidden(open); }
         if (!exp && prev == St.Expanded) { DropHiddenPages(); if (_edit) ExitEdit(); HideGuests(); }
         if (exp && prev != St.Expanded)
         {
@@ -2306,7 +2399,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
                 {
                     foreach (var c in _pageHost.Children.OfType<FrameworkElement>().Where(c => c != cur.View).ToList()) _pageHost.Children.Remove(c);
                     if (!_pageHost.Children.Contains(cur.View)) _pageHost.Children.Add(cur.View);
-                    _pageActive = true; cur.Shown();
+                    _pageActive = true; PageShown(cur);
                     Motion.Rest(cur.View, 1, 0);
                     if (anim && !Fluid && !resumeContent)
                     {
@@ -2637,16 +2730,16 @@ public sealed partial class IslandWindow : Window, IFrameSink
             if (!want.Contains(id))
             {
                 _guestOn.Remove(id);
-                if (!(id == _pageId && _pageActive) && _pages.TryGetValue(id, out var gp)) gp.Hidden();
+                if (!(id == _pageId && _pageActive) && _pages.TryGetValue(id, out var gp)) PageHidden(gp);
             }
         foreach (var id in want)
-            if (id != _pageId && _guestOn.Add(id) && _pages.TryGetValue(id, out var gp)) gp.Shown();
+            if (id != _pageId && _guestOn.Add(id) && _pages.TryGetValue(id, out var gp)) PageShown(gp);
     }
 
     void HideGuests()
     {
         foreach (var id in _guestOn.ToList())
-            if (_pages.TryGetValue(id, out var gp)) gp.Hidden();
+            if (_pages.TryGetValue(id, out var gp)) PageHidden(gp);
         _guestOn.Clear();
     }
 
@@ -2655,11 +2748,22 @@ public sealed partial class IslandWindow : Window, IFrameSink
     /// fechar. Precisa rodar antes de <see cref="HideGuests"/> (é <c>_guestOn</c> quem diz quem serve cartão) e
     /// nunca solta uma página que ainda está no palco, porque o retorno do animate de saída mexe nela.
     /// </summary>
-    void DropHiddenPages()
+    void DropHiddenPages(bool deepRest = false)
     {
+        // Fase 7: em uso normal preserva o que custa caro ou guarda estado vivo (Início já pré-aquecido,
+        // Mídia tocando, Foco com timer rodando, Produtividade com edição aberta); no repouso profundo
+        // (recolhida e ociosa) essas também saem, para devolver RAM ao SO.
+        var keep = new List<string>();
+        if (!deepRest)
+        {
+            if (_pages.ContainsKey("home")) keep.Add("home");
+            if (_pages.ContainsKey("media") && Svc.Media.Playing) keep.Add("media");
+            if (_pages.ContainsKey("focus") && Svc.Focus.Pomo.Running) keep.Add("focus");
+            if (_pages.TryGetValue("productivity", out var prod) && prod.KeepOpen) keep.Add("productivity");
+        }
         var drop = PageCache.DropOnCollapse(
             _pages.Where(kv => !_pageHost.Children.Contains(kv.Value.View)).Select(kv => kv.Key),
-            _pageId, _guestOn, _pages.Where(kv => kv.Value is ICardPage).Select(kv => kv.Key));
+            _pageId, _guestOn, _pages.Where(kv => kv.Value is ICardPage).Select(kv => kv.Key), keep);
         foreach (var id in drop) _pages.Remove(id);
     }
 
@@ -2910,6 +3014,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
             _notch.Update(w, h, ear, HitRegion.NotchBottom(_r.Value, w, h, ear), dx);
             if (!ReferenceEquals(_island.Clip, _notch.Fill)) { _island.Clip = _notch.Fill; _outline.Data = _notch.Line; }
         }
+        // A borda interna acompanha o mesmo contorno (mutável no Clássico) e o mesmo recorte do preenchimento.
+        _innerRim.Data = _outline.Data;
+        if (!ReferenceEquals(_innerRim.Clip, _island.Clip)) _innerRim.Clip = _island.Clip;
     }
 
     void Frame()
@@ -2980,6 +3087,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // A borda responde à física (identidade TzIsland): espessa um pouco no movimento, volta ao repouso.
         // (espessura e não opacidade, para o repouso continuar idêntico ao de antes)
         _outline.StrokeThickness = 0.8 + Math.Round(Math.Min(0.35, (Math.Abs(_w.Velocity) + Math.Abs(_h.Velocity)) / 3000) * 20) / 20;   // passos de 0,05 px: invisível, mas não retessela o traço a cada quadro
+        _innerRim.StrokeThickness = _outline.StrokeThickness * 2;
         // Cada ícone acende e cresce conforme a lente passa por ele (tudo sincronizado com o movimento da lente).
         PaintNavIcons();
         double mw = Math.Max(1, CollapsedWidthNow - 2 * MiniEar);   // a pílula tem largura própria, não a da ilha medida
@@ -3048,6 +3156,23 @@ public sealed partial class IslandWindow : Window, IFrameSink
 
     bool GestureOk => S.CollapsedGestures && _st == St.Collapsed && !_noExpand;
     static bool CtrlDown => Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl);
+
+    /// <summary>O reflexo do material acompanha o cursor de leve (antes do texto: mora no palco do vidro).</summary>
+    void FollowSheen(Point p)
+    {
+        if (S.Look == IslandLook.SolidBlack || S.BlurAmount <= 0 || !IsLoaded) return;
+        double w = Math.Max(1, _island.ActualWidth);
+        double n = Math.Clamp((p.X - w / 2) / (w / 2), -1, 1);
+        _sheenShift.X = n * (S.Look == IslandLook.LiquidGlass ? 16 : 9);
+    }
+
+    /// <summary>Ponteiro saiu da ilha: o reflexo volta devagar ao centro (sem estalo).</summary>
+    void ResetSheen()
+    {
+        if (Math.Abs(_sheenShift.X) < 0.01) return;
+        if (S.Animate && !SystemMotion.Reduced) MotionEngine.To(_sheenShift, TranslateTransform.XProperty, 0, Tz.Springs.Fade);
+        else MotionEngine.Jump(_sheenShift, TranslateTransform.XProperty, 0);
+    }
 
     void OnIslandMove(object sender, MouseEventArgs e)
     {
@@ -3448,7 +3573,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     {
         _dlRunning = true; _dlFinishing = false;
         double w = DlWidth, seg = Math.Max(30, w * 0.38);
-        MotionEngine.Jump(_dlFill, WidthProperty, seg);
+        MotionEngine.Jump(_dlScale, ScaleTransform.ScaleXProperty, seg / w);
         _dlFill.Background = _accent;                     // acompanha a cor da capa quando há música
         _dlSweep?.Stop();
         _dlSweep = MotionEngine.Wave(_dlShift, TranslateTransform.XProperty, t =>
@@ -3467,8 +3592,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _dlSweep?.Stop(); _dlSweep = null;
         MotionEngine.Jump(_dlShift, TranslateTransform.XProperty, 0);
         _dlFill.Background = K.Green;
-        if (S.Animations) MotionEngine.To(_dlFill, WidthProperty, DlWidth, Tz.Springs.Sheet);
-        else MotionEngine.Jump(_dlFill, WidthProperty, DlWidth);
+        if (S.Animations) MotionEngine.To(_dlScale, ScaleTransform.ScaleXProperty, 1, Tz.Springs.Sheet);
+        else MotionEngine.Jump(_dlScale, ScaleTransform.ScaleXProperty, 1);
     }
 
     void StopDlBar()
@@ -3476,7 +3601,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _dlRunning = _dlFinishing = false;
         _dlSweep?.Stop(); _dlSweep = null;
         MotionEngine.To(_dlBar, UIElement.OpacityProperty, 0, Tz.Springs.Fade);
-        MotionEngine.To(_dlFill, WidthProperty, 0, Tz.Springs.Fade, 0.1);
+        MotionEngine.To(_dlScale, ScaleTransform.ScaleXProperty, 0, Tz.Springs.Fade, 0.1);
     }
 
     /// <summary>
@@ -3559,7 +3684,40 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (_statsOn) Perf.Sample();
         if (_st == St.Collapsed) RefreshMini();
         else ScheduleTick();
+        MaybeDeepRest(now);
         if (_statsOn) UpdateStats();
+    }
+
+    // ---------------- Repouso profundo (Fase 7) ----------------
+    internal const long DeepRestIdleMs = 45_000, DeepRestCooldownMs = 300_000;
+    long _lastDeepRest = long.MinValue / 2;
+
+    /// <summary>
+    /// Regra pura do repouso profundo: só recolhida, assentada, sem edição/ página que exige ficar aberta e
+    /// após 45 s sem uso; no máximo uma vez a cada 5 min. Não cria relógio novo: é conferida no tique lento.
+    /// </summary>
+    internal static bool ShouldDeepRest(bool collapsed, bool settled, bool edit, bool keepOpen, bool asleep,
+        long idleMs, long sinceLastRestMs)
+        => collapsed && settled && !edit && !keepOpen && !asleep
+           && idleMs >= DeepRestIdleMs && sinceLastRestMs >= DeepRestCooldownMs;
+
+    void MaybeDeepRest(long now)
+    {
+        long idle = (long)(DateTime.Now - _activity).TotalMilliseconds;
+        long since = now - _lastDeepRest;
+        if (!ShouldDeepRest(_st == St.Collapsed, _phase == Phase.Settled, _edit, KeepOpen, _asleep, idle, since)) return;
+        DeepRest(now);
+    }
+
+    void DeepRest(long now)
+    {
+        _lastDeepRest = now;
+        // Em repouso profundo nem as páginas preservadas por estado ficam: a próxima abertura reconstrói.
+        try { DropHiddenPages(deepRest: true); } catch (Exception e) { Log.Write(e); }
+        Svc.ReleaseRestCaches();
+        // Coleta compactante fora do caminho de quadro: devolve ao SO o que as páginas/imagens soltas deixaram.
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false, compacting: true);
+        Log.Write("repouso profundo: caches de serviços liberados");
     }
 
     long _tickDue;
@@ -3701,7 +3859,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         ResetGaze();
         StopBlink();
         // O encerramento dos serviços já aguarda a câmera.
-        if (_pageActive && CurrentPage() is { } page && page is not MirrorPage) page.Hidden();
+        if (_pageActive && CurrentPage() is { } page && page is not MirrorPage) PageHidden(page);
         if (_pages.TryGetValue("mirror", out var mirrorPage) && mirrorPage is MirrorPage mirror)
             mirror.DisconnectAndCloseFullscreen();
         _pageActive = false;

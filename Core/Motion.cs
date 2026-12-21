@@ -144,6 +144,9 @@ public sealed class MotionLoop : IFrameSink
 
     public MotionLoop(Action frame) { _frame = frame; }
 
+    /// <summary>Ritmo do laço (s). 0 = todo quadro; laços decorativos podem declarar 1/20, 1/30 etc.</summary>
+    public double MinInterval { get; set; }
+
     public Spring Add(Spring s) { _springs.Add(s); return s; }
 
     public void Kick() => MotionHost.Attach(this);

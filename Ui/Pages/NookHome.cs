@@ -53,10 +53,16 @@ public sealed class HomePage : PollingPage
     readonly MiniCal _calDaily = new(), _calWork = new();
     // ---- Abas
     readonly Grid _daily = new(), _work = new();
+    readonly TranslateTransform _shiftDaily = new(), _shiftWork = new();
     readonly Border _tabDaily, _tabWork;
     int _tab = -1;
+    // Contador da Água animado (0/8 → 1/8): só o número inteiro muda por passo; em repouso o texto é escrito direto.
+    readonly Spring _waterNum = new(0);
+    readonly MotionLoop _waterLoop;
+    int _waterGoal = 8, _waterShown = -1;
     bool DailyActive => Polling && _tab == 0;
     bool WorkActive => Polling && _tab == 1;
+    bool CanAnimate => Polling && MotionOn && Window.GetWindow(View) != null;
 
     public HomePage()
     {
@@ -75,6 +81,10 @@ public sealed class HomePage : PollingPage
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
         Root.Children.Add(_header.M(4, 2, 4, 0));
+        _daily.RenderTransform = _shiftDaily;
+        _work.RenderTransform = _shiftWork;
+        _waterLoop = new MotionLoop(() => _waterAmount.Text = $"{Math.Max(0, (int)Math.Round(_waterNum.Value))}/{_waterGoal}");
+        _waterLoop.Add(_waterNum);
 
         // ---- Mídia
         RenderOptions.SetBitmapScalingMode(_cover, BitmapScalingMode.HighQuality);
@@ -265,14 +275,8 @@ public sealed class HomePage : PollingPage
         host.Children.Add(_daily);
         host.Children.Add(_work);
 
-        _tabDaily = Tab("Diariamente");
-        _tabWork = Tab("Trabalho");
-        _tabDaily.MouseLeftButtonUp += (_, _) => SelectTab(0);
-        _tabWork.MouseLeftButtonUp += (_, _) => SelectTab(1);
-        FK.Focusable(_tabDaily, "Diariamente");
-        FK.Focusable(_tabWork, "Trabalho");
-        _tabDaily.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { SelectTab(0); e.Handled = true; } };
-        _tabWork.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { SelectTab(1); e.Handled = true; } };
+        _tabDaily = Tab("Diariamente", 0);
+        _tabWork = Tab("Trabalho", 1);
         var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 2, 0, 0) };
         tabs.Children.Add(_tabDaily);
         tabs.Children.Add(_tabWork.M(6, 0, 0, 0));
@@ -300,11 +304,22 @@ public sealed class HomePage : PollingPage
         button.ToolTip = text;
         return button;
     }
-    static Border Tab(string text) => new()
+    Border Tab(string text, int index)
     {
-        CornerRadius = new CornerRadius(13), Padding = new Thickness(12, 5, 12, 5),
-        Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = K.T(text, 11, K.Dim, true)
-    };
+        var tab = new Border
+        {
+            CornerRadius = new CornerRadius(13), Padding = new Thickness(12, 5, 12, 5),
+            Background = Brushes.Transparent, Cursor = Cursors.Hand, Child = K.T(text, 11, K.Dim, true)
+        };
+        tab.MouseLeftButtonUp += (_, _) => SelectTab(index);
+        // Hover na aba inativa: realce discreto; clique encolhe de leve e volta com mola.
+        tab.MouseEnter += (_, _) => { if (_tab != index) tab.Background = K.Stroke; };
+        tab.MouseLeave += (_, _) => { if (_tab != index) tab.Background = Brushes.Transparent; };
+        Interaction.Press(tab, 0.96);
+        FK.Focusable(tab, text);
+        tab.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { SelectTab(index); e.Handled = true; } };
+        return tab;
+    }
 
     static void AddWidgets(Grid host, params UIElement[] widgets)
     {
@@ -334,13 +349,69 @@ public sealed class HomePage : PollingPage
     {
         if (_tab == i) return;
         if (Polling) StopTab();
+        int prev = _tab;
         _tab = i;
-        _daily.Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (i != 0) _cover.Source = null;
-        _work.Visibility = i == 1 ? Visibility.Visible : Visibility.Collapsed;
         PaintTab(_tabDaily, i == 0);
         PaintTab(_tabWork, i == 1);
+        // Fora do app real (testes, --shot) troca seca: o PNG precisa da geometria final.
+        bool animate = CanAnimate;
+        double dir = i > prev ? 1 : -1;
+        for (int k = 0; k < 2; k++)
+        {
+            FrameworkElement tab = k == 0 ? _daily : _work;
+            TranslateTransform shift = k == 0 ? _shiftDaily : _shiftWork;
+            if (k == i)
+            {
+                Panel.SetZIndex(tab, 1);
+                tab.Visibility = Visibility.Visible;
+                if (!animate)
+                {
+                    Place(tab, shift);
+                    continue;
+                }
+                // A aba nova entra deslizando no sentido do índice; os widgets sobem em cascata logo depois.
+                MotionEngine.Jump(tab, UIElement.OpacityProperty, 0);
+                MotionEngine.Jump(shift, TranslateTransform.XProperty, dir * 14);
+                MotionEngine.To(tab, UIElement.OpacityProperty, 1, Tz.Springs.Fade);
+                MotionEngine.To(shift, TranslateTransform.XProperty, 0, Tz.Springs.Content);
+                RevealWidgets(tab);
+            }
+            else if (tab.Visibility == Visibility.Visible)
+            {
+                Panel.SetZIndex(tab, 0);
+                if (!animate)
+                {
+                    tab.Visibility = Visibility.Collapsed;
+                    Place(tab, shift);
+                    continue;
+                }
+                int leaving = k;
+                MotionEngine.To(tab, UIElement.OpacityProperty, 0, Tz.Springs.Exit, 0, () =>
+                {
+                    if (_tab == leaving) return;      // voltou para ela durante a saída: não recolher
+                    tab.Visibility = Visibility.Collapsed;
+                    Place(tab, shift);
+                });
+                MotionEngine.To(shift, TranslateTransform.XProperty, -dir * 10, Tz.Springs.Exit);
+            }
+        }
         if (Polling) StartTab();
+    }
+
+    static void Place(FrameworkElement tab, TranslateTransform shift)
+    {
+        MotionEngine.Jump(tab, UIElement.OpacityProperty, 1);
+        MotionEngine.Jump(shift, TranslateTransform.XProperty, 0);
+    }
+
+    /// <summary>Widgets das colunas pares (os fios ficam nas ímpares) entram com fade e subida curta, em cascata.</summary>
+    static void RevealWidgets(FrameworkElement tab)
+    {
+        if (tab is not Panel panel) return;
+        Motion.RevealAll(panel.Children.OfType<FrameworkElement>()
+            .Where(child => Grid.GetColumn(child) % 2 == 0 && child.Visibility == Visibility.Visible),
+            Tz.Delays.Content, Tz.Delays.Stagger, 8, 0.985);
     }
 
     static void PaintTab(Border b, bool on)
@@ -364,6 +435,7 @@ public sealed class HomePage : PollingPage
         _header.Stop();
         Svc.Calendar.Changed -= OnCalendar;
         StopTab();
+        _waterLoop.Stop();
         ReleaseHiddenCover();
     }
 
@@ -460,8 +532,20 @@ public sealed class HomePage : PollingPage
     void RefreshWater()
     {
         int glasses = Svc.Water.Glasses, goal = Svc.Water.Goal;
+        _waterGoal = goal;
         _waterRing.Value = glasses / (double)goal;
-        _waterAmount.Text = $"{glasses}/{goal}";
+        bool animate = CanAnimate && _waterShown >= 0 && _waterShown != glasses;
+        if (animate)
+        {
+            _waterNum.To(glasses, 0, 120, 18);
+            _waterLoop.Kick();
+        }
+        else
+        {
+            _waterNum.Snap(glasses);
+            _waterAmount.Text = $"{glasses}/{goal}";
+        }
+        _waterShown = glasses;
         AutomationProperties.SetName(_waterAmount, $"Água, {glasses} de {goal} copos");
         _addWater.IsEnabled = glasses < goal;
     }

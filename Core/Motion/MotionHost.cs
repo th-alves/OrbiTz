@@ -5,12 +5,11 @@ public interface IFrameSink
 {
     bool Step(double dt);
     /// <summary>
-    /// Intervalo mínimo entre passos (s). 0 = precisa de todo quadro do vsync. Enquanto TODOS os consumidores ativos
-    /// declaram um intervalo, o relógio sai do CompositionTarget.Rendering (que mantém a UI acordando na taxa do
-    /// monitor) e passa a um timer de thread de 33 ms postando no dispatcher: o espectro a 30 fps deixa de custar 144
-    /// acordadas por segundo.
-    /// <para>O valor NÃO é usado como intervalo: o host só distingue "precisa de todo quadro" de "tolera o relógio
-    /// lento", e o passo lento é de 33 ms fixos. Quem declara 1/30 conta o próprio acumulado (ver EqBars.Step).</para>
+    /// Intervalo mínimo entre passos (s). 0 = precisa de todo quadro do vsync. Cada consumidor declara o seu
+    /// ritmo (ex.: cobrinha/espectro 1/30, respiração 1/20); o host agenda por consumidor e entrega o tempo
+    /// acumulado desde o passo anterior, então a animação continua na duração certa mesmo rodando mais devagar.
+    /// Quando todos os consumidores toleram menos que o vsync, o host troca o CompositionTarget.Rendering por um
+    /// timer de thread no ritmo do consumidor mais rápido.
     /// </summary>
     double MinInterval => 0;
 }
@@ -25,6 +24,7 @@ public static class MotionHost
     static readonly List<IFrameSink> Sinks = new();
     static readonly List<IFrameSink> Buffer = new();
     static readonly HashSet<IFrameSink> Set = new();   // pertinência em O(1): Contains na lista era O(n) por consumidor, por quadro
+    static readonly Dictionary<IFrameSink, double> Acc = new();   // tempo acumulado por consumidor lento
     static bool _on;
     static long _last;
     static bool _paused;
@@ -35,6 +35,9 @@ public static class MotionHost
     static System.Threading.Timer? _slowT;
     static System.Windows.Threading.Dispatcher? _ui;
     static int _tickQueued;     // um passo por tique: o dispatcher não acumula pedidos atrasados
+    static int _slowMs;         // intervalo do timer lento (ms)
+    static double _quality = 1;
+    static double _nextAdapt;
     static readonly Action TickOnce = () => { _tickQueued = 0; OnRender(null, EventArgs.Empty); };   // sem closure nova a cada 33 ms
 
     /// <summary>
@@ -55,6 +58,9 @@ public static class MotionHost
     /// <summary>Tempo acumulado de animação (s). Fases de respiração/espectro usam este relógio para continuar entre superfícies.</summary>
     public static double Now { get; private set; }
 
+    /// <summary>Escala adaptativa da taxa dos consumidores lentos (1 = nominal; cai até 0,5 sob carga e sobe com histerese).</summary>
+    public static double Quality => _quality;
+
     public static int SinksCount => Sinks.Count;
     /// <summary>Nomes dos consumidores ativos: o "quem" por trás dos quadros de um estado em repouso.</summary>
     public static string Active => Sinks.Count == 0
@@ -67,6 +73,7 @@ public static class MotionHost
     {
         if (sink == null || !Set.Add(sink)) return;
         Sinks.Add(sink);
+        Acc.Remove(sink);
         if (sink.MinInterval <= 0) _fast++;
         Kick();
     }
@@ -75,13 +82,42 @@ public static class MotionHost
     {
         if (!Set.Remove(s)) return;
         Sinks.Remove(s);
+        Acc.Remove(s);
         if (s.MinInterval <= 0) _fast--;
     }
 
     public static void Detach(IFrameSink sink)
     {
         Drop(sink);
-        if (!_stepping && _on && Sinks.Count > 0 && (_fast == 0) != _slow) Kick();
+        if (_stepping || !_on) return;
+        if (Sinks.Count == 0) Stop();
+        else if ((_fast == 0) != _slow) Kick();
+        else if (_slow) ApplySlowPeriod();       // saiu o consumidor mais rápido: o timer desacelera
+    }
+
+    // Período do timer quando só há consumidores lentos: o menor MinInterval ativo, desacelerado pela
+    // qualidade adaptativa. O timer anda um pouco mais rápido que o período (o passo por consumidor aplica
+    // o acumulado); isto evita que o jitter do WM_TIMER derrube a taxa para metade.
+    static double SlowPeriodMs()
+    {
+        double min = double.MaxValue;
+        foreach (var s in Sinks)
+        {
+            double m = s.MinInterval;
+            if (m > 0 && m < min) min = m;
+        }
+        if (min == double.MaxValue) min = 1.0 / 30;
+        double period = min / Math.Clamp(_quality, 0.5, 1);
+        return Math.Clamp(period, 1.0 / 60, 0.1) * 1000.0;
+    }
+
+    static void ApplySlowPeriod()
+    {
+        if (!_slow || _slowT == null) return;
+        int ms = Math.Max(16, (int)Math.Ceiling(SlowPeriodMs()));
+        if (ms == _slowMs) return;
+        _slowMs = ms;
+        try { _slowT.Change(ms, ms); } catch { }
     }
 
     static void StopDriver()
@@ -94,19 +130,23 @@ public static class MotionHost
     {
         if (Paused || Sinks.Count == 0) return;
         bool slow = _fast == 0;
-        if (_on && _slow == slow) return;
+        if (_on && _slow == slow)
+        {
+            if (slow) ApplySlowPeriod();
+            return;
+        }
         StopDriver();
         _on = true; _slow = slow;
         _last = Stopwatch.GetTimestamp();
         if (slow)
         {
-            // O DispatcherTimer anda no WM_TIMER, que o Windows 11 coalesce: 33 ms viravam 46,8 ms e o espectro caía
-            // para 21 fps. Um timer de thread entrega os 33 ms e o passo continua no dispatcher, em prioridade Render.
-            // O dispatcher da UI, não o da thread que chamou: um Attach vindo de evento de serviço numa thread de
-            // pool pegaria o dispatcher dela (sem laço), e o passo nunca rodaria.
+            // Com só consumidores lentos, o vsync (que acorda a UI na taxa do monitor) sai de cena.
+            // Um timer de thread entrega o período sem o WM_TIMER coalescido; o passo continua no
+            // dispatcher da UI, em prioridade Render.
             _ui ??= System.Windows.Application.Current?.Dispatcher ?? System.Windows.Threading.Dispatcher.CurrentDispatcher;
             _slowT ??= new System.Threading.Timer(_ => PostTick(), null, Timeout.Infinite, Timeout.Infinite);
-            _slowT.Change(33, 33);
+            _slowMs = Math.Max(16, (int)Math.Ceiling(SlowPeriodMs()));
+            _slowT.Change(_slowMs, _slowMs);
         }
         else { CompositionTarget.Rendering += OnRender; _render = true; }
     }
@@ -128,6 +168,44 @@ public static class MotionHost
         catch { _tickQueued = 0; }
     }
 
+    /// <summary>
+    /// Agenda de um consumidor: devolve true quando é a hora de Step e entrega <paramref name="stepDt"/> com
+    /// o tempo acumulado desde o passo anterior. Consumidor rápido (MinInterval 0) anda todo quadro.
+    /// </summary>
+    internal static bool ShouldStep(ref double acc, double dt, double minInterval, double quality, out double stepDt)
+    {
+        if (minInterval <= 0)
+        {
+            stepDt = dt;
+            return true;
+        }
+        double period = minInterval / Math.Clamp(quality, 0.5, 1);
+        acc += dt;
+        // Aceita o tique um pouco cedo (10%): o timer de 33 ms costuma chegar a 31–34 ms; sem a folga
+        // um período exato de 1/30 perderia tiques alternados e cairia para 15 fps.
+        if (acc < period * 0.9) { stepDt = 0; return false; }
+        stepDt = acc;
+        acc = 0;
+        return true;
+    }
+
+    /// <summary>
+    /// Qualidade adaptativa com histerese. Sob trabalho p95 &gt; 2,2 ms (ou quadro longo no vsync) reduz a
+    /// taxa dos consumidores lentos em degraus de 25% até 50%; só recupera com folga (trabalho &lt; 0,9 ms
+    /// e quadro curto), para não oscilar entre duas qualidades.
+    /// </summary>
+    internal static double NextQuality(double current, double workP95Ms, double frameP95Ms, bool slowClock, int fastSinks)
+    {
+        current = Math.Clamp(current, 0.5, 1.0);
+        bool heavyWork = workP95Ms > 2.2;
+        bool heavyFrame = !slowClock && fastSinks > 0 && frameP95Ms > 24;
+        if (heavyWork || heavyFrame) return Math.Max(0.5, current - 0.25);
+        bool lightWork = workP95Ms < 0.9;
+        bool lightFrame = slowClock || fastSinks == 0 || frameP95Ms < 15;
+        if (lightWork && lightFrame && current < 1.0) return Math.Min(1.0, current + 0.25);
+        return current;
+    }
+
     static void OnRender(object? sender, EventArgs e)
     {
         // Tique que já estava na fila do dispatcher quando o laço parou (Stop/Pause): com _last zerado, o dt cairia
@@ -144,9 +222,22 @@ public static class MotionHost
             double dt = (now - _last) / (double)Stopwatch.Frequency;
             _last = now;
             dt = Math.Clamp(dt, 0, 0.25);      // volta de suspensão: não teleporta o estado
-            MotionStats.Sample(dt);
-            // Um passo por quadro entregue pelo vsync: acumular espera aqui vira soluço entre quadros.
+            MotionStats.Sample(dt, _slow);
+            // Um passo por quadro entregue pelo vsync: acumular espera aqui vira solução entre quadros.
             Now += dt;
+
+            // Qualidade adaptativa: reavalia a cada 1,5 s de relógio de animação, com histerese.
+            if (Now >= _nextAdapt)
+            {
+                _nextAdapt = Now + 1.5;
+                double q = NextQuality(_quality, MotionStats.WorkPercentile(0.95),
+                    _slow ? 0 : MotionStats.Percentile(0.95), _slow, _fast);
+                if (Math.Abs(q - _quality) > 0.001)
+                {
+                    _quality = q;
+                    if (_slow) ApplySlowPeriod();
+                }
+            }
 
             // Custo do app por quadro (não o intervalo do vsync): é o número que compara máquinas, taxas de
             // atualização e versões. O intervalo diz quando o quadro chegou; este diz quanto trabalho houve.
@@ -156,7 +247,20 @@ public static class MotionHost
             foreach (var s in Buffer)
             {
                 if (!Set.Contains(s)) continue;          // foi detachado no meio do quadro
-                if (s.Step(dt)) any = true;
+                double inner = 0;
+                double stepDt = dt;
+                if (s.MinInterval > 0)
+                {
+                    Acc.TryGetValue(s, out inner);
+                    if (!ShouldStep(ref inner, dt, s.MinInterval, _quality, out stepDt))
+                    {
+                        Acc[s] = inner;
+                        any = true;                      // continua vivo; só não é a hora dele
+                        continue;
+                    }
+                    Acc.Remove(s);
+                }
+                if (s.Step(stepDt)) any = true;
                 else Drop(s);
             }
             if (!any || Sinks.Count == 0) Stop();
@@ -186,7 +290,7 @@ public static class MotionStats
     public static long LongFrames { get; private set; }
     public static double LastMs { get; private set; }
 
-    public static void Sample(double dt)
+    public static void Sample(double dt, bool slowClock = false)
     {
         double ms = dt * 1000;
         LastMs = ms;
@@ -194,7 +298,8 @@ public static class MotionStats
         _i = (_i + 1) % Cap;
         if (_n < Cap) _n++;
         Frames++;
-        if (ms > 20) LongFrames++;
+        // No relógio lento o intervalo é o do timer (33–66 ms), não um engasgo da interface.
+        if (!slowClock && ms > 20) LongFrames++;
     }
 
     /// <summary>Tempo gasto dentro do passo de animação (todas as molas e tracks), separado da cadência do vsync.</summary>
@@ -232,5 +337,5 @@ public static class MotionStats
     }
 
     public static string Line() =>
-        $"quadro {LastMs:0.0} ms · p50 {Percentile(0.5):0.0} · p95 {Percentile(0.95):0.0} · trabalho p95 {WorkPercentile(0.95):0.00} ms · longos {LongFrames}/{Frames} · sinks {MotionHost.SinksCount} ({MotionHost.Active}) · render {MotionHost.RenderSubscriptions}";
+        $"quadro {LastMs:0.0} ms · p50 {Percentile(0.5):0.0} · p95 {Percentile(0.95):0.0} · trabalho p95 {WorkPercentile(0.95):0.00} ms · longos {LongFrames}/{Frames} · sinks {MotionHost.SinksCount} ({MotionHost.Active}) · render {MotionHost.RenderSubscriptions} · q {MotionHost.Quality:0.00}";
 }

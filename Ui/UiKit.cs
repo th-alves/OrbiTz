@@ -1042,9 +1042,39 @@ public sealed class RingGauge : FrameworkElement
     /// <summary>Deslocamento vertical do percentual (deixa espaço para o ícone no topo do anel).</summary>
     public double PercentOffsetY { get; set; }
 
+    // Lápis e arco recriados a cada quadro antes (custo de rasterização/GC); agora congelados/estáveis.
+    static readonly Pen TrackPen = MakePen(K.Track, 5), DashPen = MakeDash(), RedPen = MakePen(K.Red, 5, true),
+        OrangePen = MakePen(K.Orange, 5, true), AccentPen = MakePen(K.Accent, 5, true);
+    static readonly Typeface Face = new(K.Font, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+    readonly PathGeometry _arcGeo = new();
+    readonly PathFigure _arcFig = new();
+    readonly ArcSegment _arcSeg = new() { SweepDirection = SweepDirection.Clockwise };
+    FormattedText? _ft;
+    string _ftText = "";
+    double _ftSize = -1;
+    float _ftDpi;
+
+    static Pen MakePen(Brush b, double t, bool round = false)
+    {
+        var p = new Pen(b, t);
+        if (round) { p.StartLineCap = PenLineCap.Round; p.EndLineCap = PenLineCap.Round; }
+        if (p.CanFreeze) p.Freeze();
+        return p;
+    }
+
+    static Pen MakeDash()
+    {
+        var p = new Pen(K.Track, 5);
+        p.DashStyle = new DashStyle(new double[] { 1.2, 1.6 }, 0);
+        if (p.CanFreeze) p.Freeze();
+        return p;
+    }
+
     public RingGauge()
     {
         Width = 64; Height = 64;
+        _arcFig.Segments.Add(_arcSeg);
+        _arcGeo.Figures.Add(_arcFig);
         // Anel animado: o valor persegue o alvo com mola e o laço para sozinho quando assenta.
         _loop = new MotionLoop(InvalidateVisual);
         _loop.Add(_shown);
@@ -1067,41 +1097,41 @@ public sealed class RingGauge : FrameworkElement
     /// <summary>0 = 100% (para testar/forçar o mínimo); o desenho parte do topo e anda no sentido horário.</summary>
     double Shown => _fresh ? Math.Clamp(_v ?? 0, 0, 100) : Math.Clamp(_shown.Value, 0, 100);
 
-    float _dpi = 1;
     protected override void OnRender(DrawingContext dc)
     {
-        _dpi = (float)VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        float dpi = (float)VisualTreeHelper.GetDpi(this).PixelsPerDip;
         double s = Math.Min(ActualWidth, ActualHeight), r = s / 2 - 5.5;
         var c = new Point(ActualWidth / 2, ActualHeight / 2);
-        var track = new Pen(K.Track, 5);
         if (_v == null)
         {
-            track.DashStyle = new DashStyle(new double[] { 1.2, 1.6 }, 0);
-            dc.DrawEllipse(null, track, c, r, r);
+            dc.DrawEllipse(null, DashPen, c, r, r);
         }
         else
         {
-            dc.DrawEllipse(null, track, c, r, r);
+            dc.DrawEllipse(null, TrackPen, c, r, r);
             double pct = Shown;
-            Brush col = pct >= 95 ? K.Red : pct >= 88 ? K.Orange : K.Accent;
-            var pen = new Pen(col, 5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            var pen = pct >= 95 ? RedPen : pct >= 88 ? OrangePen : AccentPen;
             if (pct > 0.4)
             {
                 double ang = pct / 100 * 359.9 - 90;
                 var start = new Point(c.X, c.Y - r);
                 var end = new Point(c.X + r * Math.Cos(ang * Math.PI / 180), c.Y + r * Math.Sin(ang * Math.PI / 180));
-                var g = new StreamGeometry();
-                using (var ctx = g.Open())
-                {
-                    ctx.BeginFigure(start, false, false);
-                    ctx.ArcTo(end, new Size(r, r), 0, pct > 50, SweepDirection.Clockwise, true, false);
-                }
-                dc.DrawGeometry(null, pen, g);
+                _arcFig.StartPoint = start;
+                _arcSeg.Point = end;
+                _arcSeg.Size = new Size(r, r);
+                _arcSeg.IsLargeArc = pct > 50;
+                dc.DrawGeometry(null, pen, _arcGeo);
             }
         }
         string txt = _v == null ? "—" : $"{Math.Round(Shown):0}%";
-        var ft = new FormattedText(txt, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-            new Typeface(K.Font, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), Math.Max(11, s * 0.2), K.Fg, _dpi);
+        double size = Math.Max(11, s * 0.2);
+        if (_ft == null || _ftText != txt || Math.Abs(_ftSize - size) > 0.01 || Math.Abs(_ftDpi - dpi) > 0.001)
+        {
+            _ftText = txt; _ftSize = size; _ftDpi = dpi;
+            _ft = new FormattedText(txt, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                Face, size, K.Fg, dpi);
+        }
+        var ft = _ft!;
         dc.DrawText(ft, new Point(c.X - ft.Width / 2, c.Y - ft.Height / 2 + PercentOffsetY));
     }
 }

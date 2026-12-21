@@ -323,9 +323,12 @@ public sealed class WaterTracker
         Changed?.Invoke();
     }
 
+    bool _started;
+
     public void Start()
     {
-        if (_stopped || _t.IsEnabled) return;
+        if (_started || _stopped) return;
+        _started = true;
         _t.Tick += OnTick;
         _t.Start();
     }
@@ -345,9 +348,10 @@ public sealed class WaterTracker
 
     public void Stop()
     {
+        _s.Flush();
+        if (!_started || _stopped) return;
         _stopped = true;
         _t.Stop();
         _t.Tick -= OnTick;
-        _s.Flush();
     }
 }

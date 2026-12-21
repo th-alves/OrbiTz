@@ -263,6 +263,38 @@ static class Program
         Radial();
         BlinkTests();
         GameTests();
+        AdaptiveTests();
+    }
+
+    static void AdaptiveTests()
+    {
+        Console.WriteLine("motor adaptativo e repouso profundo (Fases 7–8)");
+        double acc = 0;
+        Check("consumidor rápido anda todo quadro",
+            MotionHost.ShouldStep(ref acc, 1 / 144.0, 0, 1, out double fastDt) && Math.Abs(fastDt - 1 / 144.0) < 1e-9);
+        Check("consumidor lento espera o período", !MotionHost.ShouldStep(ref acc, 1 / 144.0, 1 / 30.0, 1, out _));
+        acc = 0;
+        bool fired = false;
+        double step = 0;
+        for (int i = 0; i < 6 && !fired; i++) fired = MotionHost.ShouldStep(ref acc, 1 / 60.0, 1 / 30.0, 1, out step);
+        Check("consumidor lento dispara a ~30 FPS com o tempo acumulado", fired && Math.Abs(step - 1 / 30.0) < 0.005, $"passo {step:0.0000}");
+        double accSlow = 0, stepSlow = 0;
+        bool firedSlow = false;
+        for (int i = 0; i < 6 && !firedSlow; i++) firedSlow = MotionHost.ShouldStep(ref accSlow, 1 / 60.0, 1 / 30.0, 0.5, out stepSlow);
+        Check("qualidade 0,5 dobra o período do consumidor lento", firedSlow && Math.Abs(stepSlow - 2 / 30.0) < 0.02, $"passo {stepSlow:0.0000}");
+        Check("carga alta reduz a qualidade em degrau", MotionHost.NextQuality(1.0, 3.0, 10, true, 0) == 0.75);
+        Check("qualidade não cai abaixo de 0,5", MotionHost.NextQuality(0.5, 5.0, 40, false, 2) == 0.5);
+        Check("desempenho leve recupera a qualidade", MotionHost.NextQuality(0.75, 0.5, 10, false, 0) == 1.0);
+        Check("faixa intermediária mantém a qualidade (histerese)", MotionHost.NextQuality(0.75, 1.5, 16, false, 2) == 0.75);
+        Check("repouso profundo exige recolhida, assentada e 45 s ociosa",
+            IslandWindow.ShouldDeepRest(true, true, false, false, false, IslandWindow.DeepRestIdleMs, IslandWindow.DeepRestCooldownMs));
+        Check("repouso profundo não dispara expandida, em edição, dormindo ou no intervalo",
+            !IslandWindow.ShouldDeepRest(false, true, false, false, false, 999999, 999999)
+            && !IslandWindow.ShouldDeepRest(true, true, true, false, false, 999999, 999999)
+            && !IslandWindow.ShouldDeepRest(true, true, false, true, false, 999999, 999999)
+            && !IslandWindow.ShouldDeepRest(true, true, false, false, true, 999999, 999999)
+            && !IslandWindow.ShouldDeepRest(true, true, false, false, false, 1000, 999999)
+            && !IslandWindow.ShouldDeepRest(true, true, false, false, false, 999999, 1000));
     }
 
     static void GameTests()
@@ -501,6 +533,7 @@ static class Program
         IpcReaderTests();
         DiagnosticsGroups();
         Supervisor();
+        IsolateTests();
         WelcomeSetting();
         ShotArgs();
         ShotInk();
@@ -1097,7 +1130,100 @@ static class Program
         Check("seletor volta ao painel Prateleira", shelf.Tab == 0 && shelf.PanelVisible(0) && !shelf.PanelVisible(1));
         Check("ids antigos continuam mapeados para a mesma página", IslandWindow.NavId("clipboard") == "clipboard"
             && IslandWindow.NavId("files") == "clipboard" && IslandWindow.NavId("media") == "media");
+        ClipboardPanelTests();
         DisabledShelfTests();
+    }
+
+    static void ClipboardPanelTests()
+    {
+        Console.WriteLine("prateleira: vazio, cartões e fixar/remover");
+        if (Application.Current == null) _ = new Application();
+        var clip = Svc.Clipboard;
+        var original = clip.Items.ToList();
+        bool oldAnim = Settings.Current.Animations;
+        var panel = new TzIsland.ClipboardPanel();
+        try
+        {
+            Settings.Current.Animations = false;      // sem molas: os cartões nascem no estado final
+            clip.Items.Clear();
+            panel.Shown();
+            Layout(panel);
+            Check("sem itens mostra o estado vazio", Cards(panel) == 0 && Texts(panel).Contains("Prateleira vazia"),
+                string.Join("|", Texts(panel)));
+
+            clip.Items.Add(new ClipItem { Kind = ClipKind.Text, Text = "primeiro teste" });
+            clip.Items.Add(new ClipItem { Kind = ClipKind.Text, Text = "segundo teste" });
+            panel.Hidden(); panel.Shown();
+            Layout(panel);
+            var texts = Texts(panel);
+            Check("dois itens viram dois cartões em RECENTES",
+                Cards(panel) == 2 && texts.Contains("RECENTES") && !texts.Contains("FIXADOS") && !texts.Contains("Prateleira vazia"),
+                $"cartões={Cards(panel)} textos={string.Join("|", texts)}");
+
+            clip.TogglePin(clip.Items[0]);
+            Flush();
+            Layout(panel);
+            texts = Texts(panel);
+            Check("fixar move o cartão para FIXADOS sem mudar a contagem",
+                Cards(panel) == 2 && texts.Contains("FIXADOS") && texts.Contains("RECENTES"),
+                $"cartões={Cards(panel)} textos={string.Join("|", texts)}");
+
+            clip.Remove(clip.Items[0]);
+            Flush();
+            Layout(panel);
+            texts = Texts(panel);
+            Check("remover o único fixado some com a seção FIXADOS",
+                Cards(panel) == 1 && !texts.Contains("FIXADOS") && texts.Contains("RECENTES"),
+                $"cartões={Cards(panel)} textos={string.Join("|", texts)}");
+
+            clip.Remove(clip.Items[0]);
+            Flush();
+            Layout(panel);
+            Check("remover o último item volta ao estado vazio",
+                Cards(panel) == 0 && Texts(panel).Contains("Prateleira vazia"));
+        }
+        finally
+        {
+            panel.Hidden();
+            clip.Items.Clear();
+            foreach (var item in original) clip.Items.Add(item);
+            Settings.Current.Animations = oldAnim;
+        }
+
+        static void Layout(FrameworkElement el)
+        {
+            el.Measure(new Size(760, 300));
+            el.Arrange(new Rect(0, 0, 760, 300));
+            el.UpdateLayout();
+        }
+        static void Flush() => System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { },
+            System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        static int Cards(DependencyObject root) => Descendants(root).OfType<Border>()
+            .Count(b => b.Cursor == System.Windows.Input.Cursors.Hand);
+        static List<string> Texts(DependencyObject root)
+        {
+            // Só o que está visível de fato: um elemento Collapsed continua na árvore visual.
+            var list = new List<string>();
+            void Walk(DependencyObject d)
+            {
+                if (d is UIElement u && u.Visibility != Visibility.Visible) return;
+                if (d is TextBlock tb) list.Add(tb.Text);
+                int n = VisualTreeHelper.GetChildrenCount(d);
+                for (int i = 0; i < n; i++) Walk(VisualTreeHelper.GetChild(d, i));
+            }
+            Walk(root);
+            return list;
+        }
+        static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+        {
+            int n = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < n; i++)
+            {
+                var c = VisualTreeHelper.GetChild(root, i);
+                yield return c;
+                foreach (var d in Descendants(c)) yield return d;
+            }
+        }
     }
 
     static void DisabledShelfTests()
@@ -1314,6 +1440,11 @@ static class Program
         var none = TzIsland.PageCache.DropOnCollapse(new[] { "media" }, null, Array.Empty<string>(), Array.Empty<string>());
         Check("sem página aberta, solta o que sobrou", none.Count == 1 && none[0] == "media");
         Check("lista vazia não devolve nada", TzIsland.PageCache.DropOnCollapse(Array.Empty<string>(), "home", Array.Empty<string>(), Array.Empty<string>()).Count == 0);
+        var kept = TzIsland.PageCache.DropOnCollapse(new[] { "home", "media", "mirror", "mixer" }, "home",
+            Array.Empty<string>(), Array.Empty<string>(), new[] { "media" });
+        Check("páginas preservadas por estado ficam (keep)",
+            !kept.Contains("home") && !kept.Contains("media") && kept.Count == 2 && kept.Contains("mirror") && kept.Contains("mixer"),
+            string.Join(",", kept));
     }
 
     static void ReduceMotion()
@@ -2858,6 +2989,26 @@ static class Program
         Check("parar supervisor impede abrir os próximos reinícios do tique", afterStop == 0);
     }
 
+    static void IsolateTests()
+    {
+        Console.WriteLine("isolamento de falhas por módulo");
+        bool ran = false;
+        Check("ação que passa devolve verdadeiro", Isolate.Run("teste", () => ran = true) && ran);
+
+        long errors = TzIsland.Diagnostics.Errors;
+        bool threw = false, ok = true;
+        try { ok = Isolate.Run("teste", () => throw new InvalidOperationException("quebrou")); }
+        catch { threw = true; }
+        Check("ação que lança não propaga e devolve falso", !threw && !ok);
+        Check("falha isolada entra no diagnóstico", TzIsland.Diagnostics.Errors == errors + 1);
+        var sig = TzIsland.Diagnostics.Recent(1).FirstOrDefault()?.Signature ?? "";
+        Check("a mensagem registrada nomeia o módulo", sig.Contains("módulo teste") && sig.Contains("quebrou"));
+
+        bool next = false;
+        Check("a ação seguinte roda normalmente", Isolate.Run("teste", () => next = true) && next);
+        TzIsland.Diagnostics.Clear();
+    }
+
     static void WelcomeSetting()
     {
         Console.WriteLine("boas-vindas");
@@ -3713,6 +3864,19 @@ static class Program
             Check($"AllowLiveGlass expandedAndVisible={expandedAndVisible}, quiet={quiet}, paused={paused}",
                 IslandWindow.AllowLiveGlass(expandedAndVisible, quiet, paused) == (mask == 1));
         }
+
+        var solid = IslandWindow.ToneFor(IslandLook.SolidBlack, 0.8);
+        Check("tema opaco não depende do fundo", solid == new IslandWindow.GlassTone(1, 1, 1, 0));
+        IslandWindow.GlassTone dark0 = IslandWindow.ToneFor(IslandLook.DarkGlass, 0), dark1 = IslandWindow.ToneFor(IslandLook.DarkGlass, 1);
+        IslandWindow.GlassTone liquid0 = IslandWindow.ToneFor(IslandLook.LiquidGlass, 0), liquid1 = IslandWindow.ToneFor(IslandLook.LiquidGlass, 1);
+        Check("fundo mais claro reforça o peso do vidro",
+            dark1.Tint > dark0.Tint && dark1.Sheen > dark0.Sheen && liquid1.Tint > liquid0.Tint && liquid1.Rim > liquid0.Rim);
+        Check("pesos do vidro ficam entre 0 e 1",
+            new[] { dark0, dark1, liquid0, liquid1 }.All(t =>
+                t.Tint is > 0 and <= 1 && t.Backdrop is > 0 and <= 1 && t.Sheen is > 0 and <= 1 && t.Rim is > 0 and <= 1));
+        Check("histerese ignora variação menor que 0,02",
+            IslandWindow.BlendLuminance(0.50, 0.51) == 0.50 && IslandWindow.BlendLuminance(0.50, 0.53) == 0.53);
+        Check("luminância limitada a 0..1", IslandWindow.BlendLuminance(0.5, 1.7) == 1 && IslandWindow.BlendLuminance(0.5, -0.3) == 0);
     }
 
     static void GlassBlurTests()
@@ -3756,6 +3920,15 @@ static class Program
         satBmp.CopyPixels(sp, stride, 0);
         int satBlue = sp[(h / 2) * stride], satRed = sp[(h / 2) * stride + 2];
         Check("saturação afasta azul e vermelho", satRed >= 215 && satBlue <= 40, $"azul {satBlue}, vermelho {satRed}");
+
+        // Luminância média para o tom adaptativo (Fase 9.2): metade preta/metade branca dá ~0,5; preto dá 0.
+        TzIsland.GlassBlur.BoxBlur(src, 0, h, 1.0, out double lumHalf);
+        Check("luminância média de metade preta e metade branca", Math.Abs(lumHalf - 0.5) < 0.01, $"{lumHalf:0.000}");
+        var black = new byte[stride * h];
+        var blackSrc = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, black, stride);
+        blackSrc.Freeze();
+        TzIsland.GlassBlur.BoxBlur(blackSrc, 0, h, 1.0, out double lumBlack);
+        Check("luminância de imagem preta é zero", lumBlack == 0, $"{lumBlack:0.000}");
 
         // Custo real do fundo (900x560, o tamanho de uma captura em meia resolução): só informativo.
         const int bw = 900, bh = 560, bstride = bw * 4;

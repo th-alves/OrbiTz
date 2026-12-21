@@ -36,6 +36,7 @@ public sealed class ClipboardService
     bool _vaultUnreadable, _dirty;
     readonly HashSet<string> _deleteAfterCommit = new(StringComparer.OrdinalIgnoreCase);
     static readonly HashSet<ClipboardService> DirtyVaults = new();
+    bool _started;
 
     static string ClipDir => System.IO.Path.Combine(Settings.DataDir, "clips");
     /// <summary>Índice dos fixados, cifrado com DPAPI (CurrentUser). Antes era clipboard.json em claro.</summary>
@@ -44,6 +45,8 @@ public sealed class ClipboardService
 
     public void Start()
     {
+        if (_started) return;
+        _started = true;
         var pinned = new List<ClipItem>();
         try
         {
@@ -226,11 +229,31 @@ public sealed class ClipboardService
         Changed?.Invoke();
     }
 
+    /// <summary>Recarrega as prévias das imagens fixadas (o repouso profundo solta os bitmaps).</summary>
+    public void EnsurePinnedImages()
+    {
+        foreach (var it in Items)
+        {
+            if (!it.Pinned || it.Kind != ClipKind.Image || it.Image != null || it.ImagePath.Length == 0) continue;
+            it.Image = LoadPng(it.ImagePath);
+            if (it.Image == null) _vaultUnreadable = true;
+        }
+    }
+
+    /// <summary>Solta os bitmaps das imagens fixadas (recarregados ao abrir a Prateleira/copiar).</summary>
+    public void ReleasePinnedImages()
+    {
+        foreach (var it in Items)
+            if (it.Pinned && it.Kind == ClipKind.Image) it.Image = null;
+    }
+
     /// <summary>Coloca o item de volta na área de transferência (sem criar uma duplicata no histórico).</summary>
     public bool Copy(ClipItem it)
     {
         try
         {
+            if (it.Kind == ClipKind.Image && it.Image == null && it.Pinned && it.ImagePath.Length > 0)
+                it.Image = LoadPng(it.ImagePath);
             // Imagem sem bitmap decodificado: sai ANTES de incrementar. Antes o return acontecia
             // depois do _suppress++, e como nada era posto na área de transferência nenhum
             // WM_CLIPBOARDUPDATE chegava para consumir o contador — a próxima cópia real era

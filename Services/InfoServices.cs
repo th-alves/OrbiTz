@@ -28,6 +28,7 @@ public sealed class WeatherService
 
     public void Stop()
     {
+        if (!_started || _stopped) return;
         _stopped = true;
         _t.Stop();
         _t.Tick -= OnTick;
@@ -176,6 +177,7 @@ public sealed class CalendarService
 
     public void Stop()
     {
+        if (!_started || _stopped) return;
         _stopped = true;
         _t.Stop();
         _t.Tick -= OnTick;

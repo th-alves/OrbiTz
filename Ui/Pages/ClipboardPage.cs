@@ -9,7 +9,9 @@ sealed class ClipboardPanel : Grid
 {
     readonly StackPanel _list = new();
     readonly Border _empty;
+    readonly Dictionary<string, bool> _section = new();   // id do item → seção (fixado?) no último desenho
     bool _shown;
+    static bool Anim => Settings.Current.Animations && !SystemMotion.Reduced;
 
     public event Action<bool>? CanClearChanged;
 
@@ -39,6 +41,7 @@ sealed class ClipboardPanel : Grid
         if (_shown) return;
         _shown = true;
         Svc.Clipboard.Changed += OnChanged;
+        Svc.Clipboard.EnsurePinnedImages();
         Rebuild();
     }
 
@@ -59,23 +62,43 @@ sealed class ClipboardPanel : Grid
 
     void Rebuild()
     {
+        var prev = new Dictionary<string, bool>(_section);
+        _section.Clear();
         _list.Children.Clear();
         var all = Svc.Clipboard.Items.ToList();
         var pinned = all.Where(x => x.Pinned).ToList();
         var recent = all.Where(x => !x.Pinned).ToList();
         CanClearChanged?.Invoke(recent.Count > 0);
-        _empty.Visibility = all.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (all.Count == 0) return;
-        Section("FIXADOS", pinned);
-        Section("RECENTES", recent);
+        bool empty = all.Count == 0;
+        bool wasEmpty = _empty.Visibility == Visibility.Visible;
+        _empty.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        if (empty)
+        {
+            // Estado vazio entra com fade quando veio de uma lista preenchida.
+            if (!wasEmpty && Anim) { MotionEngine.Jump(_empty, UIElement.OpacityProperty, 0); MotionEngine.To(_empty, UIElement.OpacityProperty, 1, Tz.Springs.Fade); }
+            else MotionEngine.Jump(_empty, UIElement.OpacityProperty, 1);
+            return;
+        }
+        int entering = 0;
+        Section("FIXADOS", pinned, true, prev, ref entering);
+        Section("RECENTES", recent, false, prev, ref entering);
     }
 
-    void Section(string title, List<ClipItem> items)
+    void Section(string title, List<ClipItem> items, bool pinned, Dictionary<string, bool> prev, ref int entering)
     {
         if (items.Count == 0) return;
         _list.Children.Add(K.T(title, 9, K.Label, true).M(2, 2, 0, 6));
         var wrap = new FillWrap(items.Count);
-        foreach (var it in items) wrap.Children.Add(Card(it));
+        foreach (var it in items)
+        {
+            _section[it.Id] = pinned;
+            var card = Card(it);
+            wrap.Children.Add(card);
+            // Entrada progressiva só para quem é novo ou mudou de seção (fixar/desafixar); os demais ficam parados.
+            if (!Anim || (prev.TryGetValue(it.Id, out bool wasPinned) && wasPinned == pinned)) continue;
+            Motion.FadeIn(card, entering * 16, 6);
+            entering++;
+        }
         _list.Children.Add(wrap);
     }
 
@@ -121,7 +144,6 @@ sealed class ClipboardPanel : Grid
         pin.Click += (_, _) => Svc.Clipboard.TogglePin(it);
         var del = SmallBtn("x", K.Dim); del.ToolTip = "Remover";
         FK.Accessible(del, "Remover");
-        del.Click += (_, _) => Svc.Clipboard.Remove(it);
         var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 4, 0) };
         btns.Children.Add(pin); btns.Children.Add(del.M(2, 0, 0, 0));
         btns.Opacity = it.Pinned ? 1 : 0;
@@ -133,14 +155,41 @@ sealed class ClipboardPanel : Grid
         dsp.Children.Add(Ico.Make("check", 15, K.Green, 2.2).M(0, 0, 6, 0)); dsp.Children.Add(K.T("Copiado", 12, K.Fg, true));
         done.Child = dsp; grid.Children.Add(done);
 
+        // Fundo próprio por cartão para o hover trocar a cor por mola (Interaction.Tint).
+        var cardCol = ((SolidColorBrush)K.Card).Color;
+        var raisedCol = ((SolidColorBrush)K.Raised).Color;
+        var bg = new SolidColorBrush(cardCol);
         var card = new Border
         {
             MinWidth = 168, MinHeight = 82, CornerRadius = new CornerRadius(14), Child = grid, Cursor = Cursors.Hand,
-            Background = K.Card, BorderThickness = new Thickness(1), BorderBrush = it.Pinned ? K.CardStrokeHi : K.CardStroke
+            Background = bg, BorderThickness = new Thickness(1), BorderBrush = it.Pinned ? K.CardStrokeHi : K.CardStroke
         };
         K.RoundClip(grid, 13);
-        card.MouseEnter += (_, _) => { if (!it.Pinned) btns.Opacity = 1; card.Background = K.Raised; };
-        card.MouseLeave += (_, _) => { if (!it.Pinned) btns.Opacity = 0; card.Background = K.Card; };
+        // Hover: eleva de leve com mola, clareia o cartão e mostra os botões com fade; clique encolhe um pouco.
+        Interaction.Lift(card, -2.5);
+        Interaction.Press(card, 0.975);
+        card.MouseEnter += (_, _) =>
+        {
+            Interaction.Tint(bg, raisedCol);
+            if (!it.Pinned) MotionEngine.To(btns, UIElement.OpacityProperty, 1, Tz.Springs.Fade);
+        };
+        card.MouseLeave += (_, _) =>
+        {
+            Interaction.Tint(bg, cardCol);
+            if (!it.Pinned) MotionEngine.To(btns, UIElement.OpacityProperty, 0, Tz.Springs.Fade);
+        };
+        bool removing = false;
+        del.Click += (_, _) =>
+        {
+            // Remove com saída (fade + descida curta) antes de tirar da lista; o Rebuild seguinte não anima os demais.
+            if (removing) return;
+            removing = true;
+            btns.IsHitTestVisible = false;
+            if (!Anim) { Svc.Clipboard.Remove(it); return; }
+            var (_, tt) = Motion.Channels(card);
+            MotionEngine.To(tt, TranslateTransform.YProperty, 6, Tz.Springs.Exit);
+            MotionEngine.To(card, UIElement.OpacityProperty, 0, Tz.Springs.Exit, 0, () => Svc.Clipboard.Remove(it));
+        };
         card.MouseLeftButtonDown += (_, e) =>
         {
             if (e.OriginalSource is DependencyObject d && IsInside<Button>(d)) return;
@@ -160,10 +209,15 @@ sealed class ClipboardPanel : Grid
         return false;
     }
 
-    static Button SmallBtn(string icon, Brush fg) => new()
+    static Button SmallBtn(string icon, Brush fg)
     {
-        Style = K.Ghost, Content = Ico.Make(icon, 12, fg, 1.9), Padding = new Thickness(5), Tag = new CornerRadius(8), Background = K.Hex("#CC000000")
-    };
+        var b = new Button
+        {
+            Style = K.Ghost, Content = Ico.Make(icon, 12, fg, 1.9), Padding = new Thickness(5), Tag = new CornerRadius(8), Background = K.Hex("#CC000000")
+        };
+        Interaction.Press(b, 0.9);
+        return b;
+    }
 
     static void PasteSoon()
     {

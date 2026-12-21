@@ -46,11 +46,11 @@ public sealed class AmbienceService
 
     public void Toggle(string id)
     {
-        if (_on.Remove(id)) { _mix.Layers[id].Target = 0; }
+        if (_on.Remove(id)) { _mix.Layer(id).Target = 0; }
         else
         {
             if (_fading) CancelFade();
-            _on.Add(id); _mix.Layers[id].Target = (float)Level(id);
+            _on.Add(id); _mix.Layer(id).Target = (float)Level(id);
             EnsureOutput();
         }
         if (_on.Count > 0 && _fadeAt == null) Rearm();
@@ -63,12 +63,12 @@ public sealed class AmbienceService
     {
         v = Math.Clamp(v, 0, 1);
         S.AmbienceLevels[id] = v; Settings.Save();
-        if (_on.Contains(id)) _mix.Layers[id].Target = (float)v;
+        if (_on.Contains(id)) _mix.Layer(id).Target = (float)v;
     }
 
     public void StopAll()
     {
-        foreach (var id in _on.ToList()) _mix.Layers[id].Target = 0;
+        foreach (var id in _on.ToList()) _mix.Layer(id).Target = 0;
         _on.Clear(); _fadeAt = null; CancelFade();
         SyncTimer();
         Changed?.Invoke();

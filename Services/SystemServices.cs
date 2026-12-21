@@ -15,11 +15,12 @@ public sealed class BatteryService
     public event Action? Changed;
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromSeconds(30) };
     int _lastNotified = 100;
-    bool _stopped;
+    bool _started, _stopped;
 
     public void Start()
     {
-        if (_stopped || _t.IsEnabled) return;
+        if (_started || _stopped) return;
+        _started = true;
         _t.Tick += OnTick;
         _t.Start();
         Poll();
@@ -29,6 +30,7 @@ public sealed class BatteryService
 
     public void Stop()
     {
+        if (!_started || _stopped) return;
         _stopped = true;
         _t.Stop();
         _t.Tick -= OnTick;
@@ -95,7 +97,7 @@ public sealed class AudioService
 
     public void Stop()
     {
-        if (_stopped) return;
+        if (!_started || _stopped) return;
         _stopped = true;
         _mic.Stop();
         _mic.Tick -= OnMicTick;

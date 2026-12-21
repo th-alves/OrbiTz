@@ -20,6 +20,7 @@ public sealed class MediaService
     // Status "tocando" por sessão: GetPlaybackInfo() é uma chamada ao player e não pode ser repetida a cada Pick().
     readonly Dictionary<GlobalSystemMediaTransportControlsSession, bool> _playing = new(RefSession.Instance);
     bool _dirtyProps, _dirtyPlayback;   // o que mudou desde o último refresh (só na thread de UI)
+    volatile bool _started;
     volatile bool _stopped;
 
     sealed class RefSession : IEqualityComparer<GlobalSystemMediaTransportControlsSession>
@@ -94,6 +95,7 @@ public sealed class MediaService
     public Task StartAsync()
     {
         if (_stopped) return Task.CompletedTask;
+        _started = true;   // pedido de início: libera o supervisor a reiniciar (antes do Start não há o que reiniciar)
         // A inicialização e os reinícios do supervisor partem do mesmo Dispatcher.
         if (_startTask is { IsCompleted: false }) return _startTask;
         return _startTask = StartCoreAsync();
@@ -122,7 +124,7 @@ public sealed class MediaService
 
     public void Stop()
     {
-        if (_stopped) return;
+        if (!_started || _stopped) return;
         _stopped = true;
         try { _lifetime.Cancel(); } catch (Exception e) { Log.Write(e); }
         InvalidateRefresh();

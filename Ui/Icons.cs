@@ -4,14 +4,26 @@ namespace TzIsland;
 public sealed class IconHost : Viewbox
 {
     readonly System.Windows.Shapes.Path _p;
-    public IconHost(string data, double size, Brush stroke, double thickness)
+    // Geometrias da mesma chave são imutáveis quando congeladas: compartilhar evita um Geometry.Parse
+    // (e um objeto nativo) por ícone em cada página construída.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Geometry> GeoCache = new();
+
+    static Geometry GeometryFor(string data)
     {
+        if (GeoCache.TryGetValue(data, out var cached)) return cached;
         Geometry g;
         try { g = Geometry.Parse(data); }
         catch { g = new EllipseGeometry(new Point(12, 12), 7, 7); }     // nunca derruba a interface por causa de um ícone
+        g.Freeze();
+        GeoCache[data] = g;
+        return g;
+    }
+
+    public IconHost(string data, double size, Brush stroke, double thickness)
+    {
         _p = new System.Windows.Shapes.Path
         {
-            Data = g, Stroke = stroke, StrokeThickness = thickness, StrokeLineJoin = PenLineJoin.Round,
+            Data = GeometryFor(data), Stroke = stroke, StrokeThickness = thickness, StrokeLineJoin = PenLineJoin.Round,
             StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
         };
         var c = new Canvas { Width = 24, Height = 24 };

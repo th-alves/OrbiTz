@@ -24,9 +24,12 @@ public sealed class FileTrayService
     readonly Dictionary<string, CancellationToken> _recent = new(StringComparer.OrdinalIgnoreCase);
     static Dispatcher Ui => Application.Current.Dispatcher;
     static readonly string[] Temp = { ".crdownload", ".tmp", ".part", ".partial", ".download", ".opdownload" };
+    bool _started;
 
     public void Start()
     {
+        if (_started) return;
+        _started = true;
         foreach (var f in _store.Data.Where(f => File.Exists(f.Path) || Directory.Exists(f.Path))) Items.Add(f);
         Rewatch();
         Settings.Changed += Rewatch;
@@ -34,6 +37,8 @@ public sealed class FileTrayService
 
     public void Stop()
     {
+        if (!_started) return;
+        _started = false;
         Settings.Changed -= Rewatch;
         StopWatch(ref _dl);
         StopWatch(ref _ss);

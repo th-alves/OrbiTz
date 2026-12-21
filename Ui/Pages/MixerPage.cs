@@ -214,9 +214,25 @@ public sealed class MixerPage : PollingPage
     {
         Svc.Audio.VolumeChanged += SyncMaster;
         _scanTicks = 0;
-        M.Refresh(devices: true);
+        _meter.Start();
+        if (M.Devices.Count == 0)
+        {
+            // Primeira abertura: o seletor precisa da lista de saídas já no primeiro quadro (~90 ms de COM).
+            M.Refresh(devices: true);
+            Rebuild(); SyncMaster(); BuildDevices();
+            _scan.Start();
+            return;
+        }
+        // Reabertura: mostra o estado em cache na hora e relê sessões/saídas no turno seguinte.
+        // O clique na aba não espera a enumeração COM (~35 ms).
         Rebuild(); SyncMaster(); BuildDevices();
-        _meter.Start(); _scan.Start();
+        View.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+        {
+            if (!Polling) return;
+            M.Refresh(devices: true);
+            Rebuild(); SyncMaster(); BuildDevices();
+            if (Polling) _scan.Start();
+        }));
     }
 
     protected override void StopPolling()

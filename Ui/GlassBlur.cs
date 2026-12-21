@@ -17,6 +17,13 @@ public static class GlassBlur
     /// desse recorte. O raio é o do <c>BlurEffect</c> do WPF (tratado como 3σ).
     /// </summary>
     public static BitmapSource BoxBlur(BitmapSource src, double radius, int rows, double saturation = 1)
+        => BoxBlur(src, radius, rows, saturation, out _);
+
+    /// <summary>
+    /// Igual ao <see cref="BoxBlur(BitmapSource, double, int, double)"/> e devolve também a luminância média
+    /// (0..1) do resultado, usada pelo vidro para adaptar o peso do tint ao que está atrás dele.
+    /// </summary>
+    public static BitmapSource BoxBlur(BitmapSource src, double radius, int rows, double saturation, out double luminance)
     {
         int w = src.PixelWidth, h = Math.Clamp(rows, 1, src.PixelHeight), stride = w * 4;
         BitmapSource bgr = src.Format == PixelFormats.Bgr32 || src.Format == PixelFormats.Bgra32
@@ -43,6 +50,7 @@ public static class GlassBlur
             }
             if (outRadius >= 0.5) Blur(work, outW, outH, outRadius);
             if (saturation != 1) Saturate(work, outW, outH, saturation);
+            luminance = MeanLuminance(work, outW, outH);
             var done = BitmapSource.Create(outW, outH, 96, 96, PixelFormats.Bgr32, null, work, outW * 4);
             done.Freeze();
             return done;
@@ -52,6 +60,15 @@ public static class GlassBlur
             if (source != null) ArrayPool<byte>.Shared.Return(source);
             if (work != null && !ReferenceEquals(work, source)) ArrayPool<byte>.Shared.Return(work);
         }
+    }
+
+    static double MeanLuminance(byte[] px, int w, int h)
+    {
+        long sum = 0;
+        int n = w * h * 4;
+        for (int i = 0; i < n; i += 4)
+            sum += (px[i + 2] * 77 + px[i + 1] * 150 + px[i] * 29) >> 8;   // Bgr32: 0=B, 1=G, 2=R
+        return w * h > 0 ? sum / (double)(w * h) / 255.0 : 0;
     }
 
     /// <summary>

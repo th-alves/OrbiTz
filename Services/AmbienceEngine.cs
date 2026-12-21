@@ -468,9 +468,9 @@ public sealed class AmbienceMixer : ISampleProvider
     };
 
     public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(AmbLayer.Fs, 2);
-    public readonly Dictionary<string, AmbLayer> Layers = new();
-    public volatile float Master = 0.7f;
-    public volatile float FadeTarget = 1f;        // 1 = normal; 0 = sumindo (timer de sono)
+    // Vagas fixas (uma por som de Sounds): o som é criado sob demanda, mas a leitura no thread de áudio
+    // nunca percorre um dicionário sendo alterado na thread de UI.
+    readonly AmbLayer?[] _slots = new AmbLayer?[Sounds.Length];
     float _master, _fade = 1f;
     float[] _acc = new float[4096], _tmp = new float[4096];
 
@@ -487,22 +487,44 @@ public sealed class AmbienceMixer : ISampleProvider
         ["lofi"] = 0.29f, ["fire"] = 0.12f, ["stream"] = 0.32f, ["waves"] = 0.11f
     };
 
-    public AmbienceMixer()
+    public volatile float Master = 0.7f;
+    public volatile float FadeTarget = 1f;        // 1 = normal; 0 = sumindo (timer de sono)
+
+    /// <summary>
+    /// Camada criada só na primeira vez que é usada (abrir a página não decodifica nem abre os arquivos dos
+    /// oito sons; o arquivo de um som só é aberto quando o usuário o liga).
+    /// </summary>
+    static int SlotOf(string id)
     {
-        _master = Master;
-        foreach (var (id, _) in Sounds)
+        for (int i = 0; i < Sounds.Length; i++) if (Sounds[i].Id == id) return i;
+        return -1;
+    }
+
+    public AmbLayer Layer(string id)
+    {
+        int slot = SlotOf(id);
+        if (slot < 0) slot = Sounds.Length - 1;           // id desconhecido cai em "waves"
+        if (Volatile.Read(ref _slots[slot]) is { } ready) return ready;
+        var layer = FileLayer.TryCreate(id) ?? id switch
         {
-            var layer = FileLayer.TryCreate(id) ?? id switch
-            {
-                "rain" => new RainLayer(), "forest" => new ForestLayer(), "cafe" => new CafeLayer(), "office" => new OfficeLayer(),
-                "lofi" => new LofiLayer(), "fire" => new FireLayer(), "stream" => new StreamLayer(), _ => new WavesLayer()
-            };
-            layer.Gain = (layer is FileLayer ? FileGain : SynthGain).GetValueOrDefault(id, 1f);
-            Layers[id] = layer;
+            "rain" => new RainLayer(), "forest" => new ForestLayer(), "cafe" => new CafeLayer(), "office" => new OfficeLayer(),
+            "lofi" => new LofiLayer(), "fire" => new FireLayer(), "stream" => new StreamLayer(), _ => new WavesLayer()
+        };
+        layer.Gain = (layer is FileLayer ? FileGain : SynthGain).GetValueOrDefault(id, 1f);
+        Volatile.Write(ref _slots[slot], layer);
+        return layer;
+    }
+
+    public bool AnyAudible
+    {
+        get
+        {
+            for (int i = 0; i < _slots.Length; i++)
+                if (Volatile.Read(ref _slots[i]) is { Audible: true }) return true;
+            return false;
         }
     }
 
-    public bool AnyAudible => Layers.Values.Any(l => l.Audible);
     public bool FadeDone => _fade < 0.002f;
 
     public int Read(float[] buffer, int offset, int count)
@@ -510,7 +532,8 @@ public sealed class AmbienceMixer : ISampleProvider
         int frames = count / 2;
         if (_acc.Length < frames) { _acc = new float[frames]; _tmp = new float[frames]; }
         Array.Clear(_acc, 0, frames);
-        foreach (var kv in Layers) if (kv.Value.Audible) kv.Value.MixInto(_acc, _tmp, frames);
+        for (int i = 0; i < _slots.Length; i++)
+            if (Volatile.Read(ref _slots[i]) is { Audible: true } layer) layer.MixInto(_acc, _tmp, frames);
 
         float mt = Master, ft = FadeTarget;
         const float mRate = 1f / (AmbLayer.Fs * 0.12f), fRate = 1f / (AmbLayer.Fs * 12f);

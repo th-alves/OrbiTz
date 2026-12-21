@@ -130,7 +130,7 @@ public sealed class AgentMonitor
     readonly Dictionary<string, (bool w80, bool w95)> _alerts = new();
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromSeconds(2) };
     int _tick;
-    bool _busy, _suspended, _stopped;
+    bool _busy, _suspended, _started, _stopped;
 
     /// <summary>Modo jogo: para as sondagens periódicas; eventos de hook continuam chegando.</summary>
     public void Suspend() { _suspended = true; _t.Stop(); }
@@ -145,6 +145,7 @@ public sealed class AgentMonitor
     ClaudeCodeAdapter? _claude;
     public void Stop()
     {
+        if (!_started || _stopped) return;
         _stopped = true;
         _t.Stop();
         _claude?.StopWatching();
@@ -159,6 +160,8 @@ public sealed class AgentMonitor
 
     public void Start()
     {
+        if (_started || _stopped) return;
+        _started = true;
         _claude = new ClaudeCodeAdapter();
         _claude.StartWatching();
         _claude.Pulse += () => Application.Current.Dispatcher.InvokeAsync(async () => await PollAsync());

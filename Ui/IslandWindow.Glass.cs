@@ -158,6 +158,16 @@ public sealed partial class IslandWindow
 
     void SyncGlassTimer() => _glassLive.IsEnabled = AllowLiveGlass(LiveGlass, Game.QuietAnimations, Game.PauseServices);
 
+    /// <summary>Caixa das camadas de vidro: a foto cobre a ilha com a folga do desfoque e a faixa fica no topo.</summary>
+    void SyncGlassFrame()
+    {
+        double bw = PageWidth + S.BlurAmount * 2;
+        _backdrop.Width = bw; _backdrop.Height = PageHeight + S.BlurAmount;
+        _backdrop.Margin = new Thickness(0, 0, 0, 0);
+        _headerBlur.Width = bw;
+        _headerBlur.Height = HeaderBand;
+    }
+
     // A própria transição sinaliza o repouso. Evita polling e capturas de aberturas já canceladas.
     void QueueGlassCapture()
     {
@@ -189,6 +199,8 @@ public sealed partial class IslandWindow
             _backdrop.Source = null; _headerBlur.Source = null;
             _glassStamp = null;
             _glassKey = null;                       // a próxima foto (ou o próximo tema) desfoca de novo
+            _glassLum = 0.25;
+            SyncGlassFrame();
             UpdateHeaderFrost();
             return;
         }
@@ -210,17 +222,26 @@ public sealed partial class IslandWindow
         double ratio = src.PixelWidth / Math.Max(1.0, PageWidth + S.BlurAmount * 2);
         int band = (int)Math.Ceiling(HeaderBand * ratio);
         BitmapSource bk, hd;
+        double lum;
         try
         {
             // O desfoque sai da thread de UI (CPU pura, sem efeito do WPF). A faixa do cabeçalho repete a MESMA
             // foto recortada no topo, com desfoque muito mais forte: recortada, só a linha do título é processada.
-            (bk, hd) = await Task.Run(() => (GlassBlur.BoxBlur(src, back * k, src.PixelHeight, sat), GlassBlur.BoxBlur(src, head * k, band, sat)));
+            // A foto principal devolve também a luminância média: o vidro adapta o peso do tint ao fundo (9.2).
+            (bk, hd, lum) = await Task.Run(() =>
+            {
+                var b = GlassBlur.BoxBlur(src, back * k, src.PixelHeight, sat, out double l);
+                return (b, GlassBlur.BoxBlur(src, head * k, band, sat), l);
+            });
         }
         catch (Exception e) { Log.Write(e); return; }
         if (gen != _blurGen || !CanCaptureGlass || key != GlassKey) return;            // chegou uma captura ou um ajuste mais novo
         _backdrop.Source = bk; _headerBlur.Source = hd;
         _glassKey = key;
         _glassStamp = stamp;
+        _glassLum = BlendLuminance(_glassLum, lum);
+        ApplyGlassTone();
+        SyncGlassFrame();
         UpdateHeaderFrost();
     }
 }

@@ -101,6 +101,7 @@ public sealed class UpdateService
 
     public void Stop()
     {
+        if (!_started || _stopped) return;
         _stopped = true;
         _t.Stop();
         _first.Stop();

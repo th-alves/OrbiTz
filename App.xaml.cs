@@ -43,7 +43,7 @@ public partial class App : Application
         // Ferramentas nunca aplicam uma atualização pendente da instalação real.
         if (e.Args.Contains("--ui-only") && !e.Args.Contains("--bench")) { Shutdown(2); return; }
         bool tool = e.Args.Contains("--doctor") || e.Args.Contains("--bench") || e.Args.Contains("--smoke")
-            || e.Args.Contains("--soak") || Shot.Parse(e.Args) != null;
+            || e.Args.Contains("--soak") || e.Args.Contains("--pages") || Shot.Parse(e.Args) != null;
         if (!tool) Velopack.VelopackApp.Build().SetAutoApplyOnStartup(true).Run();
         base.OnStartup(e);
         if (tool)
@@ -55,6 +55,9 @@ public partial class App : Application
 
         // Harness de verificação visual (dev): não passa pelo mutex/bandeja/serviços.
         if (Shot.Parse(e.Args) is Shot.Args shot) { RunShot(shot, e.Args); return; }
+
+        // Harness de tempo das páginas (dev): mede construtor, Shown, Hidden e marcha de layout por página.
+        if (e.Args.Contains("--pages")) { RunPages(); return; }
 
         // "O app abre": instancia a ilha nos dois estados e falha em qualquer exceção. É o caso que faltava no CI —
         // a última release quebrou exatamente ao construir a janela, e a matriz de DPI só reprovava PNG branco.
@@ -156,6 +159,15 @@ public partial class App : Application
         double servicesMs = startup?.Elapsed.TotalMilliseconds ?? 0;
         var win = new IslandWindow();
         if (startup != null) MeasureStartup(win, startup.Elapsed.TotalMilliseconds - servicesMs, servicesMs);
+        // Fase 6.1: Clima, Calendário, Agentes, Atualizações e o vigia entram só depois do primeiro quadro
+        // renderizado, um por vez (Svc.StartSecondary). Antes eles subiam junto com a janela.
+        void StartSecondaryOnce(object? sender, EventArgs args)
+        {
+            win.ContentRendered -= StartSecondaryOnce;
+            if (_exiting) return;
+            Svc.StartSecondary();
+        }
+        win.ContentRendered += StartSecondaryOnce;
         win.Show();
         // Auto-diagnóstico de "a ilha não aparece": um ajuste salvo que impede o desenho (tamanho zero, opacidade
         // zero, posição fora de todos os monitores) é corrigido na abertura, antes de virar um chamado de suporte.
@@ -213,7 +225,7 @@ public partial class App : Application
             }
             catch (Exception error) { Log.Write(error); }
         }
-        if (_doctor) StartDoctor();
+        if (_doctor) { Svc.StartSecondaryNow(); StartDoctor(); }
         else if (_bench > 0) StartBench(e.Args.Contains("--expanded"), e.Args);
     }
 
@@ -1130,6 +1142,83 @@ public partial class App : Application
         try { File.WriteAllLines(Path.Combine(shot.Dir, "fixtures-report.txt"), lines); } catch (Exception e) { Log.Write(e); failures++; }
         try { foreach (var l in lines) Console.WriteLine(l); } catch { }
         ExitHarness(failures == 0 ? 0 : 1);
+    }
+
+    /// <summary>
+    /// Harness <c>--pages</c> (dev): tempos de abrir cada página numa janela limpa, de trocar em quente e de
+    /// reabrir depois de recolher (quando o cache solta e a página é reconstruída). Usa a instrumentação
+    /// <see cref="IslandWindow.PageTimed"/> e a mesma árvore real do app, em RenderOnly.
+    /// </summary>
+    async void RunPages()
+    {
+        Perf.AttachConsole();
+        // Mede as 12 páginas: a sessão de ferramenta é efêmera, então ligar tudo aqui não grava nada no perfil real.
+        foreach (var m in Modules.All) Settings.Current.Modules[m.Id] = true;
+        var events = new List<(string id, string phase, double ms)>();
+        IslandWindow.PageTimed = (id, phase, ms) => events.Add((id, phase, ms));
+        var win = new IslandWindow { RenderOnly = true, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
+        int code = 0;
+        try
+        {
+            win.Show();
+            await Task.Delay(150);
+            var order = Modules.All.Select(m => m.Id).Where(id => Settings.Current.IsOn(id)).ToList();
+            var inv = CultureInfo.InvariantCulture;
+            void Report(string kind, string id, double wall)
+            {
+                string phases = events.Count == 0 ? "" : " " + string.Join(" ", events.GroupBy(e => e.phase).Select(g => $"{g.Key}={g.Sum(e => e.ms).ToString("0.0", inv)}")) + "ms";
+                try { Console.WriteLine($"paginas {kind,-7} {id,-12} total={wall.ToString("0.0", inv)}ms{phases}"); } catch { }
+            }
+            // 1) primeira abertura: a página inicial nasce no primeiro expandir (como no clique real).
+            events.Clear();
+            var sw = Stopwatch.StartNew();
+            win.ApplyShotState("expanded");
+            win.UpdateLayout();
+            sw.Stop();
+            Report("abrir", "home", sw.Elapsed.TotalMilliseconds);
+            string last = "home";
+            // 2) demais páginas, primeira abertura.
+            foreach (var id in order.Where(id => id != "home"))
+            {
+                events.Clear(); sw.Restart();
+                win.ShowPage(id, false); win.UpdateLayout(); sw.Stop();
+                Report("abrir", id, sw.Elapsed.TotalMilliseconds);
+                last = id;
+            }
+            // 3) troca em quente: páginas já construídas (só Hidden/Shown/Fit).
+            foreach (var id in order)
+            {
+                events.Clear(); sw.Restart();
+                win.ShowPage(id, false); win.UpdateLayout(); sw.Stop();
+                Report("quente", id, sw.Elapsed.TotalMilliseconds);
+                last = id;
+            }
+            // 4) reabrir depois de recolher: o cache solta as ocultas e a ida seguinte reconstrói.
+            string first = last;
+            foreach (var id in order.Where(id => id != first))
+            {
+                win.ApplyShotState("collapsed");
+                events.Clear();
+                win.ApplyShotState("expanded");          // mantém 'last' (não medido)
+                events.Clear(); sw.Restart();
+                win.ShowPage(id, false); win.UpdateLayout(); sw.Stop();
+                Report("reabrir", id, sw.Elapsed.TotalMilliseconds);
+                last = id;
+            }
+            win.ApplyShotState("collapsed");
+            events.Clear();
+            win.ApplyShotState("expanded");
+            events.Clear(); sw.Restart();
+            win.ShowPage(first, false); win.UpdateLayout(); sw.Stop();
+            Report("reabrir", first, sw.Elapsed.TotalMilliseconds);
+        }
+        catch (Exception ex) { Log.Write(ex); code = 1; }
+        finally
+        {
+            IslandWindow.PageTimed = null;
+            try { win.Close(); } catch { }
+        }
+        ExitHarness(code);
     }
 
     async Task<IslandWindow> FixtureWindow(string page)
