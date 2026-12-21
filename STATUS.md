@@ -618,3 +618,8 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Páginas (`Ui/IslandWindow.cs`):** `GetPage` isola o construtor de cada página. A página que lança fica fora (`_failedPages` evita repetir a tentativa) e o usuário recebe um aviso único ("Módulo indisponível") com o caminho do Diagnóstico; as outras páginas e a barra continuam funcionando. `Shown`/`Hidden` de todas as páginas passam por `PageShown`/`PageHidden` (também no recolher, nos convidados e no fechar), então uma página que lance ao mostrar ou esconder não interrompe a troca de aba nem o recolhimento.
 - ✅ **Testes:** 5 casos novos em `Tests` (ação que passa, exceção que não propaga, contagem no Diagnóstico, assinatura preservada, ação seguinte roda) — **843/843**.
 - ⚠️ **Não verificado em execução:** o caminho de falha real (uma página lançando no construtor) não foi provocado; foi coberto por build, testes do helper e pelos harnesses normais. `--soak 2 --defaults --burst` (GDI 0, USER 0, heap +0,4 MB, 0 erros) e `--pages` (todas as páginas abrem, escondem e reabrem) rodaram sem erro.
+
+## Etapa 73 — Versão 4.1.0 (Prateleira, Início, páginas e isolamento)
+
+- ✅ **Versão 4.1.0 no `TzIsland.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
+- ✅ Entram nesta versão o novo visual da Prateleira e do Início, os serviços secundários após o primeiro quadro, o harness `--pages`, o isolamento de falhas por módulo (Etapa 72) e ajustes de vidro, animação e cartões.
