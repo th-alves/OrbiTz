@@ -10,7 +10,63 @@ com um "não medido" explícito.
 
 Execute `bin/check/TzIsland.exe --soak 20 --defaults --burst --out soak.txt` após o build Release. A janela fica fora da área visível. A primeira passagem aquece os caches e fica fora das 20 rodadas. Cada passagem percorre os módulos cadastrados em dois estilos e três temas. A opção `--burst` acrescenta inversões de abertura, trocas rápidas de página, ocultação e retomada com um perfil de jogo simulado. Os serviços externos, a detecção real de jogos e a captura do fundo ficam fora do teste.
 
-GDI, USER e heap são variações em relação ao aquecimento. A memória privada é absoluta, em MB, e serve para observar tendências. Erros no aquecimento, recursos gráficos sem leitura e crescimento superior a 8 objetos por categoria ou 8 MB no heap reprovam o teste. Use uma sessão prolongada separada para avaliar o consumo ao longo de horas.
+GDI, USER e heap são variações em relação ao aquecimento. A memória privada é absoluta, em MB, e serve para observar tendências. Erros no aquecimento, recursos gráficos sem leitura e crescimento superior a 8 objetos por categoria ou 8 MB no heap reprovam o teste. Para horas de execução, use a corrida longa (`--endurance`, abaixo).
+
+`--stress` acrescenta ao fim do soak o bloco da Fase 11.2, comparado contra a mesma linha de base: 1000 inversões em voo (12 ms entre cada; assenta e confere o estado a cada 100), 80 avisos simultâneos (banner, caixa de 200 itens, sons desligados no harness) mais 20 retidos em Não perturbar, 3 voltas de trocas rápidas por todas as abas, 30 mudanças consecutivas de aparência (estilo, tema, animação, intensidade e cor) e 10 ciclos de suspensão/retomada simulada (`SetAsleep` + ocultar/mostrar + troca de aba). O bloco de avisos é hermético: guarda e força banners ligados, Não perturbar (manual, foco e microfone) desligado e limpa a caixa antes dos 80 avisos, restaurando tudo no `finally`; assim um perfil do usuário não reprova o estresse sem defeito.
+
+O soak e o `--stress` percorrem as 12 páginas, e a primeira abertura do Mixer enumera as sessões de áudio reais e extrai os ícones dos apps pelo shell; isso inicializa a lista de imagens do sistema, uma alocação única de handles GDI/USER do processo. O harness faz esse priming depois do aquecimento e antes da linha de base (enumera as sessões e chama `Svc.Mixer.WarmShellIcons()` para inicializar a lista de ícones mesmo sem sessão de áudio ativa naquele instante), para essa inicialização não ser cobrada como vazamento nas rodadas ou no estresse.
+
+```bash
+TzIsland.exe --soak 2 --defaults --burst --stress --out soak-stress.txt
+```
+
+### Corrida longa (horas) — Fase 11.1
+
+`bin/check/TzIsland.exe --endurance <horas> [--every <s>] [--activity <s>] [--out arquivo] [--defaults]` roda a ilha offscreen (`RenderOnly`, `StressTransitions`) com os serviços de fundo em sessão efêmera (sem bandeja, sem gravar ajustes; arquivos, notificações e área de transferência não iniciam, e Clima, Calendário, Agentes e Atualizações ficam fora do início secundário; a mídia é suprimida). A cada `--activity` segundos (300 s por padrão) faz uma rajada curta (três inversões, cinco trocas de página e recolher) e espera o motor de animação ficar ocioso. A cada `--every` segundos (30 s) grava uma amostra (`segundos`, CPU %, RAM privada, heap, GDI/USER, threads, quadros, consumidores, repouso, erros, nomes ativos) no CSV ao lado do relatório e fecha com `Core/Endurance.cs`:
+
+- GDI/USER até +8, heap até +8 MB, RAM privada até +24 MB, threads até +8 e nenhum erro contra a linha de base depois do aquecimento;
+- em repouso (recolhida, assentada, fora da rajada; olhos e mídia desligados para não contar piscadas nem espectro, e lembretes de água/alertas de bateria desligados para banners legítimos não contaminarem a amostra): 0 quadros, 0 consumidores no `MotionHost` e CPU média até 0,5%.
+
+Fora do escopo: vidro ao vivo (não roda em `RenderOnly`), captura de tela, bandeja, uso real de mouse/teclado, arquivos/notificações/área de transferência, os serviços que não iniciam em sessão efêmera (Clima, Calendário, Agentes, Atualizações) e eventos reais de energia/suspensão. O relatório final e o CSV ficam em `--out` (ou `%AppData%\TzIsland\endurance.txt` e `endurance.csv`).
+
+```bash
+TzIsland.exe --endurance 1 --defaults --out endurance-1h.txt   # 1 h
+TzIsland.exe --endurance 4 --defaults --out endurance-4h.txt   # 4 h
+TzIsland.exe --endurance 8 --defaults --out endurance-8h.txt   # 8 h
+```
+
+#### Resultados medidos — 21/12/2026 (harness anterior à correção dos lembretes de água)
+
+Build Release em `bin/check`, offscreen (`RenderOnly`), serviços em sessão efêmera, 16 GB de RAM, Windows x64:
+
+| Corrida | Tempo / amostras | GDI (Δ) | USER | Heap (Δ) | RAM privada (Δ / pico) | Threads | Erros | CPU repouso (média / pico) |
+|---|---|---|---|---|---|---|---|---|
+| 1 h | 3601 s · 109 (+ base) | 20 (0) | 20–22 (+1) | 3,1–3,8 MB (+0,7) | −8,6 MB · pico 213,8 MB | 21 (0) | 0 | 0,01% / 0,06% |
+| 4 h | 14401 s · 433 (+ base) | 20 (0) | 20–22 (+1) | 3,1–5,3 MB (+2,2) | +1,5 MB · pico 229,8 MB | 21 (0) | 0 | 0,01% / 0,05% |
+| 8 h (1ª tentativa) | 7652 s (2 h 07 min) · 230 (+ base) | 20 (0) | 20–22 | 3,1–4,4 MB | pico 226,3 MB | 21 (0) | 0 | 0,01% / 0,05% |
+
+As corridas de 1 h e 4 h saíram com código 1 só por uma amostra de repouso no último instante (175 quadros aos
+3601 s e 74 quadros aos 14401 s). A causa era um banner legítimo: o `WaterTracker` dispara o lembrete "Hora de
+beber água" a cada 60 min e o banner anima alguns segundos; caía dentro da rajada de atividade nas demais horas,
+mas no fim da corrida batia na amostra de repouso. O harness agora desliga os lembretes de água
+(`Svc.Water.SetReminders(false)`) e os alertas de bateria na sessão efêmera e diz isso no cabeçalho; a régua de
+`Core/Endurance.cs` não mudou. Os CSVs das duas corridas foram preservados em `tmp/endurance-{1,4}h.csv`. A
+tentativa de 8 h foi interrompida externamente aos 2 h 07 min, sem relatório final, crash, dump WER ou evento de
+energia no log do Windows (provavelmente caiu com a árvore de processos que a lançou); os números acima são o que
+foi amostrado até ali. As corridas de 1 h e 8 h foram relançadas em segundo plano em 22/12/2026 com o harness
+corrigido (acompanhe em `tmp/endurance-status-r2.txt` e nos arquivos `tmp/endurance-{1,8}h-r2.*`). A de 1 h
+terminou às 12:59:04 com exit 1: GDI +6 · USER +11 · heap +0,4 MB · RAM −10,9 MB · threads 0 · erros 0, e
+repouso com 109 amostras, 0 quadros, nenhum consumidor e CPU média 0,02% / pico 0,07% — os recursos ficaram
+estáveis, mas o USER passou do limite de +8. A de 8 h começou às 12:59:04 e segue em andamento; o resultado
+final ainda está pendente.
+
+O bloco `--soak 2 --defaults --stress` passou em 8 execuções depois do priming do Mixer (`tmp/soak-fix-1..4.txt`,
+`tmp/soak-warm-1..3.txt` e `tmp/soak-fase11-final.txt`), com linha de base estável em GDI 54 / USER 25: rodadas com
+GDI 0 · USER 0 · heap −0,2 a +1,5 MB · erros 0, e pós-estresse com GDI 0 · USER +3 a +4 · heap +2,6 a +4,2 MB ·
+erros 0 · privada 263,6–286,5 MB. A mesma execução sem `--defaults` (`tmp/soak-stress-sem-defaults.txt`, depois do
+`WarmShellIcons`) também passou, com base 54/25, pós-estresse USER +4 · heap +0,3 MB · privada 281,9 MB, provando
+que o bloco de avisos não depende do perfil. O mesmo bloco e o `--fault` entraram no CI
+(`.github/workflows/windows.yml`).
 
 Para medir só a interface, use `--bench 10 --ui-only --defaults --gate` e depois repita com `--expanded`. Espere o primeiro processo terminar antes de iniciar o segundo. Essa opção usa uma janela fora da tela, sem iniciar os serviços ou capturar o fundo. Compare os resultados apenas com medições do mesmo modo. O p95 da abertura depende do ambiente gráfico. Sem quadros em repouso, o p95 fica indisponível.
 

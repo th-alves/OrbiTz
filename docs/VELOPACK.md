@@ -55,6 +55,11 @@ Instale a versão anterior pelo Setup, publique o Release novo e use Configuraç
 O que precisa ser conferido, na ordem (é o caminho que todo usuário existente percorre):
 > Status em 19/12/2026: fluxo **3.10.1 → 3.11.0 testado numa instalação Velopack real** (Setup 3.10.1 → verificação →
 > delta de 33,5 MB baixado → aplicado ao reabrir → dados intactos → próxima verificação sem laço).
+>
+> Status em 22/12/2026: a linha **4.x (4.0.0 → 4.1.0, rollback real)** ainda **não** foi testada numa instalação
+> Velopack limpa; o build de desenvolvimento não ativa atualizações. Este teste continua pendente e precisa de uma
+> máquina/conta limpa com o Setup de uma versão 4.x anterior. O rollback (seção 6) também ainda não foi exercitado
+> num ciclo real de instalação Velopack — só coberto por testes do UpdateService e pelo fluxo acima.
 
 1. **Verificação**: "Nova versão X disponível" e o download chega a 100%.
 2. **Aplicação**: "Atualizar agora" reinicia o app e a versão mostrada em Configurações muda.
@@ -86,7 +91,9 @@ sair antes.
 O botão (a) não aparece em build de desenvolvimento nem quando não há versão anterior registrada.
 
 ## Pendências conhecidas
-- As tags remotas vão até `v3.11.0`, alinhadas ao `<Version>` do `TzIsland.csproj` (`3.11.0`). Um clone local pode parar em `v3.8.2` porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
+- As tags remotas acompanham o `<Version>` do `TzIsland.csproj` (hoje `4.2.0`). Um clone local pode ficar para trás porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
+- Falta o teste real de instalação/atualização/rollback da linha 4.x numa máquina limpa (ver seção 5).
+- O instalador e o executável não são assinados (ver `docs/SEGURANCA.md`); o SmartScreen mostra "editor desconhecido".
 
 ## Desinstalar
 Configurações do Windows > Aplicativos > TzIsland (o Velopack remove a instalação; `%AppData%\TzIsland`

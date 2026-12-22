@@ -10,7 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>TzIsland</AssemblyName>
     <RootNamespace>TzIsland</RootNamespace>
-    <Version>4.1.0</Version>
+    <Version>4.2.0</Version>
     <Product>TzIsland</Product>
     <AssemblyTitle>TzIsland</AssemblyTitle>
     <Description>Dynamic Island para Windows</Description>
