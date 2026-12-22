@@ -45,3 +45,4 @@ gh_windows_amd64.msi
 tmp/
 .agents/
 .codex/
+AGENTS.md
