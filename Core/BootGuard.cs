@@ -13,7 +13,34 @@ public static class BootGuard
     /// <summary>Tentativas seguidas que disparam o modo seguro.</summary>
     public const int Limit = 2;
 
+    static readonly object Gate = new();
+
     public static string StatePath(string dir) => Path.Combine(dir, "boot.state");
+
+    /// <summary>
+    /// Grava o estado por troca atômica: um arquivo parcial (queda no meio da escrita) nunca substitui a marca
+    /// válida, e o temporário não fica para trás. O <see cref="Gate"/> serializa leitura-modificação-escrita
+    /// entre threads da mesma sessão (o app tem um único escritor: a instância principal).
+    /// </summary>
+    static void WriteState(string path, string text)
+    {
+        lock (Gate)
+        {
+            string? folder = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(folder)) Directory.CreateDirectory(folder);
+            string temp = path + ".tmp";
+            try
+            {
+                File.WriteAllText(temp, text);
+                File.Move(temp, path, true);
+            }
+            finally
+            {
+                try { if (File.Exists(temp)) File.Delete(temp); }
+                catch (Exception e) { Log.Write("boot guard: " + e.Message); }
+            }
+        }
+    }
 
     /// <summary>Quantas aberturas seguidas terminaram sem fechar normalmente (0 = a última foi saudável).</summary>
     public static int Fails(string dir)
@@ -31,14 +58,13 @@ public static class BootGuard
     /// <summary>Conta esta tentativa. Chamado só pela instância principal, antes de ler os ajustes.</summary>
     public static int RegisterAttempt(string dir, string version)
     {
-        int fails = Math.Min(Fails(dir) + 1, 1000);
-        try
+        lock (Gate)   // leitura e escrita no mesmo lock: chamadas concorrentes não perdem incrementos
         {
-            Directory.CreateDirectory(dir);
-            File.WriteAllText(StatePath(dir), fails + Environment.NewLine + version);
+            int fails = Math.Min(Fails(dir) + 1, 1000);
+            try { WriteState(StatePath(dir), fails + Environment.NewLine + version); }
+            catch (Exception e) { Log.Write("boot guard: " + e.Message); }
+            return fails;
         }
-        catch (Exception e) { Log.Write("boot guard: " + e.Message); }
-        return fails;
     }
 
     /// <summary>Abertura que chegou ao fim: a próxima começa limpa.</summary>
@@ -56,7 +82,7 @@ public static class BootGuard
     /// <summary>Marca a sessão atual como em execução. Chamado só pela instância principal, na abertura.</summary>
     public static void MarkRunning(string dir)
     {
-        try { Directory.CreateDirectory(dir); File.WriteAllText(RunningPath(dir), DateTime.Now.ToString("o")); }
+        try { WriteState(RunningPath(dir), DateTime.Now.ToString("o")); }
         catch (Exception e) { Log.Write("boot guard: " + e.Message); }
     }
 
@@ -77,7 +103,7 @@ public static class BootGuard
     /// <summary>Grava a causa provável na marca da sessão (lida na abertura seguinte).</summary>
     public static void NoteFail(string dir, string reason)
     {
-        try { File.WriteAllText(RunningPath(dir), DateTime.Now.ToString("o") + Environment.NewLine + reason); }
+        try { WriteState(RunningPath(dir), DateTime.Now.ToString("o") + Environment.NewLine + reason); }
         catch (Exception e) { Log.Write("boot guard: " + e.Message); }
     }
 
@@ -96,8 +122,11 @@ public static class BootGuard
     /// <summary>Apaga a marca sem estourar e sem gravar nada em log quando ela não existe.</summary>
     static void Remove(string path)
     {
-        try { if (File.Exists(path)) File.Delete(path); }
-        catch (Exception e) { Log.Write("boot guard: " + e.Message); }
+        lock (Gate)
+        {
+            try { if (File.Exists(path)) File.Delete(path); }
+            catch (Exception e) { Log.Write("boot guard: " + e.Message); }
+        }
     }
 
     /// <summary>Texto do aviso de fechamento inesperado; nulo quando a última sessão fechou normalmente.</summary>

@@ -2047,6 +2047,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
 
     /// <summary>Instrumentação do harness <c>--pages</c>: (id, fase: ctor/shown/hidden/fit, ms). Nulo em uso normal.</summary>
     internal static Action<string, string, double>? PageTimed;
+    /// <summary>Instrumentação do harness <c>--fault</c>: id de página que lança no construtor. Nulo em uso normal.</summary>
+    internal static string? FaultPage;
     static long PageClock() => PageTimed != null ? Stopwatch.GetTimestamp() : 0;
     static void PageElapsed(string id, string phase, long t0)
     {
@@ -2055,13 +2057,17 @@ public sealed partial class IslandWindow : Window, IFrameSink
     }
 
     // ---------------- Pages ----------------
-    IPage? Make(string id) => id switch
+    IPage? Make(string id)
     {
-        "home" => new HomePage(), "media" => new MediaPage(), "focus" => new FocusPage(), "ambience" => new AmbiencePage(), "inbox" => new InboxPage(), "productivity" => new ProductivityPage(), "mixer" => new MixerPage(),
-        "clipboard" => new ShelfPage(),
-        "system" => new SystemPage(), "ai" => new AiPage(), "mirror" => new MirrorPage(), "dictation" => new DictationPage(),
-        _ => null
-    };
+        if (id == FaultPage) throw new InvalidOperationException("falha simulada na página " + id);
+        return id switch
+        {
+            "home" => new HomePage(), "media" => new MediaPage(), "focus" => new FocusPage(), "ambience" => new AmbiencePage(), "inbox" => new InboxPage(), "productivity" => new ProductivityPage(), "mixer" => new MixerPage(),
+            "clipboard" => new ShelfPage(),
+            "system" => new SystemPage(), "ai" => new AiPage(), "mirror" => new MirrorPage(), "dictation" => new DictationPage(),
+            _ => null
+        };
+    }
 
     IPage? GetPage(string id)
     {
@@ -2075,9 +2081,13 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (!Isolate.Run("página " + id, () => np = Make(id)))
         {
             _failedPages.Add(id);
-            Hub.Notify("TzIsland", "Módulo indisponível",
-                $"Não foi possível abrir {Modules.Title(id)}. Configurações → Diagnóstico mostra o erro.",
-                important: true, bypassDnd: true);
+            try
+            {
+                Hub.Notify("TzIsland", "Módulo indisponível",
+                    $"Não foi possível abrir {Modules.Title(id)}. Configurações → Diagnóstico mostra o erro.",
+                    important: true, bypassDnd: true);
+            }
+            catch (Exception e) { Log.Write(e); }   // o aviso nunca pode escapar do isolamento da página
             return null;
         }
         if (np == null) return null;
@@ -2513,6 +2523,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
         else RefreshMini();
     }
 
+    /// <summary>Harness de estresse (Fase 11.2): simula suspensão/retomada do Windows sem evento real.</summary>
+    internal void StressAsleep(bool asleep) => SetAsleep(asleep);
+
     void SetAsleep(bool asleep)
     {
         if (_closed || _asleep == asleep) return;
@@ -2681,6 +2694,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
     }
 
     IPage? CurrentPage() => _pageId != null && _pages.TryGetValue(_pageId, out var p) ? p : null;
+    /// <summary>Id da página aberta no momento (harness <c>--fault</c>).</summary>
+    internal string? CurrentPageId => _pageId;
 
     void Expand() { if (_noExpand) return; SetState(St.Expanded); }
     void Collapse() => SetState(St.Collapsed);

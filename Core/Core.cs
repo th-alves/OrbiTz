@@ -329,6 +329,7 @@ public static class Settings
     {
         lock (WriteGate)
         {
+            AtomicFile.Reset();
             Ephemeral = true;
             string source = FilePath;
             DataDir = isolatedDir;
@@ -443,8 +444,14 @@ public static class Settings
     /// <summary>Chame depois de alterar qualquer valor: salva (com debounce) e avisa a interface.</summary>
     public static void Apply(SettingsChange kind = SettingsChange.All)
     {
-        ChangedKind?.Invoke(kind);
-        Changed?.Invoke();
+        if (ChangedKind is { } kindHandlers)
+            foreach (Action<SettingsChange> handler in kindHandlers.GetInvocationList())
+                try { handler(kind); }
+                catch (Exception e) { Log.Write(e); }
+        if (Changed is { } handlers)
+            foreach (Action handler in handlers.GetInvocationList())
+                try { handler(); }
+                catch (Exception e) { Log.Write(e); }
         Save();
     }
 
@@ -962,17 +969,21 @@ public static class Hub
 
     public static void Notify(string source, string title, string text, bool important = false, bool banner = true, bool bypassDnd = false)
     {
-        Application.Current.Dispatcher.Invoke(() =>
+        try
         {
-            var it = new InboxItem { Source = source, Title = title, Text = text, Important = important, Action = source == "Atualização" && title.StartsWith("Nova versão") ? "update" : "" };
-            Inbox.Insert(0, it);
-            while (Inbox.Count > 200) Inbox.RemoveAt(Inbox.Count - 1);
-            if (!banner || !Settings.Current.BannerEnabled) return;
-            if (!bypassDnd && source != "Bateria" && HoldActive)   // bateria crítica nunca fica retida
-             { _held.Add(it); _dndWas = true; HeldChanged?.Invoke(); return; }
-            SoundFx.Alarm();
-            Banner?.Invoke(it);
-        });
+            Application.Current.Dispatcher.Invoke(() =>
+            {
+                var it = new InboxItem { Source = source, Title = title, Text = text, Important = important, Action = source == "Atualização" && title.StartsWith("Nova versão") ? "update" : "" };
+                Inbox.Insert(0, it);
+                while (Inbox.Count > 200) Inbox.RemoveAt(Inbox.Count - 1);
+                if (!banner || !Settings.Current.BannerEnabled) return;
+                if (!bypassDnd && source != "Bateria" && HoldActive)   // bateria crítica nunca fica retida
+                 { _held.Add(it); _dndWas = true; HeldChanged?.Invoke(); return; }
+                SoundFx.Alarm();
+                Banner?.Invoke(it);
+            });
+        }
+        catch (Exception e) { Log.Write(e); }
     }
 
     /// <summary>

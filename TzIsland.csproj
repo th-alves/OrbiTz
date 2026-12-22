@@ -46,7 +46,7 @@
     <!-- Regras do Taskless (.taskless/) guardam fixtures em C#: são casos de teste, não código do app. -->
     <Compile Remove=".taskless\**" />
     <None Remove=".taskless\**" />
-    <!-- Fontes antigas (Inter) e o TTF variável entram só pelo <Resource> acima: senão viram conteúdo solto do app. -->
+    <!-- Fontes (Inter) entram só pelo <Resource> abaixo: senão viram conteúdo solto do app. -->
     <Content Remove="Fonts\**" />
     <None Remove="Fonts\**" />
     <!-- Sons reais de ambientação (opcionais): vão para a pasta do app, onde o mixer os procura.
@@ -67,7 +67,6 @@
     <Resource Include="Assets\TzIsland.ico" />
     <!-- Logo real do app (a mesma arte do executável): barra de título, marca da sidebar e prévia da ilha. -->
     <Resource Include="Assets\icon-256.png" />
-    <None Include="Fonts\LICENSE-Manrope.txt" />
   </ItemGroup>
 
   <ItemGroup>

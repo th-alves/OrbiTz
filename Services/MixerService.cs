@@ -232,6 +232,16 @@ public sealed class MixerService
     }
 
     // ---------------- Nome e ícone real do app
+    /// <summary>
+    /// Aquece a lista de imagens do shell usada por <see cref="IconFor"/>. O harness de soak chama antes da linha
+    /// de base para a inicialização única de handles GDI/USER não ser cobrada como vazamento se uma sessão de
+    /// áudio aparecer só depois.
+    /// </summary>
+    internal void WarmShellIcons()
+    {
+        if (!_stopped && Environment.ProcessPath is { Length: > 0 } exe) IconFor(exe);
+    }
+
     static (string Key, string Name, string? Path)? ProcInfo(int pid)
     {
         string? path = ImagePath(pid);

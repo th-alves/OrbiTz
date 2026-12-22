@@ -25,7 +25,7 @@ enquanto algo se move (consumo ocioso ≈ 0). Botões têm "squish" ao clicar e 
 Para desligar tudo: Configurações > Aparência > Animações. A ilha também obedece à preferência “Efeitos de animação” do Windows (*Configurações → Acessibilidade → Efeitos visuais*; o botão em *Aparência → Efeitos e Fluidez* abre essa tela); se ela estiver desligada, o app fica sem molas — religue nas duas telas para testar.
 
 ## Ambientação e fontes
-- Fontes Inter estáticas embutidas (`Fonts/Inter-Regular.ttf`, `Inter-Medium.ttf`, `Inter-SemiBold.ttf`, `Inter-Bold.ttf`, licença OFL em `Fonts/LICENSE-Inter.txt`). `Fonts/Manrope.ttf` é resíduo da fonte variável antiga (o WPF não instancia os eixos e sintetizava o peso); não use.
+- Fontes Inter estáticas embutidas (`Fonts/Inter-Regular.ttf`, `Inter-Medium.ttf`, `Inter-SemiBold.ttf`, `Inter-Bold.ttf`, licença OFL em `Fonts/LICENSE-Inter.txt`). A antiga `Manrope.ttf` (variável, com peso sintetizado pelo WPF) foi removida do projeto; não use uma fonte variável para pesos diferentes.
 - Sons da Ambientação sintetizados em tempo real; para trocar por gravações, coloque `rain.mp3`, `forest.mp3`, `cafe.mp3`, `office.mp3`, `lofi.mp3`, `fire.mp3`, `stream.mp3` ou `waves.mp3` na pasta `Sounds\` ao lado do executável.
 
 ## Linha de comando (scripts e hooks)
@@ -103,13 +103,20 @@ PNG serve para conferir geometria, silhueta e contraste, não o desfoque.
 ```bash
 TzIsland.exe --soak        # 3 rodadas
 TzIsland.exe --soak 5      # N rodadas (2 a 20)
+TzIsland.exe --soak 2 --defaults --stress --out soak-stress.txt   # Fase 11.2: estresse ampliado
+TzIsland.exe --endurance 1 --defaults --out endurance-1h.txt      # Fase 11.1: corrida longa (horas)
+TzIsland.exe --fault --defaults                                   # Fase 11.3: exceção real numa página
 ```
 
-Repete a volta completa pela ilha — todas as páginas, os estados recolhido/expandido/banner, os dois estilos
-e os três temas — em memória (`RenderOnly`) e compara handles GDI/USER, heap gerenciado depois do GC e
+Repete a volta completa pela ilha - todas as páginas, os estados recolhido/expandido/banner, os dois estilos
+e os três temas - em memória (`RenderOnly`) e compara handles GDI/USER, heap gerenciado depois do GC e
 erros contra a amostra depois do aquecimento. Crescimento acima da folga (`Core/Soak.cs`: 8 handles, 8 MB)
 ou erro novo faz o processo sair com código 1. Relatório em `%AppData%\TzIsland\soak.txt` e no console.
-Roda no CI (`--soak` é offscreen e não toca no `settings.json`).
+Roda no CI (`--soak` é offscreen e não toca no `settings.json`). `--stress` acrescenta inversões, avisos,
+trocas de aba, mudanças de aparência e suspensão simulada; `--endurance` mede horas com a régua de
+`Core/Endurance.cs`; `--fault` injeta uma exceção no construtor de uma página e confere o isolamento, o aviso
+único e o Diagnóstico. `--stress` e `--fault` também rodam no CI (`--endurance` não roda no CI). Detalhes e
+resultados em `docs/PERF.md`.
 
 ## Testes
 

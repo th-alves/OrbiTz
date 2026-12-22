@@ -35,6 +35,14 @@ jobs:
       - name: Estabilidade (soak, offscreen)
         run: dotnet run --project TzIsland.csproj -c Release --no-build -- --soak
 
+      # Estresse ampliado: 1000 inversões, todos os módulos, mudanças de aparência e suspensão simulada, offscreen.
+      - name: Estresse ampliado (soak --stress, offscreen)
+        run: dotnet run --project TzIsland.csproj -c Release --no-build -- --soak 2 --stress --defaults
+
+      # Isolamento de falhas: exceção real no construtor de uma página; a ilha e as outras páginas precisam seguir de pé.
+      - name: Isolamento de falhas (offscreen)
+        run: dotnet run --project TzIsland.csproj -c Release --no-build -- --fault --defaults
+
       # Matriz de DPI (4 densidades x Clássico/Flutuante) sem abrir janela: o harness usa RenderOnly,
       # então nada pisca no desktop e a tela não é capturada. Cada caso é conferido pelo tamanho em
       # pixels e pela fração de pixels desenhados; sai com código 1 se algum sair em branco.

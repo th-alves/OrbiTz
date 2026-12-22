@@ -8,6 +8,10 @@ public partial class App : Application
     Task _backup = Task.CompletedTask;
     string? _toolData, _reportDir;
     System.Windows.Forms.NotifyIcon? _tray;
+    System.Windows.Threading.DispatcherTimer? _bootTimer;   // 15 s de vida: zera o contador de quedas
+    Microsoft.Win32.UserPreferenceChangedEventHandler? _userPreferenceChanged;
+    Action? _settingsChanged;
+    Action<string, int>? _diagnosticsRecurring;
     internal bool RestartForUpdate;   // o app está saindo para o Velopack aplicar a atualização
     bool _primary;                    // esta é a instância dona da ilha (só ela mexe na marca de abertura)
     bool _runningMark;                // esta sessão gravou running.state (aviso de fechamento inesperado)
@@ -43,7 +47,8 @@ public partial class App : Application
         // Ferramentas nunca aplicam uma atualização pendente da instalação real.
         if (e.Args.Contains("--ui-only") && !e.Args.Contains("--bench")) { Shutdown(2); return; }
         bool tool = e.Args.Contains("--doctor") || e.Args.Contains("--bench") || e.Args.Contains("--smoke")
-            || e.Args.Contains("--soak") || e.Args.Contains("--pages") || Shot.Parse(e.Args) != null;
+            || e.Args.Contains("--soak") || e.Args.Contains("--pages") || e.Args.Contains("--endurance")
+            || e.Args.Contains("--fault") || Shot.Parse(e.Args) != null;
         if (!tool) Velopack.VelopackApp.Build().SetAutoApplyOnStartup(true).Run();
         base.OnStartup(e);
         if (tool)
@@ -52,6 +57,10 @@ public partial class App : Application
             _toolData = Path.Combine(Path.GetTempPath(), "tzisland-tool-" + Guid.NewGuid().ToString("N"));
             Settings.LoadToolSession(_toolData, e.Args.Contains("--defaults"));
         }
+
+        // Isolamento de falhas (dev, offscreen): injeta exceção no construtor de uma página e prova que a ilha e as
+        // outras páginas continuam de pé, com aviso único e erro no Diagnóstico (Fase 11.3).
+        if (e.Args.Contains("--fault")) { RunFault(); return; }
 
         // Harness de verificação visual (dev): não passa pelo mutex/bandeja/serviços.
         if (Shot.Parse(e.Args) is Shot.Args shot) { RunShot(shot, e.Args); return; }
@@ -65,6 +74,9 @@ public partial class App : Application
 
         // Estabilidade (dev, offscreen): repete a volta completa pela ilha e reprova crescimento de handles, heap ou erro.
         if (e.Args.Contains("--soak")) { RunSoak(e.Args); return; }
+
+        // Corrida longa (dev, offscreen): horas de execução e procura de animação/consumidor em repouso (Fase 11.1).
+        if (e.Args.Contains("--endurance")) { RunEndurance(e.Args); return; }
 
         // Diagnóstico completo (dev): roda o app de verdade, imprime tudo e encerra.
         if (e.Args.Contains("--doctor")) _doctor = true;
@@ -104,11 +116,13 @@ public partial class App : Application
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         DispatcherUnhandledException += (_, ex) => { Log.Write(ex.Exception); ex.Handled = true; };
+        // Tarefas sem await cujo erro só apareceria no GC também entram no log e no Diagnóstico.
+        TaskScheduler.UnobservedTaskException += (_, ex) => { Log.Write(ex.Exception); ex.SetObserved(); };
         AppDomain.CurrentDomain.UnhandledException += (_, ex) =>
         {
             Log.Write(ex.ExceptionObject);
             // O processo está morrendo: deixa a causa para o aviso da abertura seguinte.
-            if (_runningMark && BootGuard.Signature(ex.ExceptionObject) is { Length: > 0 } why)
+            if (ex.IsTerminating && _runningMark && BootGuard.Signature(ex.ExceptionObject) is { Length: > 0 } why)
                 BootGuard.NoteFail(Settings.DataDir, why);
         };
 
@@ -151,9 +165,11 @@ public partial class App : Application
         }
         // "Reduzir movimento" do Windows: lido na abertura e de novo quando a preferência muda.
         SystemMotion.RefreshFromWindows();
-        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, _) => SystemMotion.RefreshFromWindows();
+        _userPreferenceChanged = (_, _) => SystemMotion.RefreshFromWindows();
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += _userPreferenceChanged;
         ApplyBenchSize(e.Args);
-        Settings.Changed += OnSettings;
+        _settingsChanged = OnSettings;
+        Settings.Changed += _settingsChanged;
         var startup = _bench > 0 ? Stopwatch.StartNew() : null;
         Svc.Start();
         double servicesMs = startup?.Elapsed.TotalMilliseconds ?? 0;
@@ -188,7 +204,7 @@ public partial class App : Application
         // Erro repetido deixa de degradar em silêncio: avisa na ilha e aponta o caminho do relatório.
         // No máximo 3 avisos por sessão — uma tempestade de erros não pode virar uma tempestade de banners.
         int errorAlerts = 0;
-        Diagnostics.Recurring += (sig, n) =>
+        _diagnosticsRecurring = (sig, n) =>
         {
             if (_exiting || Dispatcher.HasShutdownStarted) return;
             // Um erro de gravação pode chegar de um worker que ainda segura WriteGate.
@@ -200,6 +216,7 @@ public partial class App : Application
                     $"{n}× {sig}. Configurações → Diagnóstico → Copiar relatório.", important: true, bypassDnd: true);
             });
         };
+        Diagnostics.Recurring += _diagnosticsRecurring;
         if (safeMode)
             Hub.Notify("TzIsland", "Aberto em modo seguro",
                 "O app fechou sozinho duas vezes seguidas. Abri com ajustes padrão; os anteriores estão em settings.bad.json.",
@@ -207,9 +224,9 @@ public partial class App : Application
         else if (BootGuard.CrashNotice(crashedLast, crashReason) is { } crash)
             Hub.Notify("TzIsland", crash.Title, crash.Text, important: true, bypassDnd: true);
         // Depois de 15 s de vida a abertura conta como boa: o marcador deixa de acusar esta sessão.
-        var bootT = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
-        bootT.Tick += (_, _) => { bootT.Stop(); BootGuard.Healthy(Settings.DataDir); };
-        if (_runningMark) bootT.Start();
+        _bootTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        _bootTimer.Tick += (_, _) => { _bootTimer?.Stop(); BootGuard.Healthy(Settings.DataDir); };
+        if (_runningMark) _bootTimer.Start();
         if (_runningMark && Settings.Current.StartWithWindows != Autostart.IsOn()) Autostart.Set(Settings.Current.StartWithWindows);
         if (cli != null && !Settings.Ephemeral) Hub.HandleIpc(cli);
         // Proteção contra esquecimento: um zip por dia, sem bloquear a abertura.
@@ -892,28 +909,30 @@ public partial class App : Application
         if (si >= 0 && si + 1 < args.Length && int.TryParse(args[si + 1], out var n)) rounds = Math.Clamp(n, 2, 20);
         var lines = new List<string> { $"soak: {rounds} rodadas × 2 estilos × 3 temas × {Modules.All.Length} páginas · offscreen" };
         bool burst = args.Contains("--burst");
+        bool stress = args.Contains("--stress");
         if (burst) lines.Add("  inversões, trocas rápidas e modo jogo simulado em cada rodada");
+        if (stress) lines.Add("  estresse 11.2 no fim: 1000 inversões, todas as abas, aparência, avisos simultâneos e suspensão/retomada");
         int failures = 0;
         IslandWindow? win = null;
         try
         {
             foreach (var m in Modules.All) Settings.Current.Modules[m.Id] = true;
-            win = new IslandWindow { RenderOnly = true, StressTransitions = burst, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
+            win = new IslandWindow { RenderOnly = true, StressTransitions = burst || stress, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
             win.Show();
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
 
+            async Task SettleAsync()
+            {
+                var clock = Stopwatch.StartNew();
+                while (!win.SoakSettled)
+                {
+                    if (clock.Elapsed.TotalSeconds > 5) throw new TimeoutException("A ilha não estabilizou em 5 s.");
+                    await Task.Delay(16);
+                }
+            }
+
             async Task BurstAsync()
             {
-                async Task SettleAsync()
-                {
-                    var clock = Stopwatch.StartNew();
-                    while (!win.SoakSettled)
-                    {
-                        if (clock.Elapsed.TotalSeconds > 5) throw new TimeoutException("A ilha não estabilizou em 5 s.");
-                        await Task.Delay(16);
-                    }
-                }
-
                 win.ShotPage("home");
                 for (int j = 0; j < 5; j++)
                 {
@@ -989,6 +1008,138 @@ public partial class App : Application
                 win.CheckSoakState(null);
             }
 
+            async Task StressAsync()
+            {
+                win.ApplyShotState("collapsed");
+                await SettleAsync();
+                win.CheckSoakState(null);
+
+                // 1) 1000 inversões em voo (12 ms entre cada; a cada 100 assenta e confere o estado).
+                win.ShotPage("home");
+                for (int i = 0; i < 1000; i++)
+                {
+                    win.CycleToggle();
+                    await Task.Delay(12);
+                    if ((i + 1) % 100 == 0)
+                    {
+                        await SettleAsync();
+                        win.CheckSoakState(null);
+                    }
+                }
+
+                // 2) Avisos simultâneos com a ilha recolhida: banner, fila de 200 e Não perturbar retendo e entregando.
+                // O bloco é hermético: força banners ligados e DND desligado mesmo sem `--defaults`, para um perfil
+                // com Não perturbar manual ou banners desligados não reprovar o estresse sem defeito real.
+                double bannerSeconds = Settings.Current.BannerSeconds;
+                bool dnd = Settings.Current.ManualDnd, focusDnd = Settings.Current.FocusDnd, micDnd = Settings.Current.MicDnd;
+                bool bannerEnabled = Settings.Current.BannerEnabled, sounds = Settings.Current.SoundsEnabled;
+                try
+                {
+                    Settings.Current.SoundsEnabled = false;   // 80 avisos de estresse sem tocar alarme na máquina
+                    Settings.Current.ManualDnd = false;
+                    Settings.Current.FocusDnd = false;
+                    Settings.Current.MicDnd = false;
+                    Settings.Current.BannerEnabled = true;
+                    Hub.ClearInbox();
+                    Hub.EvaluateDnd();
+                    var batch = Enumerable.Range(0, 80)
+                        .Select(i => Task.Run(() => Hub.Notify("TzIsland", "Estresse 11.2", $"Aviso {i} do teste de estresse", important: i % 10 == 0, banner: true)))
+                        .ToArray();
+                    await Task.WhenAll(batch);
+                    if (Hub.Inbox.Count != 80) throw new InvalidOperationException($"Caixa de entrada: esperado 80 itens, veio {Hub.Inbox.Count}.");
+                    Settings.Current.ManualDnd = true;
+                    Hub.EvaluateDnd();
+                    for (int i = 0; i < 20; i++) Hub.Notify("TzIsland", "Estresse 11.2 (retido)", $"Retido {i}");
+                    if (Hub.HeldCount != 20) throw new InvalidOperationException($"Avisos retidos: esperado 20, veio {Hub.HeldCount}.");
+                }
+                finally
+                {
+                    Settings.Current.ManualDnd = dnd;
+                    Settings.Current.FocusDnd = focusDnd;
+                    Settings.Current.MicDnd = micDnd;
+                    Settings.Current.BannerEnabled = bannerEnabled;
+                    Settings.Current.SoundsEnabled = sounds;
+                    Hub.EvaluateDnd();
+                }
+                await Task.Delay(50);
+                win.ApplyShotState("collapsed");
+                await SettleAsync();
+                win.CheckSoakState(null);
+
+                // 3) Trocas rápidas entre todas as abas, sem esperar a transição, em três voltas.
+                var ids = Modules.Order().Where(Settings.Current.IsOn).ToList();
+                win.ApplyShotState("expanded");
+                string current = ids[0];
+                for (int round = 0; round < 3; round++)
+                    foreach (string id in ids)
+                    {
+                        win.ShowPage(id);
+                        win.UpdateLayout();
+                        current = id;
+                        await Task.Delay(8);
+                    }
+                await SettleAsync();
+                win.CheckSoakState(current);
+
+                // 4) Mudanças consecutivas de aparência: estilo, tema, animação, intensidade e cor.
+                var s = Settings.Current;
+                var old = (s.Style, s.Look, s.IslandAnim, s.MotionIntensity, s.AccentId);
+                var looks = new[] { IslandLook.LiquidGlass, IslandLook.DarkGlass, IslandLook.SolidBlack };
+                var anims = AnimProfiles.All.Select(a => a.Item2).ToArray();
+                var intensities = new[] { MotionIntensity.Discreet, MotionIntensity.Natural, MotionIntensity.Expressive };
+                var accents = K.Accents.Select(a => a.Id).ToArray();
+                try
+                {
+                    for (int i = 0; i < 30; i++)
+                    {
+                        s.Style = i % 2 == 0 ? IslandStyle.Floating : IslandStyle.Classic;
+                        s.Look = looks[(i / 2) % looks.Length];
+                        s.IslandAnim = anims[i % anims.Length];
+                        s.MotionIntensity = intensities[(i / 3) % intensities.Length];
+                        s.AccentId = K.SetAccent(accents[i % accents.Length]);
+                        Settings.Apply(SettingsChange.Look | SettingsChange.Layout | SettingsChange.Motion);
+                        win.UpdateLayout();
+                        await Task.Delay(15);
+                        if (i % 5 == 4)
+                        {
+                            win.CycleToggle();
+                            await Task.Delay(30);
+                            win.CycleToggle();
+                            await Task.Delay(30);
+                        }
+                    }
+                }
+                finally
+                {
+                    s.Style = old.Style; s.Look = old.Look; s.IslandAnim = old.IslandAnim;
+                    s.MotionIntensity = old.MotionIntensity; s.AccentId = K.SetAccent(old.AccentId);
+                    Settings.Apply(SettingsChange.Look | SettingsChange.Layout | SettingsChange.Motion);
+                    win.UpdateLayout();
+                }
+                await SettleAsync();
+                win.CheckSoakState(current);
+
+                // 5) Suspensão/retomada simulada, com troca de aba e ocultar/mostrar entre cada ciclo.
+                for (int i = 0; i < 10; i++)
+                {
+                    win.StressAsleep(true);
+                    await Task.Delay(20);
+                    win.Visibility = Visibility.Hidden;
+                    await Task.Delay(20);
+                    win.Visibility = Visibility.Visible;
+                    win.StressAsleep(false);
+                    current = ids[i % ids.Count];
+                    win.ShowPage(current);
+                    await Task.Delay(20);
+                }
+                await SettleAsync();
+                win.CheckSoakState(current);
+                win.ApplyShotState("collapsed");
+                await SettleAsync();
+                win.CheckSoakState(null);
+                lines.Add($"  estresse 11.2 concluído · banner {bannerSeconds:0.#}s · {ids.Count} abas · caixa {Hub.Inbox.Count} itens");
+            }
+
             async Task PassAsync()
             {
                 foreach (var style in new[] { IslandStyle.Floating, IslandStyle.Classic })
@@ -1027,6 +1178,16 @@ public partial class App : Application
 
             // Aquecimento: a primeira volta reserva fontes, pincéis e o cache de páginas do app.
             await PassAsync();
+            // O mixer enumera as sessões de áudio da máquina na primeira abertura e extrai os ícones dos apps pelo
+            // shell; isso inicializa a lista de imagens do sistema (handles GDI/USER únicos do processo). Garantir
+            // essa inicialização aqui impede que ela caia depois da linha de base e seja cobrada como vazamento.
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                Svc.Mixer.Refresh(devices: true);
+                if (Svc.Mixer.HasDevice) break;
+                await Task.Delay(100);
+            }
+            Svc.Mixer.WarmShellIcons();   // inicializa a lista de ícones do shell mesmo sem sessões de áudio no momento
             var baseline = await SampleAsync();
             lines.Add($"  aquecimento · GDI {baseline.Gdi} · USER {baseline.User} · heap {baseline.HeapMb:0.0} MB · erros {baseline.Errors} · privada {Perf.RamMb:0.0} MB");
             for (int r = 1; r <= rounds; r++)
@@ -1036,6 +1197,14 @@ public partial class App : Application
                 var (ok, text) = Soak.Compare(baseline, end);
                 if (!ok) failures++;
                 lines.Add($"  rodada {r}/{rounds} · {text} · privada {Perf.RamMb:0.0} MB");
+            }
+            if (stress)
+            {
+                await StressAsync();
+                var stressed = await SampleAsync();
+                var (stressOk, stressText) = Soak.Compare(baseline, stressed);
+                if (!stressOk) failures++;
+                lines.Add($"  pós-estresse 11.2 · {stressText} · privada {Perf.RamMb:0.0} MB");
             }
         }
         catch (Exception e) { failures++; lines.Add("  FALHOU: " + e.GetType().Name + ": " + e.Message); Log.Write(e); }
@@ -1055,6 +1224,321 @@ public partial class App : Application
             else WriteToolReport("soak.txt", report);
         }
         catch (Exception e) { failures++; Log.Write(e); }
+        ExitHarness(failures == 0 ? 0 : 1);
+    }
+
+    /// <summary>
+    /// Corrida longa (dev, offscreen, Fase 11.1): mantém a ilha em RenderOnly com os serviços de fundo e uma
+    /// atividade curta a cada 5 min (abrir, trocar páginas, recolher). Amostra a cada 30 s CPU, RAM, heap,
+    /// GDI/USER, threads, quadros e consumidores do MotionHost; em repouso (recolhida, fora da atividade) não
+    /// pode haver quadro nem consumidor (Core/Endurance.cs). <c>--endurance &lt;horas&gt; [--every &lt;s&gt;]
+    /// [--activity &lt;s&gt;] [--out arquivo]</c>; grava também um CSV ao lado do relatório.
+    /// </summary>
+    async void RunEndurance(string[] args)
+    {
+        Perf.AttachConsole();
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        double hours = 0;
+        int ei = Array.IndexOf(args, "--endurance");
+        if (ei >= 0 && ei + 1 < args.Length)
+            double.TryParse(args[ei + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out hours);
+        if (!(hours > 0) || !double.IsFinite(hours))
+        {
+            try { Console.WriteLine("endurance: informe as horas, ex.: --endurance 1"); } catch { }
+            ExitHarness(2);
+            return;
+        }
+        hours = Math.Min(hours, 24 * 30);   // teto de 30 dias: um valor absurdo não roda "para sempre"
+        int every = 30, activity = 300;
+        int vi = Array.IndexOf(args, "--every");
+        if (vi >= 0 && vi + 1 < args.Length && int.TryParse(args[vi + 1], out var ev)) every = Math.Clamp(ev, 1, 3600);
+        int ai = Array.IndexOf(args, "--activity");
+        if (ai >= 0 && ai + 1 < args.Length && int.TryParse(args[ai + 1], out var av)) activity = Math.Clamp(av, 5, 3600);
+        string? outPath = null;
+        int oi = Array.IndexOf(args, "--out");
+        if (oi >= 0 && oi + 1 < args.Length) outPath = args[oi + 1];
+        string csvPath = outPath is { Length: > 0 }
+            ? Path.ChangeExtension(outPath, ".csv")
+            : Path.Combine(_reportDir ?? Settings.DataDir, "endurance.csv");
+        var inv = CultureInfo.InvariantCulture;
+        var lines = new List<string>
+        {
+            $"endurance: {hours.ToString("0.###", inv)} h · amostra a cada {every} s · atividade a cada {activity} s · offscreen (RenderOnly) · olhos, mídia, lembretes de água e alertas de bateria desligados"
+        };
+        int failures = 0;
+        IslandWindow? win = null;
+        void WriteCsv(Endurance.Sample s)
+        {
+            try
+            {
+                var dir = Path.GetDirectoryName(csvPath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                string row = string.Join("\t", s.Seconds.ToString(inv), s.Cpu.ToString("0.00", inv),
+                    s.RamMb.ToString("0.0", inv), s.HeapMb.ToString("0.0", inv), s.Gdi.ToString(inv), s.User.ToString(inv),
+                    s.Threads.ToString(inv), s.Frames.ToString(inv), s.Sinks.ToString(inv), s.Idle ? "1" : "0",
+                    s.Errors.ToString(inv), s.Active.Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ')) + "\n";
+                File.AppendAllText(csvPath, row);
+            }
+            catch (Exception e) { Log.Write(e); }
+        }
+        try
+        {
+            foreach (var m in Modules.All) Settings.Current.Modules[m.Id] = true;
+            // Olhos (piscadas são quadros legítimos) e mídia/SMTC (quem estiver tocando o PC entraria no espectro)
+            // ficam fora para o repouso poder exigir zero quadros e zero consumidores.
+            Settings.Current.EyesEnabled = false;
+            MediaService.Suppressed = true;
+            try
+            {
+                var dir = Path.GetDirectoryName(csvPath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(csvPath, "segundos\tcpu\tram_mb\theap_mb\tgdi\tuser\tthreads\tquadros\tsinks\trepouso\terros\tativos\n");
+            }
+            catch (Exception e) { Log.Write(e); }
+            win = new IslandWindow { RenderOnly = true, StressTransitions = true, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
+            win.Show();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            // Lembretes de água (a cada 60 min) e alertas de bateria fraca abrem banners legítimos que contam
+            // quadros na amostra de repouso; como na sessão de ferramenta o perfil é efêmero, desligar aqui não
+            // toca o perfil real.
+            Svc.Battery.AlertsEnabled = false;
+            Svc.Start();
+            Svc.StartSecondaryNow();
+            Svc.Water.SetReminders(false);
+
+            async Task<bool> SettleAsync()
+            {
+                var settle = Stopwatch.StartNew();
+                while (!win.SoakSettled)
+                {
+                    if (settle.Elapsed.TotalSeconds > 5) return false;
+                    await Task.Delay(16);
+                }
+                return true;
+            }
+
+            async Task BurstAsync()
+            {
+                win.ShotPage("home");
+                for (int j = 0; j < 3; j++) { win.CycleToggle(); await Task.Delay(40); }
+                if (!await SettleAsync()) throw new TimeoutException("A ilha não estabilizou em 5 s.");
+                foreach (string id in new[] { "media", "home", "focus", "clipboard", "home" })
+                {
+                    win.ShowPage(id);
+                    win.UpdateLayout();
+                    await Task.Delay(20);
+                }
+                win.CycleToggle();
+                if (!await SettleAsync()) throw new TimeoutException("A ilha não estabilizou em 5 s.");
+                // A cascata das páginas pode continuar depois de o estado assentar: só volta a medir o repouso
+                // quando o motor de animação parar de pedir quadros.
+                var quiet = Stopwatch.StartNew();
+                while (MotionHost.Running && quiet.Elapsed.TotalSeconds < 10) await Task.Delay(50);
+            }
+
+            var proc = Process.GetCurrentProcess();
+            var clock = Stopwatch.StartNew();
+            long lastFrames = 0, startMs;
+            Endurance.Sample Take(bool idle)
+            {
+                Perf.Sample();
+                double cpu = Perf.CpuPercent, ram = Perf.RamMb;
+                int gdi = Perf.GdiHandles, user = Perf.UserHandles, threads = proc.Threads.Count;
+                long frames = MotionStats.Frames - lastFrames;
+                lastFrames = MotionStats.Frames;
+                int sinks = MotionHost.SinksCount;
+                string active = MotionHost.Active;
+                long errors = Diagnostics.Errors;
+                GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
+                double heap = GC.GetTotalMemory(true) / 1048576.0;
+                Perf.Prime();
+                long seconds = startMs == 0 ? 0 : (clock.ElapsedMilliseconds - startMs) / 1000;
+                return new Endurance.Sample(seconds, cpu, ram, heap, gdi, user, threads, frames, sinks, idle, errors, active);
+            }
+
+            // Aquecimento: uma volta de atividade reserva fontes, pincéis e páginas antes da linha de base.
+            await BurstAsync();
+            await Task.Delay(1500);
+            MotionStats.Reset();
+            lastFrames = MotionStats.Frames;
+            Perf.Prime();
+            await Task.Delay(1000);
+            startMs = clock.ElapsedMilliseconds;
+            var samples = new List<Endurance.Sample>();
+            var baseline = Take(false);
+            WriteCsv(baseline);
+            lines.Add($"  linha de base · CPU {baseline.Cpu:0.0}% · RAM {baseline.RamMb:0.0} MB · heap {baseline.HeapMb:0.0} MB · {baseline.Gdi} GDI / {baseline.User} USER · threads {baseline.Threads}");
+            double total = hours * 3600, nextSample = every, nextActivity = activity;
+            while (true)
+            {
+                double elapsed = (clock.ElapsedMilliseconds - startMs) / 1000.0;
+                if (elapsed >= total) break;
+                if (elapsed >= nextActivity)
+                {
+                    await BurstAsync();
+                    // A rajada é atividade, não repouso: zera quadros e a base de CPU para a próxima amostra medir só a calmaria.
+                    lastFrames = MotionStats.Frames;
+                    Perf.Prime();
+                    nextActivity += activity;
+                    nextSample = Math.Max(nextSample, (clock.ElapsedMilliseconds - startMs) / 1000.0 + every);
+                    continue;
+                }
+                if (elapsed >= nextSample)
+                {
+                    var s = Take(true); // recolhida, assentada e fora da rajada
+                    samples.Add(s);
+                    WriteCsv(s);
+                    if (s.Frames > 0 || s.Sinks > 0)
+                        lines.Add($"  amostra {s.Seconds}s · quadros {s.Frames} · {s.Sinks} consumidor(es): {s.Active}");
+                    try
+                    {
+                        Console.WriteLine($"endurance {((clock.ElapsedMilliseconds - startMs) / 3600000.0).ToString("0.00", inv)} h · CPU {s.Cpu.ToString("0.00", inv)}% · RAM {s.RamMb.ToString("0", inv)} MB · {s.Gdi}/{s.User} handles · repouso · quadros {s.Frames}");
+                    }
+                    catch { }
+                    nextSample += every;
+                    if (nextSample <= elapsed) nextSample = elapsed + every;
+                }
+                await Task.Delay(250);
+            }
+            await Task.Delay(1500);
+            var endSample = Take(true);
+            samples.Add(endSample);
+            WriteCsv(endSample);
+            var (cmpOk, cmpText) = Endurance.Compare(baseline, endSample);
+            var (idleOk, idleText) = Endurance.Idle(samples);
+            if (!cmpOk) failures++;
+            if (!idleOk) failures++;
+            double avgCpu = samples.Count > 0 ? samples.Average(s => s.Cpu) : 0;
+            double maxCpu = samples.Count > 0 ? samples.Max(s => s.Cpu) : 0;
+            double maxRam = samples.Count > 0 ? samples.Max(s => s.RamMb) : 0;
+            lines.Add($"  fim · {samples.Count} amostras · {(clock.ElapsedMilliseconds / 60000.0).ToString("0.0", inv)} min · {cmpText}");
+            lines.Add($"  {idleText}");
+            lines.Add($"  CPU média {avgCpu.ToString("0.00", inv)}% · pico {maxCpu.ToString("0.00", inv)}% · RAM pico {maxRam.ToString("0.0", inv)} MB");
+            foreach (var group in samples.Where(s => s.Idle && s.Sinks > 0).GroupBy(s => s.Active).OrderByDescending(g => g.Count()))
+                lines.Add($"  consumidor em repouso: {group.Key} em {group.Count()} amostra(s)");
+            if (Diagnostics.Errors > 0)
+                foreach (var err in Diagnostics.Recent(3))
+                    lines.Add($"  erro: {err.Signature} · {string.Join(" > ", err.Frames)}");
+        }
+        catch (Exception e) { failures++; lines.Add("  FALHOU: " + e.GetType().Name + ": " + e.Message); Log.Write(e); }
+        finally
+        {
+            try { win?.Close(); } catch (Exception e) { Log.Write(e); }
+            try { Svc.StopOnDispatcher(); } catch (Exception e) { Log.Write(e); }
+        }
+        try
+        {
+            string report = string.Join(Environment.NewLine, lines) + Environment.NewLine;
+            if (outPath is { Length: > 0 })
+            {
+                var dir = Path.GetDirectoryName(outPath);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                File.WriteAllText(outPath, report);
+            }
+            else WriteToolReport("endurance.txt", report);
+            foreach (var l in lines) Console.WriteLine(l);
+        }
+        catch (Exception e) { failures++; Log.Write(e); }
+        ExitHarness(failures == 0 ? 0 : 1);
+    }
+
+    /// <summary>
+    /// Isolamento de falhas (dev, offscreen, Fase 11.3): injeta uma exceção real no construtor de uma página
+    /// (<see cref="IslandWindow.FaultPage"/>) e prova, pela própria ilha, que a falha não a derruba, que o aviso
+    /// "Módulo indisponível" entra uma só vez no Inbox com o nome do módulo, que o erro vai para o Diagnóstico,
+    /// que a segunda tentativa não repete aviso nem erro e que as outras páginas continuam abrindo. Roda no CI
+    /// (<c>--fault</c>). O relatório vai para `fault.txt` na pasta de dados, como o `smoke.txt`.
+    /// </summary>
+    async void RunFault()
+    {
+        Perf.AttachConsole();
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        var lines = new List<string> { "falha: exceção real no construtor de uma página (RenderOnly)" };
+        int failures = 0;
+        void Check(string name, bool ok, string detail = "")
+        {
+            if (!ok) failures++;
+            lines.Add($"  {(ok ? "ok  " : "FALHOU")} {name}{(detail.Length > 0 ? " · " + detail : "")}");
+        }
+        IslandWindow? win = null;
+        const string faulty = "media";
+        try
+        {
+            foreach (var m in Modules.All) Settings.Current.Modules[m.Id] = true;
+            Settings.Current.SoundsEnabled = false;
+            Settings.Current.ManualDnd = false;
+            Settings.Current.MicDnd = false;
+            Settings.Current.FocusDnd = false;
+            Hub.ClearInbox();
+            IslandWindow.FaultPage = faulty;   // antes de expandir: a página inicial (home) nasce normal
+
+            win = new IslandWindow
+            {
+                RenderOnly = true, WindowStartupLocation = WindowStartupLocation.Manual,
+                Left = -20000, Top = -20000
+            };
+            win.Show();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            win.ApplyShotState("expanded");
+            win.UpdateLayout();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+            Check("página inicial (home) abre antes da falha", win.CurrentPageId == "home", $"página atual: {win.CurrentPageId ?? "nenhuma"}");
+
+            Hub.ClearInbox();
+            long errorsBefore = Diagnostics.Errors;
+
+            // Sem try/catch em volta de ShowPage: se a exceção escapasse de GetPage, o harness cairia aqui.
+            win.ShowPage(faulty);
+            win.UpdateLayout();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+            Check("a ilha continua aberta após a exceção", win.IsVisible && win.CurrentPageId == "home",
+                $"visível {win.IsVisible} · página {win.CurrentPageId ?? "nenhuma"}");
+
+            var notice = Hub.Inbox.FirstOrDefault();
+            bool noticeOk = Hub.Inbox.Count == 1 && notice != null
+                && notice.Source == "TzIsland" && notice.Title == "Módulo indisponível"
+                && notice.Text.Contains(Modules.Title(faulty));
+            Check("aviso único no Inbox com o nome do módulo", noticeOk,
+                $"Itens {Hub.Inbox.Count} · {notice?.Title} · {notice?.Text}");
+
+            var error = Diagnostics.Recent(1).FirstOrDefault();
+            bool diagOk = Diagnostics.Errors == errorsBefore + 1 && error != null
+                && error.Signature.Contains("página " + faulty) && error.Signature.Contains("falha simulada");
+            Check("Diagnóstico registra o módulo e o erro", diagOk,
+                $"erros {errorsBefore}→{Diagnostics.Errors} · {error?.Signature}");
+
+            long errorsAfterFirst = Diagnostics.Errors;
+            win.ShowPage(faulty);
+            win.UpdateLayout();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check("segunda tentativa não repete aviso nem erro",
+                Hub.Inbox.Count == 1 && Diagnostics.Errors == errorsAfterFirst,
+                $"Itens {Hub.Inbox.Count} · erros {Diagnostics.Errors}");
+
+            win.ShowPage("home");
+            win.UpdateLayout();
+            win.ShowPage("focus");
+            win.UpdateLayout();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check("outra página (focus) abre normalmente depois da falha",
+                win.CurrentPageId == "focus" && Diagnostics.Errors == errorsAfterFirst,
+                $"página atual: {win.CurrentPageId ?? "nenhuma"} · erros {Diagnostics.Errors}");
+        }
+        catch (Exception e)
+        {
+            failures++;
+            lines.Add($"  FALHOU: {e.GetType().Name}: {e.Message}");
+            Log.Write(e);
+        }
+        finally
+        {
+            IslandWindow.FaultPage = null;
+            try { win?.Close(); } catch (Exception e) { Log.Write(e); }
+        }
+        try { WriteToolReport("fault.txt", string.Join(Environment.NewLine, lines)); } catch (Exception e) { Log.Write(e); }
+        try { foreach (var l in lines) Console.WriteLine(l); } catch { }
         ExitHarness(failures == 0 ? 0 : 1);
     }
 
@@ -1373,10 +1857,25 @@ public partial class App : Application
         catch (Exception error) { Log.Write(error); e.ApplicationExitCode = 1; }
         finally
         {
-            if (_runningMark) _mutex?.ReleaseMutex();
-            _mutex?.Dispose();
-            CleanToolData();
-            base.OnExit(e);
+            // Cada passo é isolado: uma falha na limpeza não pode impedir os demais nem a saída do processo.
+            try { _bootTimer?.Stop(); _bootTimer = null; } catch (Exception error) { Log.Write(error); }
+            var prefChanged = _userPreferenceChanged; _userPreferenceChanged = null;
+            if (prefChanged != null)
+                try { Microsoft.Win32.SystemEvents.UserPreferenceChanged -= prefChanged; }
+                catch (Exception error) { Log.Write(error); }
+            var settingsChanged = _settingsChanged; _settingsChanged = null;
+            if (settingsChanged != null)
+                try { Settings.Changed -= settingsChanged; }
+                catch (Exception error) { Log.Write(error); }
+            var recurring = _diagnosticsRecurring; _diagnosticsRecurring = null;
+            if (recurring != null)
+                try { Diagnostics.Recurring -= recurring; }
+                catch (Exception error) { Log.Write(error); }
+            if (_runningMark)
+                try { _mutex?.ReleaseMutex(); } catch (Exception error) { Log.Write(error); }
+            try { _mutex?.Dispose(); } catch (Exception error) { Log.Write(error); }
+            try { CleanToolData(); } catch (Exception error) { Log.Write(error); }
+            try { base.OnExit(e); } catch (Exception error) { Log.Write(error); }
         }
     }
 }

@@ -13,6 +13,19 @@ public static class AtomicFile
     // gravação ainda precisa preservar o backup válido.
     static readonly HashSet<string> Unrepaired = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Esquece arquivos marcados como ilegíveis ou não reparados. Usado ao trocar de pasta de dados
+    /// (sessões de ferramenta e testes) para uma falha antiga não bloquear gravações da pasta nova.
+    /// </summary>
+    public static void Reset()
+    {
+        lock (Gate)
+        {
+            Unreadable.Clear();
+            Unrepaired.Clear();
+        }
+    }
+
     public static void Write(string path, byte[] bytes)
     {
         path = Path.GetFullPath(path);
@@ -82,11 +95,17 @@ public static class AtomicFile
                             WriteCore(path, System.Text.Encoding.UTF8.GetBytes(json), backupPrevious: false);
                             Unrepaired.Remove(path);
                         }
-                        catch (Exception repairError) { Log.Write(repairError); }
+                        catch (Exception repairError)
+                        {
+                            Log.Write($"AtomicFile: não foi possível regravar {Path.GetFileName(path)} com o .bak: {repairError.Message}");
+                        }
                     }
                     return recovered;
                 }
-                catch (Exception backupError) { Log.Write(backupError); }
+                catch (Exception backupError)
+                {
+                    Log.Write($"AtomicFile: recuperação de {Path.GetFileName(path)} pelo .bak falhou: {backupError.Message}");
+                }
             }
             catch (Exception e) { Log.Write(e); }
             Unreadable.Add(path);

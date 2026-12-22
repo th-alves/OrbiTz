@@ -12,6 +12,8 @@ public sealed class BatteryService
 {
     public int Percent = -1;
     public bool Charging, HasBattery;
+    /// <summary>Alertas de bateria fraca/crítica; o harness de corrida longa desliga para banners não contaminarem o repouso.</summary>
+    public bool AlertsEnabled = true;
     public event Action? Changed;
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromSeconds(30) };
     int _lastNotified = 100;
@@ -47,7 +49,7 @@ public sealed class BatteryService
             HasBattery = has; Percent = pct; Charging = chg;
             Changed?.Invoke();
         }
-        if (has && !chg)
+        if (has && !chg && AlertsEnabled)
         {
             if (pct <= 10 && _lastNotified > 10) Hub.Notify("Bateria", "Bateria crítica", $"{pct}% restantes. Conecte o carregador.", true);
             else if (pct <= 20 && _lastNotified > 20) Hub.Notify("Bateria", "Bateria baixa", $"{pct}% restantes.", false);

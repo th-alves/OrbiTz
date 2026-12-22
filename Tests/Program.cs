@@ -482,6 +482,25 @@ static class Program
             delayed.Count == 1 && delayed[0] == new LyricLine(2.625, "Final"));
     }
 
+    static void NotifyFailureTests()
+    {
+        Console.WriteLine("avisos: Hub.Notify sem Application WPF");
+        Check("pré-condição: nenhuma Application criada ainda", Application.Current == null);
+        Diagnostics.Clear();
+        Hub.ClearInbox();
+        long before = Diagnostics.Errors;
+        bool threw = false;
+        try { Hub.Notify("TzIsland", "Aviso sem janela", "texto de teste"); }
+        catch { threw = true; }
+        Check("Notify sem Application não lança", !threw);
+        Check("aviso sem Application não entra no Inbox", Hub.Inbox.Count == 0);
+        var recent = Diagnostics.Recent(1).FirstOrDefault();
+        Check("falha do aviso entra no Diagnóstico", Diagnostics.Errors == before + 1
+            && recent != null && recent.Signature.Length > 0);
+        Hub.ClearInbox();
+        Diagnostics.Clear();
+    }
+
     static void AccentTests()
     {
         if (Application.Current == null) _ = new Application();
@@ -506,6 +525,7 @@ static class Program
 
     static int RunTests()
     {
+        NotifyFailureTests();   // primeiro: prova o aviso sem nenhuma Application WPF criada
         AccentTests();
         CaptureRequestTests();
         MotionTests();
@@ -534,6 +554,7 @@ static class Program
         DiagnosticsGroups();
         Supervisor();
         IsolateTests();
+        EnduranceTests();
         WelcomeSetting();
         ShotArgs();
         ShotInk();
@@ -569,6 +590,8 @@ static class Program
         DeleteUserDataTests();
         FileTrayDetectionTests();
         DownloadMonitorTests();
+        SettingsMigrationTests();
+        SettingsSubscriberTests();
         LoadToolSessionTests();
         SoakTests();
         return Report();
@@ -1883,6 +1906,179 @@ static class Program
         finally { monitor.Stop(); }
     }
 
+    static void SettingsMigrationTests()
+    {
+        Console.WriteLine("ajustes: migração real do settings.json");
+        string previousDir = Settings.DataDir;
+        bool previousEphemeral = Settings.Ephemeral;
+        string dir = TempDir(), file = Path.Combine(dir, "settings.json");
+        Directory.CreateDirectory(dir);
+        Settings.Ephemeral = true;   // migrações em memória: o pipeline real lê o arquivo, mas não agenda gravação
+        Settings.DataDir = dir;
+        try
+        {
+            void WriteJson(AppSettings s)
+            {
+                File.WriteAllText(file, JsonSerializer.Serialize(s, Settings.JsonOpt));
+                File.Delete(file + ".bak");
+                File.Delete(Path.Combine(dir, "settings.bad.json"));
+                AtomicFile.Reset();
+            }
+            void LoadSettings(AppSettings s) { WriteJson(s); Settings.Load(); }
+
+            LoadSettings(new AppSettings { SettingsVersion = 0, ExpandOnClick = true, ExpandOnHover = true });
+            Check("v0: ExpandOnClick desliga o hover", Settings.Current.ExpandOnClick && !Settings.Current.ExpandOnHover);
+            Check("v0: defaults novos aplicados (620×290, flutuante, mídia ligada, versão 7)",
+                Settings.Current.SettingsVersion == 7 && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290
+                && Settings.Current.Style == IslandStyle.Floating && Settings.Current.IsOn("media"));
+            LoadSettings(new AppSettings { SettingsVersion = 0, ExpandOnClick = false, ExpandOnHover = false });
+            Check("v0: sem clique nem hover religa o clique", Settings.Current.ExpandOnClick && !Settings.Current.ExpandOnHover);
+
+            foreach (int version in new[] { 1, 2 })
+            {
+                LoadSettings(new AppSettings { SettingsVersion = version, HomeOrder = new() { "agenda" }, Modules = new() { ["media"] = false } });
+                Check($"v{version}: HomeOrder é resetada para a ordem padrão dos cartões",
+                    Settings.Current.HomeOrder.SequenceEqual(HomeWidgets.All.Select(w => w.Id)));
+                Check($"v{version}: RepairMedia religa a mídia e a versão passa de 5",
+                    Settings.Current.SettingsVersion == 7 && Settings.Current.Modules.TryGetValue("media", out var mediaOn) && mediaOn);
+            }
+
+            LoadSettings(new AppSettings { SettingsVersion = 3, Style = IslandStyle.Classic, ExpandedWidth = 500, ExpandedHeight = 350 });
+            Check("v3: sem tamanho manual adota o formato flutuante", Settings.Current.Style == IslandStyle.Floating);
+            // O passo v4 sobe a altura para 430, mas o passo v7 em seguida normaliza para 620×290 quando !ManualSize.
+            Check("v3: passo v4 é seguido pelo padrão 620×290 do v7",
+                Settings.Current.SettingsVersion == 7 && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290);
+
+            foreach (int version in new[] { 4, 5, 6 })
+            {
+                LoadSettings(new AppSettings { SettingsVersion = version, ManualSize = false, ExpandedWidth = 700, ExpandedHeight = 450 });
+                Check($"v{version}: sem tamanho manual normaliza para 620×290 na v7",
+                    Settings.Current.SettingsVersion == 7 && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290);
+            }
+
+            foreach (int version in new[] { 3, 4, 5, 6 })
+            {
+                LoadSettings(new AppSettings { SettingsVersion = version, ManualSize = true, Style = IslandStyle.Classic, ExpandedWidth = 500, ExpandedHeight = 200 });
+                Check($"v{version}: com ManualSize preserva tamanho e estilo escolhidos",
+                    Settings.Current.ManualSize && Settings.Current.Style == IslandStyle.Classic
+                    && Settings.Current.ExpandedWidth == 500 && Settings.Current.ExpandedHeight == 200 && Settings.Current.SettingsVersion == 7);
+            }
+
+            LoadSettings(new AppSettings { SettingsVersion = 7, ManualSize = false, ExpandedWidth = 100, ExpandedHeight = 100 });
+            Check("v7: piso proporcional de 86% do tamanho padrão",
+                Math.Abs(Settings.Current.ExpandedWidth - AppSettings.DefaultExpandedWidth * 0.86) < 1e-6
+                && Math.Abs(Settings.Current.ExpandedHeight - AppSettings.DefaultExpandedHeight * 0.86) < 1e-6,
+                $"{Settings.Current.ExpandedWidth}×{Settings.Current.ExpandedHeight}");
+
+            int screens = System.Windows.Forms.Screen.AllScreens.Length;
+            LoadSettings(new AppSettings { SettingsVersion = 7, Monitor = 999 });
+            Check("monitor fora da faixa é limitado ao último disponível", Settings.Current.Monitor == Math.Max(0, screens - 1), $"{Settings.Current.Monitor} de {screens}");
+            LoadSettings(new AppSettings { SettingsVersion = 7, Monitor = -5 });
+            Check("monitor negativo é trazido para o primeiro", Settings.Current.Monitor == 0);
+
+            LoadSettings(new AppSettings { SettingsVersion = 5, Modules = new() { ["media"] = false } });
+            Check("v5: escolha de mídia desligada é preservada", !Settings.Current.IsOn("media") && Settings.Current.SettingsVersion == 7);
+
+            LoadSettings(new AppSettings
+            {
+                SettingsVersion = 7,
+                NavOrder = new() { "media", "desconhecido", "media", "home" },
+                HomeOrder = new() { "battery", "nao-existe", "battery", "clock" },
+                CardOrder = new() { ["home"] = new() { "home.battery", "home.clock" } }
+            });
+            var nav = Settings.Current.NavOrder;
+            Check("NavOrder filtra desconhecidos e duplicados e completa os módulos",
+                nav.Count == Modules.All.Length && nav.Distinct().Count() == nav.Count && nav.All(id => Modules.All.Any(m => m.Id == id))
+                && nav.Take(2).SequenceEqual(new[] { "media", "home" }), string.Join(",", nav));
+            var home = Settings.Current.HomeOrder;
+            Check("HomeOrder filtra desconhecidos e duplicados e completa os cartões",
+                home.Count == HomeWidgets.All.Length && home.Distinct().Count() == home.Count && home.All(id => HomeWidgets.All.Any(w => w.Id == id))
+                && home.Take(2).SequenceEqual(new[] { "battery", "clock" }), string.Join(",", home));
+            Check("CardOrder[\"home\"] é sincronizado com a HomeOrder normalizada",
+                Settings.Current.CardOrder.TryGetValue("home", out var grade) && grade.SequenceEqual(home.Select(id => "home." + id)),
+                grade == null ? "ausente" : string.Join(",", grade));
+
+            // Modo seguro: arquivo corrompido vira settings.bad.json e o app abre dos padrões (com gravação real habilitada).
+            Settings.Ephemeral = false;
+            string corrupt = "{\"BannerSeconds\": 99, \"City\": \"Cidade Quebrada\"";
+            File.WriteAllText(file, corrupt);
+            File.Delete(file + ".bak");
+            File.Delete(Path.Combine(dir, "settings.bad.json"));
+            AtomicFile.Reset();
+            bool safeThrew = false;
+            try { Settings.Load(safe: true); }
+            catch { safeThrew = true; }
+            Settings.Ephemeral = true;   // cancela a gravação adiada dos padrões
+            Check("modo seguro abre sem lançar", !safeThrew);
+            Check("modo seguro preserva o arquivo original em settings.bad.json",
+                File.Exists(Path.Combine(dir, "settings.bad.json")) && File.ReadAllText(Path.Combine(dir, "settings.bad.json")) == corrupt);
+            Check("modo seguro começa dos padrões",
+                Settings.Current.BannerSeconds == 4 && Settings.Current.City == "São Paulo" && !Settings.Current.ManualSize
+                && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290);
+
+            // Reset: apaga o arquivo e volta aos padrões.
+            Settings.Ephemeral = false;
+            WriteJson(new AppSettings
+            {
+                SettingsVersion = 7, ManualSize = true, Style = IslandStyle.Classic, ExpandedWidth = 500, ExpandedHeight = 400,
+                BannerSeconds = 17, City = "Cidade de Teste"
+            });
+            Settings.Load();
+            Check("configuração personalizada carregada antes do Reset",
+                Settings.Current.BannerSeconds == 17 && Settings.Current.City == "Cidade de Teste"
+                && Settings.Current.ManualSize && Settings.Current.ExpandedWidth == 500);
+            var beforeReset = Settings.Current;
+            Settings.Reset();
+            Settings.Ephemeral = true;   // cancela a gravação adiada dos padrões
+            Check("Reset substitui a instância e restaura os padrões",
+                !ReferenceEquals(Settings.Current, beforeReset) && Settings.Current.BannerSeconds == 4
+                && Settings.Current.City == "São Paulo" && !Settings.Current.ManualSize
+                && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290
+                && Settings.Current.Style == IslandStyle.Floating && Settings.Current.SettingsVersion == 7);
+        }
+        finally
+        {
+            Settings.Ephemeral = true;
+            Settings.DataDir = previousDir;
+            Settings.Ephemeral = previousEphemeral;
+            AtomicFile.Reset();
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    static void SettingsSubscriberTests()
+    {
+        Console.WriteLine("ajustes: falha de um assinante não cala os demais");
+        bool previousEphemeral = Settings.Ephemeral;
+        Settings.Ephemeral = true;
+        Diagnostics.Clear();
+        int changed = 0, kind = 0;
+        Action faulty = () => throw new InvalidOperationException("assinante com defeito");
+        Action healthy = () => changed++;
+        Action<SettingsChange> faultyKind = _ => throw new InvalidOperationException("assinante tipado com defeito");
+        Action<SettingsChange> healthyKind = k => { if (k == SettingsChange.Behavior) kind++; };
+        Settings.Changed += faulty;
+        Settings.Changed += healthy;
+        Settings.ChangedKind += faultyKind;
+        Settings.ChangedKind += healthyKind;
+        try
+        {
+            Settings.Apply(SettingsChange.Behavior);
+            Check("assinante de Changed que lança não impede o seguinte", changed == 1);
+            Check("assinante de ChangedKind que lança não impede o seguinte", kind == 1);
+            Check("as duas falhas de assinante entram no Diagnóstico", Diagnostics.Errors == 2, $"erros {Diagnostics.Errors}");
+        }
+        finally
+        {
+            Settings.Changed -= faulty;
+            Settings.Changed -= healthy;
+            Settings.ChangedKind -= faultyKind;
+            Settings.ChangedKind -= healthyKind;
+            Diagnostics.Clear();
+            Settings.Ephemeral = previousEphemeral;
+        }
+    }
+
     static void LoadToolSessionTests()
     {
         Console.WriteLine("ajustes: sessão de ferramenta isolada");
@@ -1970,6 +2166,13 @@ static class Program
             AtomicFile.Write(path, oldBytes);
             Check("escrita liberada após leitura bem-sucedida", File.ReadAllBytes(path).SequenceEqual(oldBytes)
                 && File.ReadAllBytes(path + ".bak").SequenceEqual(newBytes));
+
+            using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                Check("leitura bloqueada marca o arquivo como ilegível", AtomicFile.ReadJson<List<Note>>(path).Count == 0 && AtomicFile.HasUnreadableFiles);
+            AtomicFile.Reset();
+            Check("Reset limpa as marcas de leitura e de reparo", !AtomicFile.HasUnreadableFiles);
+            AtomicFile.Write(path, oldBytes);
+            Check("escrita volta a funcionar após Reset", File.ReadAllBytes(path).SequenceEqual(oldBytes));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -3009,6 +3212,28 @@ static class Program
         TzIsland.Diagnostics.Clear();
     }
 
+    static void EnduranceTests()
+    {
+        Console.WriteLine("corrida longa (--endurance)");
+        static Endurance.Sample S(double cpu = 0, double ram = 130, double heap = 10, int gdi = 43, int user = 47,
+            int threads = 18, long frames = 0, int sinks = 0, bool idle = true, long errors = 0, string active = "nenhum", long sec = 0)
+            => new(sec, cpu, ram, heap, gdi, user, threads, frames, sinks, idle, errors, active);
+
+        var baseline = S(sec: 0, idle: false);
+        var end = S(ram: 140, heap: 12, gdi: 44, threads: 19, sec: 3600);
+        Check("corrida estável passa", Endurance.Compare(baseline, end).Ok);
+        Check("vazamento de GDI reprova", !Endurance.Compare(baseline, S(gdi: 52)).Ok);
+        Check("crescimento de RAM acima da folga reprova", !Endurance.Compare(baseline, S(ram: 160)).Ok);
+        Check("threads demais reprovam", !Endurance.Compare(baseline, S(threads: 30)).Ok);
+        Check("erro novo reprova", !Endurance.Compare(baseline, S(errors: 1)).Ok);
+        Check("repouso sem quadro nem consumidor passa", Endurance.Idle(new[] { end }).Ok);
+        var moving = S(frames: 10, sinks: 1, active: "EqBars");
+        var (idleOk, idleText) = Endurance.Idle(new[] { end, moving });
+        Check("quadro/consumidor em repouso reprova", !idleOk && idleText.Contains("EqBars"));
+        Check("CPU média alta em repouso reprova", !Endurance.Idle(new[] { S(cpu: 1.5) }).Ok);
+        Check("amostra de atividade não entra no repouso", Endurance.Idle(new[] { S(frames: 500, sinks: 2, idle: false, active: "MotionLoop") }).Ok);
+    }
+
     static void WelcomeSetting()
     {
         Console.WriteLine("boas-vindas");
@@ -3599,6 +3824,27 @@ static class Program
             Check("sessão limpa não tem aviso nem com causa", TzIsland.BootGuard.CrashNotice(false, sig) == null);
             TzIsland.BootGuard.CleanExit(dir);
             Check("limpar apaga também a causa", TzIsland.BootGuard.LastReason(dir) == null);
+
+            // Gravação atômica: temporário órfão ou parcial não substitui nem corrompe o estado.
+            TzIsland.BootGuard.Healthy(dir);
+            File.WriteAllText(TzIsland.BootGuard.StatePath(dir) + ".tmp", "lixo parcial de uma queda");
+            Check("tentativa ignora temporário órfão e grava a marca", TzIsland.BootGuard.RegisterAttempt(dir, "3.4.0") == 1);
+            string state = File.ReadAllText(TzIsland.BootGuard.StatePath(dir)).Replace("\r\n", "\n");
+            Check("marca grava contagem e versão em duas linhas", state == "1\n3.4.0", state);
+            Check("gravação atômica remove o temporário", !File.Exists(TzIsland.BootGuard.StatePath(dir) + ".tmp"));
+
+            // Escritas concorrentes não podem deixar estado parcial nem temporário para trás.
+            TzIsland.BootGuard.Healthy(dir);
+            var writers = Enumerable.Range(0, 8).Select(_ => Task.Run(() =>
+            {
+                for (int i = 0; i < 5; i++) TzIsland.BootGuard.RegisterAttempt(dir, "3.4.0");
+            })).ToArray();
+            Task.WaitAll(writers);
+            var lines = File.ReadAllLines(TzIsland.BootGuard.StatePath(dir));
+            Check("escritas concorrentes mantêm o estado íntegro e não perdem incrementos",
+                lines.Length == 2 && int.TryParse(lines[0], out var count) && count == 40 && lines[1] == "3.4.0",
+                string.Join("|", lines));
+            Check("escritas concorrentes não deixam temporário", !File.Exists(TzIsland.BootGuard.StatePath(dir) + ".tmp"));
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }

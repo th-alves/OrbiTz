@@ -29,7 +29,6 @@ public static class K
         .Where(t => t.TryGetGlyphTypeface(out _))
         .Select(t => t.Weight.ToOpenTypeWeight() + (t.Style == FontStyles.Italic ? "i" : ""))
         .Distinct().OrderBy(x => x));
-    public static readonly FontFamily DisplayFont = FontSemi;
     public static readonly FontFamily Mono = new("Cascadia Mono, Consolas, Courier New");
 
     static SolidColorBrush Mk(string hex)
@@ -376,7 +375,7 @@ public static class K
         };
     }
 
-    /// <summary>Números grandes (timers, relógio): Manrope SemiBold com algarismos tabulares, que não "pulam" ao mudar.</summary>
+    /// <summary>Números grandes (timers, relógio): Inter SemiBold com algarismos tabulares, que não "pulam" ao mudar.</summary>
     public static TextBlock Num(string text, double size, Brush? fg = null)
     {
         var t = T(text, size, fg ?? Fg, true);

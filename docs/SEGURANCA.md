@@ -96,6 +96,7 @@ decisão à parte e exige repetir build, testes, smoke, matriz e bench.
 
 ## Pendências conhecidas
 
-- Assinatura de código do instalador e do binário (bloqueia confiança e o MSIX).
+- Assinatura de código do instalador e do binário (bloqueia confiança e o MSIX). Revisão em 22/12/2026: segue
+  sem certificado; não há prazo nem decisão de compra registrada — depende do dono do projeto.
 - Restringir `--notify` a remetentes confiáveis — exigiria assinatura de scripts; hoje é aceito por design.
 - Cifrar os ajustes: não planejado. Não há segredo ali, e cifrar atrapalharia suporte e backup.
