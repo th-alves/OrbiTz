@@ -2,6 +2,7 @@ using System.IO;
 using System.IO.Compression;
 using System.IO.Pipes;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -554,6 +555,7 @@ static class Program
         DiagnosticsGroups();
         Supervisor();
         IsolateTests();
+        MixerTests();
         EnduranceTests();
         WelcomeSetting();
         ShotArgs();
@@ -3210,6 +3212,16 @@ static class Program
         bool next = false;
         Check("a ação seguinte roda normalmente", Isolate.Run("teste", () => next = true) && next);
         TzIsland.Diagnostics.Clear();
+    }
+
+    static void MixerTests()
+    {
+        Console.WriteLine("mixer sem saída de áudio");
+        Check("E_NOTFOUND (0x80070490) é ausência normal de saída",
+            MixerService.NoAudioEndpoint(new COMException("Element not found.", unchecked((int)0x80070490))));
+        Check("outro erro COM ou comum não é ausência de saída",
+            !MixerService.NoAudioEndpoint(new COMException("falha", unchecked((int)0x88890004)))
+            && !MixerService.NoAudioEndpoint(new InvalidOperationException("falha")));
     }
 
     static void EnduranceTests()

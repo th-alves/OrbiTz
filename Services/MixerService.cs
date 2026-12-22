@@ -56,7 +56,9 @@ public sealed class MixerService
         catch (Exception e)
         {
             _dev = null; _devId = ""; DeviceName = ""; DropApps();
-            if (!_logged) { Log.Write(e); _logged = true; }
+            // Sem saída de áudio o Windows devolve E_NOTFOUND (0x80070490) ao pedir o dispositivo padrão;
+            // isso não é erro do app (o CI roda sem placa de som).
+            if (!NoAudioEndpoint(e) && !_logged) { Log.Write(e); _logged = true; }
             if (devices) RefreshDevices();
             return;
         }
@@ -107,6 +109,10 @@ public sealed class MixerService
         Apps = groups.Values.OrderBy(a => a.IsSystem).ThenBy(a => _firstSeen[a.Key]).ToList();
         if (devices) RefreshDevices();
     }
+
+    /// <summary>E_NOTFOUND ao pedir o dispositivo padrão: não há saída de áudio ativa.</summary>
+    internal static bool NoAudioEndpoint(Exception e) =>
+        e is COMException ce && ce.HResult == unchecked((int)0x80070490);
 
     public void Stop()
     {

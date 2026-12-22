@@ -664,3 +664,9 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Versão 4.2.0 no `TzIsland.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
 - ✅ Entram nesta versão as Fases 11.1 a 11.4 (Etapas 74–77): `--endurance`, `--soak --stress` com priming do Mixer e bloco de avisos hermético, `--fault`, isolamento de falhas em notificações/ajustes/encerramento, remoção da fonte Manrope morta e auditoria de documentação e dependências.
 - ✅ `AGENTS.md` local passou para o `.gitignore`.
+
+## Etapa 79 — Correção: CI sem saída de áudio
+
+- ✅ **Causa:** no runner do GitHub Actions não há dispositivo de áudio; `GetDefaultAudioEndpoint` lança `COMException 0x80070490` (elemento não encontrado), que `MixerService.Refresh` registrava no Diagnóstico como erro. O `--soak` reprovava na linha de base com "1 erro(s) no aquecimento" e os passos seguintes do CI (`--stress`, `--fault`, matriz e fixtures) não rodavam.
+- ✅ **Correção:** `MixerService.NoAudioEndpoint` reconhece E_NOTFOUND como ausência normal de saída de áudio; `Refresh` continua limpando o estado e lendo as saídas, mas não registra esse caso no Diagnóstico. Outras exceções continuam registradas uma vez.
+- ✅ **Verificado:** `MixerTests` (2 casos novos) na suíte, sem falhas; build Release 0 avisos/0 erros; `--soak` local exit 0 (aquecimento com erros 0; rodadas GDI 0 · USER 0 · erros +0). O CI remoto ainda não rodou esta correção.
