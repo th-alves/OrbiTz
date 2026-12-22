@@ -105,7 +105,7 @@ TzIsland.exe --soak        # 3 rodadas
 TzIsland.exe --soak 5      # N rodadas (2 a 20)
 TzIsland.exe --soak 2 --defaults --stress --out soak-stress.txt   # Fase 11.2: estresse ampliado
 TzIsland.exe --endurance 1 --defaults --out endurance-1h.txt      # Fase 11.1: corrida longa (horas)
-TzIsland.exe --fault --defaults                                   # Fase 11.3: exceção real numa página
+TzIsland.exe --fault --defaults                                   # Fase 11.3: exceção real (construtor, Shown, Hidden)
 ```
 
 Repete a volta completa pela ilha - todas as páginas, os estados recolhido/expandido/banner, os dois estilos
@@ -114,8 +114,8 @@ erros contra a amostra depois do aquecimento. Crescimento acima da folga (`Core/
 ou erro novo faz o processo sair com código 1. Relatório em `%AppData%\TzIsland\soak.txt` e no console.
 Roda no CI (`--soak` é offscreen e não toca no `settings.json`). `--stress` acrescenta inversões, avisos,
 trocas de aba, mudanças de aparência e suspensão simulada; `--endurance` mede horas com a régua de
-`Core/Endurance.cs`; `--fault` injeta uma exceção no construtor de uma página e confere o isolamento, o aviso
-único e o Diagnóstico. `--stress` e `--fault` também rodam no CI (`--endurance` não roda no CI). Detalhes e
+`Core/Endurance.cs`; `--fault` injeta exceções no construtor, em `Shown` e em `Hidden` de uma página e confere
+o isolamento, o aviso único, o Diagnóstico e que a página volta a abrir. `--stress` e `--fault` também rodam no CI (`--endurance` não roda no CI). Detalhes e
 resultados em `docs/PERF.md`.
 
 ## Testes

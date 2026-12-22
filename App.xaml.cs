@@ -1444,9 +1444,10 @@ public partial class App : Application
 
     /// <summary>
     /// Isolamento de falhas (dev, offscreen, Fase 11.3): injeta uma exceção real no construtor de uma página
-    /// (<see cref="IslandWindow.FaultPage"/>) e prova, pela própria ilha, que a falha não a derruba, que o aviso
-    /// "Módulo indisponível" entra uma só vez no Inbox com o nome do módulo, que o erro vai para o Diagnóstico,
-    /// que a segunda tentativa não repete aviso nem erro e que as outras páginas continuam abrindo. Roda no CI
+    /// (<see cref="IslandWindow.FaultPage"/> e <see cref="IslandWindow.FaultPhase"/>) e prova, pela própria ilha,
+    /// que a falha não a derruba, que o aviso "Módulo indisponível" entra uma só vez no Inbox com o nome do
+    /// módulo, que o erro vai para o Diagnóstico, que a segunda tentativa não repete aviso nem erro, que as
+    /// outras páginas continuam abrindo e que falhas em Shown e Hidden também ficam isoladas. Roda no CI
     /// (<c>--fault</c>). O relatório vai para `fault.txt` na pasta de dados, como o `smoke.txt`.
     /// </summary>
     async void RunFault()
@@ -1525,6 +1526,48 @@ public partial class App : Application
             Check("outra página (focus) abre normalmente depois da falha",
                 win.CurrentPageId == "focus" && Diagnostics.Errors == errorsAfterFirst,
                 $"página atual: {win.CurrentPageId ?? "nenhuma"} · erros {Diagnostics.Errors}");
+
+            async Task Go(string page)
+            {
+                win!.ShowPage(page);
+                win.UpdateLayout();
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            }
+
+            // Falha em Shown e em Hidden: trocar de aba continua, sem aviso novo de módulo indisponível.
+            int inboxBefore = Hub.Inbox.Count;
+            IslandWindow.FaultPage = "focus";
+            long errorsBeforeShown = Diagnostics.Errors;
+            IslandWindow.FaultPhase = "shown";
+            await Go("home");
+            await Go("focus");
+            var shownError = Diagnostics.Recent(1).FirstOrDefault();
+            Check("falha em Shown não derruba nem interrompe a troca de aba",
+                win.IsVisible && win.CurrentPageId == "focus" && Hub.Inbox.Count == inboxBefore,
+                $"visível {win.IsVisible} · página {win.CurrentPageId ?? "nenhuma"} · Inbox {Hub.Inbox.Count}");
+            Check("falha em Shown entra no Diagnóstico uma vez com a página",
+                Diagnostics.Errors == errorsBeforeShown + 1 && shownError != null
+                && shownError.Signature.Contains("(mostrar)") && shownError.Signature.Contains("falha simulada"),
+                $"erros {errorsBeforeShown}→{Diagnostics.Errors} · {shownError?.Signature}");
+
+            long errorsBeforeHidden = Diagnostics.Errors;
+            IslandWindow.FaultPhase = "hidden";
+            await Go("home");
+            var hiddenError = Diagnostics.Recent(1).FirstOrDefault();
+            Check("falha em Hidden não derruba nem interrompe a troca de aba",
+                win.IsVisible && win.CurrentPageId == "home" && Hub.Inbox.Count == inboxBefore,
+                $"visível {win.IsVisible} · página {win.CurrentPageId ?? "nenhuma"} · Inbox {Hub.Inbox.Count}");
+            Check("falha em Hidden entra no Diagnóstico uma vez com a página",
+                Diagnostics.Errors == errorsBeforeHidden + 1 && hiddenError != null
+                && hiddenError.Signature.Contains("(ocultar)") && hiddenError.Signature.Contains("falha simulada"),
+                $"erros {errorsBeforeHidden}→{Diagnostics.Errors} · {hiddenError?.Signature}");
+
+            IslandWindow.FaultPage = null;
+            IslandWindow.FaultPhase = null;
+            await Go("focus");
+            Check("página volta a abrir depois das falhas em Shown e Hidden",
+                win.IsVisible && win.CurrentPageId == "focus" && Diagnostics.Errors == errorsBeforeHidden + 1,
+                $"página {win.CurrentPageId ?? "nenhuma"} · erros {Diagnostics.Errors}");
         }
         catch (Exception e)
         {
@@ -1535,6 +1578,7 @@ public partial class App : Application
         finally
         {
             IslandWindow.FaultPage = null;
+            IslandWindow.FaultPhase = null;
             try { win?.Close(); } catch (Exception e) { Log.Write(e); }
         }
         try { WriteToolReport("fault.txt", string.Join(Environment.NewLine, lines)); } catch (Exception e) { Log.Write(e); }

@@ -555,6 +555,7 @@ static class Program
         DiagnosticsGroups();
         Supervisor();
         IsolateTests();
+        FaultTests();
         MixerTests();
         EnduranceTests();
         WelcomeSetting();
@@ -3212,6 +3213,59 @@ static class Program
         bool next = false;
         Check("a ação seguinte roda normalmente", Isolate.Run("teste", () => next = true) && next);
         TzIsland.Diagnostics.Clear();
+    }
+
+    sealed class FaultPageStub : IPage
+    {
+        public int ShownCount, HiddenCount;
+        public FrameworkElement View => null!;
+        public bool KeepOpen => false;
+        public void Shown() => ShownCount++;
+        public void Hidden() => HiddenCount++;
+    }
+
+    static void FaultTests()
+    {
+        Console.WriteLine("--fault: falha isolada em Shown e Hidden");
+        long errors = TzIsland.Diagnostics.Errors;
+        var page = new FaultPageStub();
+        try
+        {
+            IslandWindow.FaultPage = "teste";
+            IslandWindow.FaultPhase = "shown";
+            bool threw = false;
+            try { IslandWindow.PageShown("teste", page); } catch { threw = true; }
+            var shown = TzIsland.Diagnostics.Recent(1).FirstOrDefault()?.Signature ?? "";
+            Check("falha em Shown não propaga, não executa a página e nomeia a fase",
+                !threw && page.ShownCount == 0 && TzIsland.Diagnostics.Errors == errors + 1
+                && shown.Contains("(mostrar)") && shown.Contains("falha simulada"));
+            IslandWindow.PageHidden("teste", page);
+            Check("fase diferente não injeta falha", page.HiddenCount == 1 && TzIsland.Diagnostics.Errors == errors + 1);
+
+            IslandWindow.FaultPhase = "hidden";
+            threw = false;
+            try { IslandWindow.PageHidden("teste", page); } catch { threw = true; }
+            var hidden = TzIsland.Diagnostics.Recent(1).FirstOrDefault()?.Signature ?? "";
+            Check("falha em Hidden não propaga, não executa a página e nomeia a fase",
+                !threw && page.HiddenCount == 1 && TzIsland.Diagnostics.Errors == errors + 2
+                && hidden.Contains("(ocultar)") && hidden.Contains("falha simulada"));
+
+            IslandWindow.PageShown("outra", page);
+            Check("outra página não recebe a falha", page.ShownCount == 1 && TzIsland.Diagnostics.Errors == errors + 2);
+
+            IslandWindow.FaultPage = null;
+            IslandWindow.FaultPhase = null;
+            IslandWindow.PageShown("teste", page);
+            IslandWindow.PageHidden("teste", page);
+            Check("sem falha configurada as fases rodam normalmente",
+                page.ShownCount == 2 && page.HiddenCount == 2 && TzIsland.Diagnostics.Errors == errors + 2);
+        }
+        finally
+        {
+            IslandWindow.FaultPage = null;
+            IslandWindow.FaultPhase = null;
+            TzIsland.Diagnostics.Clear();
+        }
     }
 
     static void MixerTests()

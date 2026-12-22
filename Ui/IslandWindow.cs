@@ -1700,7 +1700,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
                 if (next != null) ShowPage(next, false);
                 else
                 {
-                    if (_pageActive && CurrentPage() is { } open) PageHidden(open);
+                    if (_pageActive && CurrentPage() is { } open) PageHidden(_pageId!, open);
                     HideGuests();
                     _pageHost.Children.Clear(); _pageId = null; _pageActive = false;
                 }
@@ -1712,14 +1712,14 @@ public sealed partial class IslandWindow : Window, IFrameSink
             }
             if (!S.IsOn("dictation"))
             {
-                if (_pages.GetValueOrDefault("dictation") is DictationPage dictation) PageHidden(dictation);
+                if (_pages.GetValueOrDefault("dictation") is DictationPage dictation) PageHidden("dictation", dictation);
                 if (Svc.Dictation.Requested) _ = Svc.Dictation.StopAsync();
             }
             BuildNav();
             if (_st == St.Expanded && !_pageActive && _pageId is { } restored)
             {
                 ShowPage(restored, false);
-                if (CurrentPage() is { } page) { _pageActive = true; PageShown(page); SyncGuests(); }
+                if (CurrentPage() is { } page) { _pageActive = true; PageShown(_pageId!, page); SyncGuests(); }
             }
         }
         if ((kind & (SettingsChange.Behavior | SettingsChange.Modules)) != 0) RegisterHotkeys();
@@ -2047,8 +2047,14 @@ public sealed partial class IslandWindow : Window, IFrameSink
 
     /// <summary>Instrumentação do harness <c>--pages</c>: (id, fase: ctor/shown/hidden/fit, ms). Nulo em uso normal.</summary>
     internal static Action<string, string, double>? PageTimed;
-    /// <summary>Instrumentação do harness <c>--fault</c>: id de página que lança no construtor. Nulo em uso normal.</summary>
+    /// <summary>Instrumentação do harness <c>--fault</c>: id de página e fase ("ctor", "shown", "hidden") que lança. Nulo em uso normal.</summary>
     internal static string? FaultPage;
+    internal static string? FaultPhase;
+    static void Fault(string phase, string id)
+    {
+        if (FaultPage is not null && NavId(id) == NavId(FaultPage) && (FaultPhase ?? "ctor") == phase)
+            throw new InvalidOperationException($"falha simulada ({phase}) na página {id}");
+    }
     static long PageClock() => PageTimed != null ? Stopwatch.GetTimestamp() : 0;
     static void PageElapsed(string id, string phase, long t0)
     {
@@ -2059,7 +2065,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     // ---------------- Pages ----------------
     IPage? Make(string id)
     {
-        if (id == FaultPage) throw new InvalidOperationException("falha simulada na página " + id);
+        Fault("ctor", id);
         return id switch
         {
             "home" => new HomePage(), "media" => new MediaPage(), "focus" => new FocusPage(), "ambience" => new AmbiencePage(), "inbox" => new InboxPage(), "productivity" => new ProductivityPage(), "mixer" => new MixerPage(),
@@ -2097,8 +2103,10 @@ public sealed partial class IslandWindow : Window, IFrameSink
         return np;
     }
 
-    static void PageShown(IPage page) => Isolate.Run(page.GetType().Name + " (mostrar)", page.Shown);
-    static void PageHidden(IPage page) => Isolate.Run(page.GetType().Name + " (ocultar)", page.Hidden);
+    internal static void PageShown(string id, IPage page) =>
+        Isolate.Run(page.GetType().Name + " (mostrar)", () => { Fault("shown", id); page.Shown(); });
+    internal static void PageHidden(string id, IPage page) =>
+        Isolate.Run(page.GetType().Name + " (ocultar)", () => { Fault("hidden", id); page.Hidden(); });
 
     /// <summary>
     /// Etapa 4 — matched geometry: o ícone da faixa da pílula não pisca e some; ele viaja até o herói da página
@@ -2165,7 +2173,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         next.View.Visibility = Visibility.Visible;
         IPage? prev = _pageId != null && _pages.TryGetValue(_pageId, out var pp) && _pageHost.Children.Contains(pp.View) ? pp : null;
         long tHide = PageClock();
-        if (prev != null && _pageActive) PageHidden(prev);
+        if (prev != null && _pageActive) PageHidden(_pageId!, prev);
         PageElapsed(prev != null ? NavId(_pageId!) : id, "hidden", tHide);
         // Navegação rápida (Tab/setas): páginas que ainda estavam saindo não sobrevivem a esta troca. Antes cada
         // troca deixava a anterior no palco até a mola assentar; em sequência, duas ou três apareciam sobrepostas.
@@ -2207,7 +2215,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         }
         // se esta página já estava ligada como "convidada" (um cartão dela mora na página anterior), não liga duas vezes
         long tShown = PageClock();
-        if (_pageActive && !_guestOn.Remove(id)) PageShown(next);
+        if (_pageActive && !_guestOn.Remove(id)) PageShown(id, next);
         PageElapsed(id, "shown", tShown);
 
         // Troca de seção coordenada em todos os estilos: a página nova desliza na direção da barra, o fade entra
@@ -2396,7 +2404,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // Recolhida também é vidro: sem uma foto nova, a pílula mostrava o conteúdo de quando ela abriu (o nome de um
         // app ao fundo ficava congelado atrás do vidro). A captura roda fora do caminho da animação.
         if (!exp && !RenderOnly) Dispatcher.InvokeAsync(CaptureBackdrop, DispatcherPriority.Background);
-        if (!exp && prev == St.Expanded && _pageActive) { _pageActive = false; if (CurrentPage() is { } open) PageHidden(open); }
+        if (!exp && prev == St.Expanded && _pageActive) { _pageActive = false; if (CurrentPage() is { } open) PageHidden(_pageId!, open); }
         if (!exp && prev == St.Expanded) { DropHiddenPages(); if (_edit) ExitEdit(); HideGuests(); }
         if (exp && prev != St.Expanded)
         {
@@ -2409,7 +2417,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
                 {
                     foreach (var c in _pageHost.Children.OfType<FrameworkElement>().Where(c => c != cur.View).ToList()) _pageHost.Children.Remove(c);
                     if (!_pageHost.Children.Contains(cur.View)) _pageHost.Children.Add(cur.View);
-                    _pageActive = true; PageShown(cur);
+                    _pageActive = true; PageShown(_pageId!, cur);
                     Motion.Rest(cur.View, 1, 0);
                     if (anim && !Fluid && !resumeContent)
                     {
@@ -2745,16 +2753,16 @@ public sealed partial class IslandWindow : Window, IFrameSink
             if (!want.Contains(id))
             {
                 _guestOn.Remove(id);
-                if (!(id == _pageId && _pageActive) && _pages.TryGetValue(id, out var gp)) PageHidden(gp);
+                if (!(id == _pageId && _pageActive) && _pages.TryGetValue(id, out var gp)) PageHidden(id, gp);
             }
         foreach (var id in want)
-            if (id != _pageId && _guestOn.Add(id) && _pages.TryGetValue(id, out var gp)) PageShown(gp);
+            if (id != _pageId && _guestOn.Add(id) && _pages.TryGetValue(id, out var gp)) PageShown(id, gp);
     }
 
     void HideGuests()
     {
         foreach (var id in _guestOn.ToList())
-            if (_pages.TryGetValue(id, out var gp)) PageHidden(gp);
+            if (_pages.TryGetValue(id, out var gp)) PageHidden(id, gp);
         _guestOn.Clear();
     }
 
@@ -3874,7 +3882,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         ResetGaze();
         StopBlink();
         // O encerramento dos serviços já aguarda a câmera.
-        if (_pageActive && CurrentPage() is { } page && page is not MirrorPage) PageHidden(page);
+        if (_pageActive && CurrentPage() is { } page && page is not MirrorPage) PageHidden(_pageId ?? "", page);
         if (_pages.TryGetValue("mirror", out var mirrorPage) && mirrorPage is MirrorPage mirror)
             mirror.DisconnectAndCloseFullscreen();
         _pageActive = false;
