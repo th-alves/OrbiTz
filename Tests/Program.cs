@@ -1440,6 +1440,14 @@ static class Program
         camera.ShutdownAsync().GetAwaiter().GetResult();
         camera.StartAsync(null).GetAwaiter().GetResult();
         Check("câmera encerrada rejeita abertura tardia sem ativar hardware", !camera.Requested && !camera.IsOn && camera.Frame == null);
+        static CameraService.CameraFormat Size(uint w, uint h, double fps) => new(w, h, fps);
+        var offers = new[] { (Size(1280, 720, 30), "MJPG"), (Size(1280, 720, 10), "YUY2"), (Size(1280, 720, 30), "NV12"), (Size(640, 480, 30), "YUY2"), (Size(1920, 1080, 30), "H264") };
+        Check("resolução escolhida: mesma taxa, sem compressão no empate", CameraService.Match(offers, Size(1280, 720, 30)) == 2
+            && CameraService.Match(offers, Size(1280, 720, 10)) == 1 && CameraService.Match(offers, Size(640, 480, 30)) == 3);
+        Check("resolução que a câmera não oferece não troca nada", CameraService.Match(offers, Size(1920, 1080, 30)) == -1
+            && CameraService.Match(offers, Size(640, 480, 60)) == -1 && CameraService.Match(offers, Size(800, 600, 30)) == -1);
+        Check("câmera em uso explica o motivo", CameraService.Refused(unchecked((int)0x80070020)).Contains("Outro programa")
+            && !CameraService.Refused(unchecked((int)0x80004005)).Contains("Outro programa"));
         var dictation = new DictationService();
         dictation.ShutdownAsync().GetAwaiter().GetResult();
         dictation.ToggleAsync().GetAwaiter().GetResult();

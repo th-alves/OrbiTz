@@ -102,7 +102,8 @@ public sealed class CameraService
     /// <summary>Formatos de prévia que o dispositivo oferece (resolução × taxa), do maior para o menor.</summary>
     public IReadOnlyList<CameraFormat> Formats { get; private set; } = Array.Empty<CameraFormat>();
     /// <summary>Formato pedido; null = automático (o que o Windows escolher).</summary>
-    public CameraFormat? Format { get; private set; }
+    public CameraFormat? Format { get => _format as CameraFormat?; private set => _format = value; }
+    volatile object? _format;      // numa referência só: é escrito fora da thread da UI, que o lê
     public event Action? FrameUpdated;
     public event Action? StateChanged;
 
@@ -143,35 +144,20 @@ public sealed class CameraService
             await StopCoreAsync().ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             _deviceId = deviceId;
-            var cfg = new MediaCaptureInitializationSettings
-            {
-                StreamingCaptureMode = StreamingCaptureMode.Video,
-                SharingMode = MediaCaptureSharingMode.SharedReadOnly,
-                MemoryPreference = MediaCaptureMemoryPreference.Cpu
-            };
-            if (!string.IsNullOrEmpty(deviceId)) cfg.VideoDeviceId = deviceId;
-            var initialize = await CaptureRequests.OnUiAsync(() =>
-            {
-                _cap = new MediaCapture();
-                return _cap.InitializeAsync(cfg).AsTask(token);
-            }, token).ConfigureAwait(false);
-            await initialize.ConfigureAwait(false);
+            var (cap, src, applied, notice) = await OpenAsync(deviceId, format, token).ConfigureAwait(false);
+            _cap = cap;
             token.ThrowIfCancellationRequested();
-            LoadFormats();
-            // A escolha de resolução/FPS vale antes de o leitor ser criado: o leitor nasce no formato atual.
-            if (format is { } want) await ApplyFormatCoreAsync(want, token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            var cap = _cap ?? throw new InvalidOperationException("Câmera indisponível.");
-            var src = cap.FrameSources.Values.FirstOrDefault(s => s.Info.SourceKind == MediaFrameSourceKind.Color)
-                      ?? throw new InvalidOperationException("A câmera não oferece vídeo em cores.");
+            Formats = List(src);
             _reader = await cap.CreateFrameReaderAsync(src, MediaEncodingSubtypes.Bgra8).AsTask(token).ConfigureAwait(false);
             _reader.FrameArrived += OnFrame;
             var st = await _reader.StartAsync().AsTask(token).ConfigureAwait(false);
             if (st != MediaFrameReaderStartStatus.Success) throw new InvalidOperationException("Não foi possível iniciar a câmera (" + st + ").");
             token.ThrowIfCancellationRequested();
-            _activeFormat = format;
+            // A lista mostra o que está valendo, não um pedido que a câmera recusou.
+            _activeFormat = applied;
+            if (_requests.Current(token)) Format = applied;
             IsOn = true;
-            return null;
+            return notice;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -193,39 +179,108 @@ public sealed class CameraService
 
     void NotifyState() => CaptureRequests.Notify(() => StateChanged?.Invoke());
 
-    void LoadFormats()
+    static MediaFrameSource Color(MediaCapture cap) =>
+        cap.FrameSources.Values.FirstOrDefault(s => s.Info.SourceKind == MediaFrameSourceKind.Color)
+        ?? throw new InvalidOperationException("A câmera não oferece vídeo em cores.");
+
+    static async Task<MediaCapture> InitializeAsync(string? deviceId, bool exclusive, CancellationToken token)
     {
+        var cfg = new MediaCaptureInitializationSettings
+        {
+            StreamingCaptureMode = StreamingCaptureMode.Video,
+            SharingMode = exclusive ? MediaCaptureSharingMode.ExclusiveControl : MediaCaptureSharingMode.SharedReadOnly,
+            MemoryPreference = MediaCaptureMemoryPreference.Cpu
+        };
+        if (!string.IsNullOrEmpty(deviceId)) cfg.VideoDeviceId = deviceId;
+        MediaCapture? cap = null;
         try
         {
-            Formats = _cap == null
-                ? Array.Empty<CameraFormat>()
-                : _cap.VideoDeviceController.GetAvailableMediaStreamProperties(MediaStreamType.VideoPreview)
-                    .OfType<VideoEncodingProperties>()
-                    .Where(p => p.Width > 0 && p.Height > 0)
-                    .Select(p => new CameraFormat(p.Width, p.Height,
-                        p.FrameRate.Denominator > 0 ? Math.Round(p.FrameRate.Numerator / (double)p.FrameRate.Denominator) : 0))
-                    .Distinct()
-                    .OrderByDescending(f => (long)f.Width * f.Height)
-                    .ThenByDescending(f => f.Fps)
-                    .ToList();
+            var initialize = await CaptureRequests.OnUiAsync(() =>
+            {
+                cap = new MediaCapture();
+                return cap.InitializeAsync(cfg).AsTask(token);
+            }, token).ConfigureAwait(false);
+            await initialize.ConfigureAwait(false);
+            return cap!;
         }
-        catch (Exception e) { Log.Write(e); Formats = Array.Empty<CameraFormat>(); }
+        catch { cap?.Dispose(); throw; }
     }
 
-    async Task ApplyFormatCoreAsync(CameraFormat f, CancellationToken token)
+    /// <summary>
+    /// Abre a câmera. No modo compartilhado o Windows recusa trocar a resolução, então só um formato escolhido a reserva
+    /// para o OrbiTz; se outro programa já a usa, ela abre compartilhada no formato em que estiver e o aviso explica.
+    /// </summary>
+    static async Task<(MediaCapture Cap, MediaFrameSource Source, CameraFormat? Applied, string? Notice)> OpenAsync(
+        string? deviceId, CameraFormat? want, CancellationToken token)
     {
-        if (_cap == null) return;
+        string? notice = null;
+        if (want is { } format)
+        {
+            MediaCapture? own = null;
+            try
+            {
+                own = await InitializeAsync(deviceId, true, token).ConfigureAwait(false);
+                var source = Color(own);
+                var offers = source.SupportedFormats.ToList();
+                int at = Match(offers.Select(Describe).ToList(), format);
+                if (at >= 0)
+                {
+                    await source.SetFormatAsync(offers[at]).AsTask(token).ConfigureAwait(false);
+                    var done = own;
+                    own = null;
+                    return (done, source, format, null);
+                }
+                notice = Refused(0);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception e)
+            {
+                Log.Write(e);
+                notice = Refused(e.HResult);
+            }
+            finally { own?.Dispose(); }
+        }
+        var cap = await InitializeAsync(deviceId, false, token).ConfigureAwait(false);
+        try { return (cap, Color(cap), null, notice); }
+        catch { cap.Dispose(); throw; }
+    }
+
+    /// <summary>Por que a resolução não mudou: 0x80070020, 0x800700AA e 0xC00D3EA2/A3 são a câmera em uso por outro programa.</summary>
+    internal static string Refused(int code) => unchecked((uint)code) is 0x80070020 or 0x800700AA or 0xC00D3EA2 or 0xC00D3EA3
+        ? "Outro programa está usando a câmera. Feche-o e escolha a resolução de novo."
+        : "A câmera não aceitou essa resolução.";
+
+    static (CameraFormat Format, string Kind) Describe(MediaFrameFormat f) => (new CameraFormat(f.VideoFormat.Width, f.VideoFormat.Height,
+        f.FrameRate.Denominator > 0 ? Math.Round(f.FrameRate.Numerator / (double)f.FrameRate.Denominator) : 0), f.Subtype ?? "");
+
+    /// <summary>Vídeo já comprimido em H.264/HEVC não vira quadro na tela por este caminho.</summary>
+    static bool Shows(string kind) => !kind.StartsWith("H26", StringComparison.OrdinalIgnoreCase) && !kind.StartsWith("HEVC", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Oferta da câmera para o formato pedido: mesmo tamanho, a taxa mais próxima e, no empate, sem compressão. -1 = não há.</summary>
+    internal static int Match(IReadOnlyList<(CameraFormat Format, string Kind)> offers, CameraFormat want)
+    {
+        int best = -1;
+        double bestGap = double.MaxValue;
+        for (int i = 0; i < offers.Count; i++)
+        {
+            var (f, kind) = offers[i];
+            if (f.Width != want.Width || f.Height != want.Height || !Shows(kind)) continue;
+            double gap = (want.Fps <= 0 || f.Fps <= 0 ? 0 : Math.Abs(f.Fps - want.Fps)) + (kind.Equals("MJPG", StringComparison.OrdinalIgnoreCase) ? .1 : 0);
+            if (gap < 1.5 && gap < bestGap) { best = i; bestGap = gap; }
+        }
+        return best;
+    }
+
+    /// <summary>Resoluções e taxas da própria fonte que a prévia lê, da maior para a menor.</summary>
+    static IReadOnlyList<CameraFormat> List(MediaFrameSource source)
+    {
         try
         {
-            var props = _cap.VideoDeviceController.GetAvailableMediaStreamProperties(MediaStreamType.VideoPreview)
-                .OfType<VideoEncodingProperties>()
-                .FirstOrDefault(p => p.Width == f.Width && p.Height == f.Height &&
-                    (f.Fps <= 0 || p.FrameRate.Denominator == 0 ||
-                     Math.Abs(p.FrameRate.Numerator / (double)p.FrameRate.Denominator - f.Fps) < 1.5));
-            if (props != null) await _cap.VideoDeviceController.SetMediaStreamPropertiesAsync(MediaStreamType.VideoPreview, props).AsTask(token).ConfigureAwait(false);
+            return source.SupportedFormats.Select(Describe).Where(o => o.Format.Width > 0 && o.Format.Height > 0 && Shows(o.Kind))
+                .Select(o => o.Format).Distinct()
+                .OrderByDescending(f => (long)f.Width * f.Height).ThenByDescending(f => f.Fps).ToList();
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-        catch (Exception e) { Log.Write(e); }
+        catch (Exception e) { Log.Write(e); return Array.Empty<CameraFormat>(); }
     }
 
     /// <summary>Troca resolução/FPS: a câmera é reaberta para o leitor nascer no formato escolhido.</summary>
@@ -233,6 +288,29 @@ public sealed class CameraService
     {
         Format = format;
         return Requested ? StartRequestedAsync(_requestedDeviceId, format) : Task.FromResult<string?>(null);
+    }
+
+    /// <summary>
+    /// Harness (--camera): abre a webcam pelo mesmo caminho do Espelho e confere a troca de cada resolução, sem criar leitor
+    /// nem ler quadro.
+    /// </summary>
+    internal static async Task<List<string>> ProbeAsync()
+    {
+        var none = CancellationToken.None;
+        static string Now(MediaFrameSource s) => s.CurrentFormat is { } f ? $"{Describe(f).Format.Label} {f.Subtype}" : "-";
+        var lines = new List<string>();
+        var (first, source, _, _) = await OpenAsync(null, null, none);
+        var formats = List(source);
+        lines.Add($"automática: {Now(source)}");
+        first.Dispose();
+        foreach (var want in formats)
+        {
+            var (cap, src, applied, notice) = await OpenAsync(null, want, none);
+            bool good = applied == want && src.CurrentFormat is { } f && Describe(f).Format == want;
+            lines.Add($"{(good ? "ok    " : "FALHOU")} {want.Label}: ficou {Now(src)} {notice}");
+            cap.Dispose();
+        }
+        return lines;
     }
 
     /// <summary>Harness (--fixture): injeta um quadro sintético sem webcam. Não é usado pelo app.</summary>

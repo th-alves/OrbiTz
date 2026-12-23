@@ -196,6 +196,19 @@ public partial class App
         public bool Step(double dt) { Gaps.Add(dt * 1000); return On; }
     }
 
+    async void RunCamera()
+    {
+        int code = 1;
+        try
+        {
+            var lines = await Task.Run(CameraService.ProbeAsync);
+            foreach (string line in lines) Console.WriteLine(line);
+            code = lines.Any(l => l.StartsWith("FALHOU", StringComparison.Ordinal)) ? 1 : 0;
+        }
+        catch (Exception e) { Log.Write(e); Console.WriteLine(e); }
+        finally { ExitHarness(code); }
+    }
+
     /// <summary>
     /// --sections: com um quadro sintético no lugar da câmera, o Espelho cresce, encolhe e volta ao lugar sem piscar; e
     /// a rolagem das seções mantém o ritmo com as beiradas suaves.

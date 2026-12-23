@@ -559,6 +559,8 @@ public partial class App : Application
 
         // --home-edit: atalho de edição do Início e a marca do topo, com o teclado da janela.
         if (args.Contains("--home-edit")) { RunHomeEdit(shot.Dir); return; }
+        // --camera: o que a webcam deixa trocar, sem iniciar o vídeo (nenhum quadro é lido).
+        if (args.Contains("--camera")) { RunCamera(); return; }
         // --sections: Espelho crescendo e rolagem das seções, na tela de verdade.
         if (args.Contains("--sections")) { RunSections(shot.Dir); return; }
         // --bond: descolar/grudar na borda da tela, quadro a quadro, sem mexer no mouse.

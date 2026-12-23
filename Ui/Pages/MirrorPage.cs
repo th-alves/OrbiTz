@@ -333,7 +333,7 @@ public sealed class MirrorPage : PageBase
     async Task ApplyFormatAsync(CameraService.CameraFormat? want)
     {
         if (!Current(_generation) || _busy || _fmtBusy || !Svc.Camera.IsOn || !Svc.Camera.Requested) return;
-        if (want == Svc.Camera.Format) { SyncQuality(); return; }
+        if (want == Svc.Camera.Format) { _err.Text = ""; SyncQuality(); return; }
         int generation = _generation;
         _fmtBusy = true;
         try
@@ -435,6 +435,7 @@ public sealed class MirrorPage : PageBase
         if (Svc.Camera.Requested)
         {
             _fullscreen?.Close();
+            _err.Text = "";
             await Svc.Camera.StopAsync();
             if (Current(generation)) OnState();
             return;

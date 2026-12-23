@@ -850,4 +850,5 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Espelho:** com a câmera ligada a ilha cresce para baixo (`RequestHeight`) e a imagem usa a coluna inteira: 455×256 em 16:9 e 456×342 em 4:3, contra 234×176 antes. Desligar ou sair devolve o tamanho; perto do pé da tela a ilha sobe para caber. Desligar virou um botão do tamanho dos vizinhos, com a câmera riscada.
 - ✅ **Tempo do aviso:** as pontas da luz andam juntas e se apagam no meio do pé do balão, em vez de voltar ao ícone.
 - ✅ **`--sections`:** tela real, com quadro sintético no lugar da câmera. Crescer e encolher sem piscar, e ritmo da rolagem com e sem as faixas.
-- ⚠️ **Não verificado:** o Espelho com uma câmera de verdade; monitores com DPIs diferentes.
+- ✅ **Resolução do Espelho:** a escolha não valia: no modo compartilhado o Windows recusa a troca (0x80070020), e ela era pedida ao canal de prévia, não ao que o Espelho lê. Agora um formato escolhido reserva a câmera; em "Automática" ela continua compartilhada. Se a câmera recusar, abre como estiver, explica e a lista volta a "Automática". `--camera` confere cada resolução sem iniciar o vídeo.
+- ⚠️ **Não verificado:** a imagem do Espelho ao vivo e o aviso com a câmera em uso por outro programa; monitores com DPIs diferentes.
