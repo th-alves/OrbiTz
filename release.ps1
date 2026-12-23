@@ -118,6 +118,10 @@ else {
 # ---------------------------------------------------------------- 2. publish
 if (-not $NoPublish) {
     Step "dotnet publish -c Release -r win-x64 -o publish"
+    # O pacote leva tudo o que estiver em publish\ e o dotnet publish não apaga o que é de builds anteriores.
+    # Foi assim que a 4.3.0 saiu com 253 arquivos a mais. A pasta é só saída de build: começa vazia.
+    $publishDir = Join-Path $PSScriptRoot "publish"
+    if (Test-Path -LiteralPath $publishDir) { Remove-Item -LiteralPath $publishDir -Recurse -Force }
     & dotnet publish -c Release -r win-x64 -o publish
 
     if ($LASTEXITCODE -ne 0) {
@@ -130,6 +134,11 @@ else {
 
 if (-not (Test-Path "publish\OrbiTz.exe")) {
     Fail "publish/OrbiTz.exe nao existe - rode sem -NoPublish."
+}
+
+# Com o executável antigo no pacote, Core/Rebrand.cs acharia que a versão antiga segue instalada e não migraria os dados.
+if (Test-Path "publish\TzIsland.exe") {
+    Fail "publish\TzIsland.exe é sobra de uma build antiga. Rode sem -NoPublish."
 }
 
 $builtVersion = (Get-Item -LiteralPath "publish\OrbiTz.exe").VersionInfo.ProductVersion
