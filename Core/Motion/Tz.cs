@@ -255,8 +255,31 @@ public static class Tz
         public const double Margin = 24;         // folga da janela de desenho de cada lado do corpo
     }
 
+    /// <summary>Borda do timer na pílula e luz das barras de navegação. Comprimentos em DIPs do contorno.</summary>
+    public static class Edge
+    {
+        public const double Pace = 1 / 30d;     // ritmo da borda entre um tique e outro
+        public const double Smooth = 2;         // abaixo desta velocidade (DIP/s) o tique de 4 Hz basta
+        public const double Move = .1;          // ponta que andou menos que isto não redesenha
+        public const double Wrap = .1;          // perto do fim e logo no começo = virou a volta
+        public const double Leap = .02;         // salto (fração) que a mola absorve em vez de teleportar
+        public const double LeapSeconds = .6;   // em relógio curto, o tique normal anda mais que Leap
+        public const double Comet = 60;         // luz que percorre a borda ao acender
+        public const double Tip = 30;           // trecho em que a ponta clareia
+        public const double Pinch = .2;         // quanto a cauda da gota afina por DIP de distância entre as pontas
+        public const double RailPad = 2;        // luz da barra passa um pouco do item
+        public const double RailBirth = .72;    // largura inicial da barra ao nascer da lateral da ilha
+    }
+
     public static class Springs
     {
+        public static readonly SpringSpec EdgeSweep = new(30, 11, 0.002);    // acender a borda (~0,9 s)
+        public static readonly SpringSpec EdgeLap = new(40, 12.6, 0.004);    // volta anterior apagando
+        public static readonly SpringSpec EdgeOffset = new(120, 22, 0.0005, 0.002); // ponta indo ao valor novo
+        public static readonly SpringSpec EdgeFlash = new(18, 8.5);          // clarão do fim (~1,4 s)
+        public static readonly SpringSpec DropHead = new(420, 31);           // cabeça da gota: passa pouco do alvo mesmo num salto longo
+        public static readonly SpringSpec DropTail = new(170, 24);           // cauda da gota: chega depois da cabeça
+        public static readonly SpringSpec RailGlint = new(35, 11.8, 0.002);  // volta de luz na barra ao abrir (~0,8 s)
         public static readonly SpringSpec BondJoin = new(300, 26, 0.002);   // contato abrindo do centro para os lados
         public static readonly SpringSpec BondSnap = new(520, 40, 0.002);   // pontas recolhendo depois de romper
         public static readonly SpringSpec BondPull = new(300, 30);          // ilha puxada de volta à borda
@@ -268,7 +291,7 @@ public static class Tz
         public static readonly SpringSpec Content = new(240, 19);           // escala/posição de conteúdo
         public static readonly SpringSpec Fade = new(380, 36, 0.002);       // opacidade (tolerância fina: 0,2%)
         public static readonly SpringSpec Lift = new(520, 30);              // hover/press
-        public static readonly SpringSpec Lens = new(380, 21);              // lente da barra e dos chips
+        public static readonly SpringSpec Lens = new(380, 21);              // destaque dos chips e giros curtos
         public static readonly SpringSpec Sheet = new(300, 19);             // folhas e painéis
         public static readonly SpringSpec Liquid = new(300, 24, 0.002);      // preenchimento em onda (blocos do foco)
         public static readonly SpringSpec Exit = new(640, 50);              // saídas rápidas

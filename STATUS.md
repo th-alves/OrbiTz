@@ -46,7 +46,7 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ Pomodoro, Timer e Cronômetro **independentes** (rodam juntos); relógio por timestamp, sem deriva
 - ✅ Pílula recolhida mostra o último iniciado: ícone coral | rótulo | tempo em coral (+N se houver outros rodando); alarga com overshoot
 - ✅ Água: contador diário persistente (water.json), toque nas gotas, lembretes opcionais (08h–22h) pela ilha
-- ✅ Animações: entrada em cascata, molas, anel com brilho, onda sonora, chips deslizantes, switch elástico, lente da barra com squash & stretch
+- ✅ Animações: entrada em cascata, molas, anel com brilho, onda sonora, chips deslizantes, switch elástico, destaque da barra em gota (Etapa 87)
 - 🟡 Padrão novo: 760×356, visual Solid Black (use "Restaurar layout padrão" nas configurações para aplicar)
 - ⚠️ Compilação WPF não executada neste ambiente: só validação de sintaxe com Roslyn
 ## Etapa 6 — Estilo Foco em toda a ilha + correção do ghosting
@@ -740,4 +740,15 @@ As barras de cinco minutos do Timer e do Pomodoro mostravam só a duração esco
 - ✅ **Corrigido:** temporizador iniciado pelo comando rápido ou por `--timer` não ligava o tique do serviço, então não atualizava nem avisava o fim (`FocusService.TimerStart`/`TimerPause`).
 - ✅ **Harness:** `--shot <pasta> --waves` grava `folha-ondas.png`; `--elapsed N` adianta o relógio de `--live-*`; `--bench N --expanded --live-pomo` mede a página Foco com o Pomodoro andando.
 - ✅ **Medido:** Pomodoro andando à vista, 30 quadros/s só do mar de fundo, CPU 0,5%, trabalho p95 0,02 ms, 1,3 MB/s alocados (era 2,8 com o recorte em grupo). Parado, 0 quadros, recolhida e aberta.
-- ⚠️ **Não verificado:** clique e rolagem com o mouse de verdade, modo economia ligando no meio e um Pomodoro inteiro até o fim. A pílula recolhida e o cartão do Início continuam com o anel.
+- ⚠️ **Não verificado:** clique e rolagem com o mouse de verdade, modo economia ligando no meio e um Pomodoro inteiro até o fim. O cartão do Início continua com o anel.
+
+## Etapa 87 — A borda da ilha conta o tempo, e as barras viram parte dela
+
+Com um relógio correndo, a pílula recolhida mostrava um anel pequeno à direita. Agora o tempo fica pequeno no canto esquerdo e a própria borda da ilha é o mostrador.
+
+- ✅ **Borda do tempo (`Ui/EdgeTimer.cs`, `Core/Motion/EdgePath.cs`, `Tz.Edge`):** luz laranja que percorre a silhueta com o tempo decorrido de Timer e Pomodoro e fecha no fim; no Cronômetro, uma volta por minuto. Acende com uma luz que dá a volta, a volta completa do Cronômetro apaga aos poucos e o fim natural vira um clarão sobre o balão. Segue o recorte nos dois estilos. Com mídia, capa e espectro passam para a direita.
+- ✅ **Barra de seções (`Ui/NavDrop.cs`, `Ui/RailLight.cs`):** mesmo material da ilha (foto desfocada, tint, reflexo, grão e bordas) no lugar do painel cinza. O destaque é uma gota que se estica até a seção nova, com a borda da barra acesa ao lado dela. Ao abrir, a barra nasce da lateral da ilha, a luz dá uma volta e os ícones acendem a partir do ativo.
+- ✅ **Barra lateral dos Ajustes:** a mesma gota, a mesma luz e o material da ilha.
+- ✅ **Harness:** `--shot <pasta> --edges` grava `folha-borda.png` e `folha-gota.png`; `--bench N --live-watch` e `--bench N --live-pomo` medem a borda na ilha recolhida.
+- ✅ **Medido:** Cronômetro na borda, 30 quadros/s, CPU 0,6%, trabalho p95 0,03 ms, 0,39 MB/s alocados. Pomodoro, 0 quadros entre um tique e outro.
+- ⚠️ **Não verificado:** clique e arraste com o mouse de verdade, fim real de um timer com o balão na tela, segundo monitor com outro DPI.

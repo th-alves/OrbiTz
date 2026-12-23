@@ -878,6 +878,144 @@ public static class Shot
         }
     }
 
+    /// <summary>
+    /// Folhas da borda do timer e da gota da barra (<c>--edges</c>). A primeira traz, nas duas silhuetas, o
+    /// enchimento, o acender, a volta do cronômetro e o clarão; a segunda, um salto longo e um curto da gota com a luz
+    /// da borda. Devolve os caminhos e quantas células saíram sem cor.
+    /// </summary>
+    public static (string Path, int Dry) EdgesSheet(string dir, double scale)
+    {
+        const double w = 230, h = 35, cellW = 260, cellH = 52, railW = 80, railH = 300;
+        var back = new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x2C));
+        back.Freeze();
+        var cells = new List<(BitmapSource, string)>();
+        var drops = new List<(BitmapSource, string)>();
+        int dry = 0;
+
+        static Grid Stage(double width, double height, Brush fill, UIElement content)
+        {
+            var stage = new Grid { Width = width, Height = height, Background = fill };
+            stage.Children.Add(content);
+            stage.Measure(new Size(width, height));
+            stage.Arrange(new Rect(0, 0, width, height));
+            return stage;
+        }
+        void Take(Grid stage, List<(BitmapSource, string)> into, string label)
+        {
+            stage.UpdateLayout();
+            var image = Rasterize(stage, stage.Width, stage.Height, scale);
+            if (!Colored(image)) dry++;
+            into.Add((image, label));
+        }
+        // O mesmo tempo e a mesma mola do app, andada à mão: a folha não depende do relógio.
+        static double At(double from, double to, SpringSpec spec, double seconds)
+        {
+            var spring = new Spring(from).Tune(spec.Eps, spec.VelEps);
+            spring.To(to, 0, spec);
+            for (double t = 0; t < seconds - 1e-9; t += 1 / 120d) spring.Step(1 / 120d);
+            return spring.Value;
+        }
+        static string Label(string name, double value) => string.Create(CultureInfo.InvariantCulture, $"{name} {value:0.00}");
+
+        foreach (bool floating in new[] { true, false })
+        {
+            var edge = new EdgeTimer();
+            var body = new Grid { Width = w, Height = h, Background = K.Bg, VerticalAlignment = VerticalAlignment.Top };
+            body.Children.Add(edge);
+            edge.Show(1, 0);
+            if (floating)
+            {
+                double r = HitRegion.CollapsedRadius(true, h);
+                body.Clip = new RectangleGeometry(new Rect(0, 0, w, h), r, r);
+                edge.Body(0, w, h, r);
+            }
+            else
+            {
+                double ear = HitRegion.Ear(h), bottom = HitRegion.NotchBottom(HitRegion.CollapsedRadius(false, h), w, h, ear);
+                var notch = new NotchPath();
+                notch.Update(w, h, ear, bottom, 0, ear);
+                body.Clip = notch.Fill;
+                edge.Notch(w, h, ear, bottom, 0, ear, false);
+            }
+            var stage = Stage(cellW, cellH, back, body);
+            string mode = floating ? "flutuante" : "clássico";
+            foreach (double value in new[] { 0, .1, .35, .7, .95, 1 })
+            {
+                edge.Set(LiveKind.Timer, value, 600, false, false);
+                Take(stage, cells, Label(mode, value));
+            }
+            edge.Set(LiveKind.Timer, .7, 600, false, false);
+            foreach (double t in new[] { .08, .2, .35, .5, .7, .9 })
+            {
+                MotionEngine.Jump(edge, EdgeTimer.SweepProperty, At(0, 1, Tz.Springs.EdgeSweep, t));
+                Take(stage, cells, Label("acender", t));
+            }
+            edge.Set(LiveKind.Stopwatch, .03, 60, false, false);
+            foreach (double t in new[] { 0, .08, .16, .26, .4, .65 })
+            {
+                MotionEngine.Jump(edge, EdgeTimer.LapProperty, At(1, 0, Tz.Springs.EdgeLap, t));
+                Take(stage, cells, Label("volta", t));
+            }
+            MotionEngine.Jump(edge, EdgeTimer.LapProperty, 0);
+            edge.Set(LiveKind.Timer, 1, 600, false, false);
+            foreach (double t in new[] { 0, .35, .7, 1.2 })
+            {
+                MotionEngine.Jump(edge, EdgeTimer.FlashProperty, At(1, 0, Tz.Springs.EdgeFlash, t));
+                Take(stage, cells, Label("clarão", t));
+            }
+            edge.Stop();
+        }
+
+        const double pad = 10, item = 32;
+        var drop = new NavDrop { BlobWidth = 36, BlobHeight = item, Radius = 11, Margin = new Thickness(0, pad, 0, pad) };
+        var light = new RailLight
+        {
+            Radius = 20,
+            Span = () => (Math.Min(drop.Head, drop.Tail) + pad - Tz.Edge.RailPad,
+                          Math.Max(drop.Head, drop.Tail) + pad + item + Tz.Edge.RailPad, pad, railH - 20 - pad)
+        };
+        drop.Moved += light.InvalidateVisual;
+        var rail = new Grid { Width = 48, Height = railH - 20 };
+        rail.Children.Add(new Border { Background = IslandWindow.SolidTint, CornerRadius = new CornerRadius(20) });
+        rail.Children.Add(light);
+        rail.Children.Add(drop);
+        var column = Stage(railW, railH, back, rail);
+        void Travel(string name, double from, double to, double[] times)
+        {
+            drop.To(from, false);
+            drop.To(to, true);
+            double now = 0;
+            foreach (double t in times)
+            {
+                for (; now < t - 1e-9; now += 1 / 120d) drop.Step(1 / 120d);
+                light.InvalidateVisual();
+                Take(column, drops, Label(name, t));
+            }
+        }
+        try
+        {
+            Travel("longo", 4, 220, new[] { .02, .05, .08, .12, .18, .26, .4, .8 });
+            Travel("curto", 40, 76, new[] { .02, .06, .12, .22, .6 });
+        }
+        finally { drop.Stop(); }
+
+        Directory.CreateDirectory(dir);
+        string edges = System.IO.Path.Combine(dir, "folha-borda.png"), drips = System.IO.Path.Combine(dir, "folha-gota.png");
+        ContactSheet(cells, edges, (int)(cellW * Math.Min(scale, 1.5)), 6, Colors.White);
+        ContactSheet(drops, drips, (int)(railW * Math.Min(scale, 1.5)), 8, Colors.White);
+        return (edges + " e " + drips, dry);
+
+        // Laranja e acento têm os canais bem separados; o fundo e os materiais, não.
+        static bool Colored(BitmapSource image)
+        {
+            var px = new byte[image.PixelWidth * image.PixelHeight * 4];
+            image.CopyPixels(px, image.PixelWidth * 4, 0);
+            for (int i = 0; i < px.Length; i += 4)
+                if (Math.Abs(px[i] - px[i + 2]) > 20 || Math.Abs(px[i + 1] - px[i]) > 20) return true;
+            return false;
+        }
+    }
+
     /// <summary>Folha de contato: células de <paramref name="cell"/> px de largura com a legenda no canto.</summary>
     public static void ContactSheet(IReadOnlyList<(BitmapSource Image, string Label)> cells, string path, int cell, int columns, Color ink)
     {

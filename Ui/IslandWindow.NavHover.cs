@@ -53,7 +53,7 @@ public sealed partial class IslandWindow
                 return;
             }
 
-            // Mesmo espaço dos centros da lente, inclusive durante a rolagem.
+            // Mesmo espaço dos centros da gota, inclusive durante a rolagem.
             var p = Mouse.GetPosition(_navTrack);
             bool moving = false;
             foreach (var (id, center) in _navCenter)

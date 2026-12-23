@@ -182,7 +182,7 @@ public sealed partial class IslandWindow
     }
 
     // Os dois eventos nascem na thread da interface (DispatcherTimer e ações das páginas); React é que adia.
-    void OnFocusFinished() => React(EyeMood.Startled);
+    void OnFocusFinished() { FlashEdge(); React(EyeMood.Startled); }
     void OnTaskCompleted(TaskItem _) => React(EyeMood.Happy);
 
     void TryStartPending()

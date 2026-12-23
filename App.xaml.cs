@@ -272,16 +272,17 @@ public partial class App : Application
         }
         int oi = Array.IndexOf(args, "--out");
         if (oi >= 0 && oi + 1 < args.Length) _benchOut = args[oi + 1];
-        // --live-pomo: mede a página Foco com o Pomodoro andando, o único repouso que desenha de propósito (mar de fundo).
-        bool live = expanded && args.Contains("--live-pomo");
-        if (live)
+        // --live-pomo: com o Pomodoro andando, mede a página Foco (mar de fundo) ou, recolhida, a borda do tempo.
+        // --live-watch: a volta de um minuto do Cronômetro é o caso em que a borda anda depressa e pede quadros.
+        bool live = args.Contains("--live-pomo"), watch = args.Contains("--live-watch");
+        if (live || watch)
         {
             Settings.Ephemeral = true;      // a medição não pode gravar nada no perfil do usuário
             Settings.Current.Modules["focus"] = true;
-            Svc.Focus.Pomo.Skip(TimeSpan.FromMinutes(8));
-            Svc.Focus.PomoToggle();
+            if (watch) Svc.Focus.WatchToggle();
+            else { Svc.Focus.Pomo.Skip(TimeSpan.FromMinutes(8)); Svc.Focus.PomoToggle(); }
         }
-        if (live) IslandWindow.Instance?.OpenFocus(1);
+        if (live && expanded) IslandWindow.Instance?.OpenFocus(1);
         else if (expanded) IslandWindow.Instance?.OpenPage("home");
         // A abertura é descartada: o morph da forma (~620 ms) e a cascata dos cartões entregam ~100 quadros
         // de 30+ ms que mediriam o custo de abrir, não o de ficar aberto. As estatísticas de quadro e a base
@@ -521,6 +522,21 @@ public partial class App : Application
 
         // --bond: descolar/grudar na borda da tela, quadro a quadro, sem mexer no mouse.
         if (args.Contains("--bond")) { RunBond(shot.Dir, args.Contains("--open")); return; }
+
+        // --edges: folhas da borda do timer e da gota da barra, offscreen.
+        if (args.Contains("--edges"))
+        {
+            int code = 0;
+            try
+            {
+                var (path, dry) = Shot.EdgesSheet(shot.Dir, shot.EffectiveScale);
+                Console.WriteLine($"bordas: {path} · células sem cor {dry}");
+                if (dry > 0) code = 1;
+            }
+            catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex); code = 1; }
+            ExitHarness(code);
+            return;
+        }
 
         // --eyes: folha dos olhos da pílula (olhares, abertura e expressões), offscreen.
         if (args.Contains("--waves"))

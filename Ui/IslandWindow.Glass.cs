@@ -106,7 +106,7 @@ public sealed partial class IslandWindow
             var key = GlassKey;
             double dpi = key.dpi;
             if (!Native.GetWindowRect(_hwnd, out var rc)) return;
-            double padX = S.BlurAmount, padY = S.BlurAmount;
+            double padX = GlassPad, padY = S.BlurAmount;
             int wpx = (int)((PageWidth + padX * 2) * dpi), hpx = (int)((PageHeight + padY) * dpi);
             int x = rc.Left + (int)((rc.Right - rc.Left - wpx) / 2.0), y = rc.Top + (int)(_island.Margin.Top * dpi);
             // O fundo é borrado e fica a 48–82% de opacidade: meia resolução é indistinguível em tela (ver GrabHalf).
@@ -161,11 +161,12 @@ public sealed partial class IslandWindow
     /// <summary>Caixa das camadas de vidro: a foto cobre a ilha com a folga do desfoque e a faixa fica no topo.</summary>
     void SyncGlassFrame()
     {
-        double bw = PageWidth + S.BlurAmount * 2;
+        double bw = PageWidth + GlassPad * 2;
         _backdrop.Width = bw; _backdrop.Height = PageHeight + S.BlurAmount;
         _backdrop.Margin = new Thickness(0, 0, 0, 0);
         _headerBlur.Width = bw;
         _headerBlur.Height = HeaderBand;
+        SyncRailGlass();
     }
 
     // A própria transição sinaliza o repouso. Evita polling e capturas de aberturas já canceladas.
@@ -200,6 +201,7 @@ public sealed partial class IslandWindow
             _glassStamp = null;
             _glassKey = null;                       // a próxima foto (ou o próximo tema) desfoca de novo
             _glassLum = 0.25;
+            SyncRailMaterial();
             SyncGlassFrame();
             UpdateHeaderFrost();
             return;
@@ -219,7 +221,7 @@ public sealed partial class IslandWindow
         // media na tela) vira raio*dpi/2 no espaço do bitmap.
         int gen = ++_blurGen;
         double k = dpi / 2.0;
-        double ratio = src.PixelWidth / Math.Max(1.0, PageWidth + S.BlurAmount * 2);
+        double ratio = src.PixelWidth / Math.Max(1.0, PageWidth + GlassPad * 2);
         int band = (int)Math.Ceiling(HeaderBand * ratio);
         BitmapSource bk, hd;
         double lum;

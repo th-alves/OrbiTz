@@ -253,6 +253,79 @@ static class Program
         }
     }
 
+    static void EdgeAndDropTests()
+    {
+        Console.WriteLine("borda do timer e gota da barra");
+        if (Application.Current == null) _ = new Application();
+        bool reduced = SystemMotion.Reduced, paused = MotionHost.Paused;
+        var sinks = (List<IFrameSink>)typeof(MotionHost).GetField("Sinks",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        var existing = sinks.ToHashSet();
+        var drop = new NavDrop();
+        var edge = new EdgeTimer();
+        try
+        {
+            SystemMotion.Reduced = false;
+            MotionHost.Paused = true;           // passos à mão, sem vsync
+
+            drop.To(10, false);
+            Check("gota sem animar salta", drop.Head == 10 && drop.Tail == 10 && !sinks.Contains(drop));
+            drop.To(200, true);
+            bool finite = true, stretched = false, moving = true;
+            for (int i = 0; i < 600 && moving; i++)
+            {
+                moving = drop.Step(1d / 120);
+                finite &= double.IsFinite(drop.Head) && double.IsFinite(drop.Tail);
+                stretched |= drop.Head - drop.Tail > 12;
+            }
+            Check("cabeça da gota vai na frente da cauda", stretched);
+            Check("gota assenta com cabeça e cauda no alvo", !moving && finite && drop.Head == 200 && drop.Tail == 200,
+                $"{drop.Head} / {drop.Tail}");
+
+            double now = .2;
+            edge.Source = _ => now;
+            edge.Body(0, 230, 35, 17.5);
+            edge.Show(1, 0);
+            edge.Set(LiveKind.Timer, now, 60, false, true);
+            Check("relógio curto anda entre os tiques", sinks.Contains(edge) && Math.Abs(edge.Lit - .2) < 1e-9);
+            now = .6;
+            edge.Step(1d / 30);
+            Check("a borda enche com o tempo decorrido", Math.Abs(edge.Lit - .6) < 1e-9, $"{edge.Lit}");
+
+            edge.Set(LiveKind.Stopwatch, .98, 60, false, true);
+            edge.Set(LiveKind.Stopwatch, .01, 60, true, true);
+            Check("a volta do cronômetro deixa um fantasma", edge.Lap > .99 && Math.Abs(edge.Lit - .01) < 1e-9, $"{edge.Lap} {edge.Lit}");
+
+            edge.Finish();
+            edge.Clear(true);
+            Check("Clear durante o clarão não o apaga", edge.Flash > .99 && edge.Kind == LiveKind.None);
+
+            edge.Set(LiveKind.Timer, .5, 3600, false, true);
+            Check("relógio lento não anexa consumidor", !sinks.Contains(edge));
+            edge.Set(LiveKind.Timer, .5, 60, false, true);
+            bool attached = sinks.Contains(edge);
+            edge.Show(0, 0);
+            Check("borda invisível solta o consumidor", attached && !sinks.Contains(edge) && !edge.Step(1d / 30));
+            edge.Set(LiveKind.Timer, .97, 60, true, true);
+            edge.Set(LiveKind.Timer, .02, 60, true, true);
+            Check("invisível, a borda salta sem fantasma nem corrida", edge.Lap == 0 && edge.Offset == 0 && Math.Abs(edge.Lit - .02) < 1e-9);
+            edge.Show(1, 0);                    // recolhimento instantâneo: opaca antes do primeiro valor novo
+            edge.Set(LiveKind.Timer, .6, 60, true, true);
+            Check("reaparecendo opaca, o primeiro valor também salta", edge.Offset == 0 && Math.Abs(edge.Lit - .6) < 1e-9);
+            edge.Set(LiveKind.Timer, .1, 60, true, true);
+            Check("à vista, um salto de valor corre com a mola", edge.Offset > .4, $"{edge.Offset}");
+        }
+        finally
+        {
+            edge.Stop();
+            drop.Stop();
+            foreach (var sink in sinks.Where(s => !existing.Contains(s)).ToArray())
+                if (sink is ITrack track) track.Kill(); else MotionHost.Detach(sink);
+            MotionHost.Paused = paused;
+            SystemMotion.Reduced = reduced;
+        }
+    }
+
     static void MotionTests()
     {
         Springs();
@@ -1054,6 +1127,7 @@ static class Program
         FocusLogTests();
         WaterHistoryTests();
         FocusAnimationTests();
+        EdgeAndDropTests();
         FocusFillTests();
         ScheduleInputTests();
         RoutineTests();
@@ -4331,6 +4405,113 @@ static class Program
             new[] { "", "12:", "24:00", "08:60", "01/03 14:00" }.All(s => !AgendaView.TryEventTime(day, s, out _)));
     }
 
+    /// <summary>Contorno medido da ilha: a luz do timer e a da barra andam por ele.</summary>
+    static void EdgePathTests()
+    {
+        Console.WriteLine("contorno medido (EdgePath)");
+        var path = new EdgePath();
+        string Off = "";
+        Check("forma nova pede desenho e a repetida não", path.Body(4, 230, 35, 17.5, 17.5) && !path.Body(4, 230, 35, 17.5, 17.5));
+        double round = 2 * (230 - 35) + Math.PI * 35;
+        Check("cápsula fechada tem o perímetro certo", path.Closed && Math.Abs(path.Length - round) < 1e-6, $"{path.Length:0.###} / {round:0.###}");
+        Check("começa no meio do topo e segue para a direita",
+            (path.At(0) - new Point(119, 0)).Length < 1e-6 && path.At(20).X > 119 && path.At(20).Y < 1e-6);
+        Check("metade do caminho é o meio da base", (path.At(path.Length / 2) - new Point(119, 35)).Length < 1e-6);
+        Check("posição negativa ou além do fim dá a volta", (path.At(-10) - path.At(path.Length - 10)).Length < 1e-6
+            && (path.At(path.Length + 10) - path.At(10)).Length < 1e-6);
+
+        path.Body(0, 48, 300, 20, 20);
+        var left = path.At(path.LeftAt(120));
+        Check("altura da lateral esquerda cai na lateral esquerda", (left - new Point(0, 120)).Length < 1e-6, $"{left}");
+
+        // O notch segue as mesmas medidas do recorte: nenhum ponto fora dele, nenhum salto entre trechos.
+        var notch = new NotchPath();
+        path.Notch(230, 35, 10.5, 14, 6, 10.5, false);
+        notch.Update(230, 35, 10.5, 14, 6, 10.5, false);
+        Check("notch encostado é aberto e vai de ponta a ponta por baixo", !path.Closed
+            && (path.At(0) - new Point(6, 0)).Length < 1e-6 && (path.At(path.Length) - new Point(236, 0)).Length < 1e-6
+            && Math.Abs(path.At(path.Length / 2).Y - 35) < 1e-6);
+        Check("contorno do notch é o do recorte", OnOutline(path, notch.Line), Off);
+        path.Notch(230, 35, 10.5, 14, 6, -10.5, true);
+        notch.Update(230, 35, 10.5, 14, 6, -10.5, true);
+        Check("notch solto fecha e continua no recorte", path.Closed && OnOutline(path, notch.Line), Off);
+        path.Notch(230, 35, 10.5, 14, 6, -6, false);
+        notch.Update(230, 35, 10.5, 14, 6, -6, false);
+        Check("notch no meio do descolamento continua no recorte", !path.Closed && OnOutline(path, notch.Line), Off);
+
+        // Trecho desenhado: comprimento e pontas batem com o pedido, inclusive cruzando o começo.
+        path.Body(0, 230, 35, 17.5, 17.5);
+        foreach (var (from, to) in new[] { (0d, 60d), (-25d, 40d), (path.Length - 12, path.Length + 90), (0d, path.Length) })
+        {
+            var g = new StreamGeometry();
+            using (var ctx = g.Open()) path.Trace(ctx, from, to);
+            var filled = PathGeometry.CreateFromGeometry(g);
+            foreach (var f in filled.Figures) f.IsFilled = true;      // o achatamento do WPF ignora figura sem preenchimento
+            var flat = filled.GetFlattenedPathGeometry(.001, ToleranceType.Absolute);
+            flat.GetPointAtFractionLength(0, out var a, out _);
+            flat.GetPointAtFractionLength(1, out var b, out _);
+            Check($"trecho de {from:0} a {to:0} vai de ponta a ponta",
+                (a - path.At(from)).Length < .05 && (b - path.At(to)).Length < .05 && Math.Abs(Run(flat) - (to - from)) < .3, $"{a} {b} {Run(flat):0.##}");
+        }
+        var none = new StreamGeometry();
+        using (var ctx = none.Open()) { path.Trace(ctx, 10, 10); path.Trace(ctx, 10, double.NaN); }
+        Check("trecho vazio ou inválido não desenha", none.Bounds.IsEmpty);
+        path.Body(0, 0, -3, 40, 40);
+        Check("medida impossível não quebra", double.IsFinite(path.Length) && double.IsFinite(path.At(3).X));
+
+        static double Run(PathGeometry g)
+        {
+            double sum = 0;
+            foreach (var f in g.Figures)
+            {
+                var p = f.StartPoint;
+                foreach (var s in f.Segments)
+                    foreach (var q in s is PolyLineSegment poly ? poly.Points : new PointCollection { ((LineSegment)s).Point }) { sum += (q - p).Length; p = q; }
+                if (f.IsClosed) sum += (f.StartPoint - p).Length;
+            }
+            return sum;
+        }
+
+        bool OnOutline(EdgePath path, Geometry line)
+        {
+            Off = "";
+            // Distância até o contorno achatado, à mão: o StrokeContains do WPF ignora a tolerância pedida nos arcos.
+            var copy = PathGeometry.CreateFromGeometry(line);
+            foreach (var f in copy.Figures) f.IsFilled = true;
+            var corners = new List<Point>();
+            foreach (var f in copy.GetFlattenedPathGeometry(.0005, ToleranceType.Absolute).Figures)
+            {
+                corners.Add(f.StartPoint);
+                foreach (var g in f.Segments)
+                    if (g is PolyLineSegment poly) corners.AddRange(poly.Points); else corners.Add(((LineSegment)g).Point);
+                if (f.IsClosed) corners.Add(f.StartPoint);
+            }
+            double Gap(Point p)
+            {
+                double best = double.MaxValue;
+                for (int i = 1; i < corners.Count; i++)
+                {
+                    Vector d = corners[i] - corners[i - 1];
+                    double t = d.LengthSquared > 0 ? Math.Clamp((p - corners[i - 1]) * d / d.LengthSquared, 0, 1) : 0;
+                    best = Math.Min(best, (p - (corners[i - 1] + d * t)).Length);
+                }
+                return best;
+            }
+            var last = path.At(0);
+            for (int i = 0; i <= 400; i++)
+            {
+                var p = path.At(path.Length * i / 400 * .99999);
+                if (Gap(p) > .02 || (p - last).Length > path.Length / 400 + .01)
+                {
+                    Off = $"passo {i}: {p}, a {Gap(p):0.###} do recorte";
+                    return false;
+                }
+                last = p;
+            }
+            return true;
+        }
+    }
+
     static void WaterTankTests()
     {
         Console.WriteLine("tanque de água (WaterTank)");
@@ -4620,6 +4801,7 @@ static class Program
         {
             Settings.Current.Animations = true;
             SystemMotion.Reduced = false;
+            EdgePathTests();
             WaterTankTests();
             TimerWaveTests();
             water12.Set(4, 1, false, false, true);

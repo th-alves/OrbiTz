@@ -39,10 +39,15 @@ public sealed class SettingsWindow : Window
 
     static readonly Brush NavOnFill = K.AccentTint(0x1F), NavOnStroke = K.AccentTint(0x8C),
         SegOnFill = NavOnFill, SegOnStroke = NavOnStroke,
-        SegOffFill = K.Hex("#FF131417"), SegOffStroke = K.Hex("#1FFFFFFF"),
-        SideBg = K.Hex("#FF0D0E10"), SideStroke = K.Hex("#14FFFFFF");
+        SegOffFill = K.Hex("#FF131417"), SegOffStroke = K.Hex("#1FFFFFFF");
 
     readonly Grid _pageHost = new();
+    // Mesma linguagem da barra da ilha: a gota atrás das linhas e a luz na borda da caixa.
+    readonly NavDrop _navDrop = new() { BlobHeight = NavRowH, Radius = NavRadius, Inset = 14, Margin = new Thickness(10, 0, 10, 0) };
+    readonly RailLight _navLight = new() { Radius = SidebarRadius };
+    readonly StackPanel _navList = new() { Margin = new Thickness(10, 4, 10, 0) };
+    ScrollViewer _navScroll = null!;
+    FrameworkElement _navBox = null!;
     readonly List<NavItem> _nav = new();
     IntPtr _hwnd;     // região da janela (canto arredondado): o DWM não arredonda, quem recorta é o app
     int _tab = -1;
@@ -124,6 +129,7 @@ public sealed class SettingsWindow : Window
         // borda externa do traço cai EXATAMENTE no arco recortado (com raio menor ela furava o arco no meio do canto).
         root.Children.Add(new FrameLine { Stroke = RimEdge(), Radius = WindowRadius, IsHitTestVisible = false });
         Content = root;
+        Closed += (_, _) => _navDrop.Stop();
         SelectTab(0);
     }
 
@@ -316,13 +322,21 @@ public sealed class SettingsWindow : Window
 
     FrameworkElement Sidebar()
     {
-        var side = new Border
-        {
-            Background = SideBg, CornerRadius = new CornerRadius(SidebarRadius),
-            BorderBrush = SideStroke, BorderThickness = new Thickness(1),
-            Margin = new Thickness(FramePad, 6, 0, FramePad)
-        };
+        // O material opaco da ilha: tint, grão e a borda em degradê, em camadas sob o conteúdo (o texto não entra em
+        // nenhuma transformação ou máscara, senão perde o ClearType).
+        var corner = new CornerRadius(SidebarRadius);
+        var side = new Grid { Margin = new Thickness(FramePad, 6, 0, FramePad) };
+        side.Children.Add(new Border { Background = IslandWindow.SolidTint, CornerRadius = corner });
+        side.Children.Add(new Border { Background = IslandWindow.GrainBrush, CornerRadius = corner });
+        side.Children.Add(_navLight);
         var grid = K.Rows("auto", "*", "auto");
+        grid.Margin = new Thickness(1);
+        side.Children.Add(grid);
+        side.Children.Add(new Border
+        {
+            BorderBrush = IslandWindow.Rim(26), BorderThickness = new Thickness(1), CornerRadius = corner, IsHitTestVisible = false
+        });
+        _navBox = grid;
 
         // Marca: tile lime com a engrenagem + nome e subtítulo (ref: tile de 51 DIP, nome de 19 px de caixa)
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(18, 18, 14, 16) };
@@ -341,9 +355,17 @@ public sealed class SettingsWindow : Window
         brand.Children.Add(names);
         grid.Children.Add(brand);
 
-        var list = new StackPanel { Margin = new Thickness(10, 4, 10, 0) };
-        var navScroll = K.Scroll(list, edgeFade: false);
+        var list = _navList;
+        var track = new Grid();
+        track.Children.Add(_navDrop);       // atrás das linhas, rolando junto com elas
+        track.Children.Add(list);
+        var navScroll = _navScroll = K.Scroll(track, edgeFade: false);
         grid.Children.Add(navScroll.At(row: 1));
+        _navDrop.Moved += _navLight.InvalidateVisual;
+        _navLight.Span = NavSpan;
+        navScroll.ScrollChanged += (_, _) => _navLight.InvalidateVisual();
+        // Os vãos mudaram (ou o primeiro layout chegou): a gota vai junto, sem animar.
+        list.SizeChanged += (_, _) => SyncNavDrop(false);
 
         AddTab(list, "\uE706", "Aparência", Appearance);
         AddTab(list, "\uE713", "Comportamento", Behavior);
@@ -383,8 +405,26 @@ public sealed class SettingsWindow : Window
         Interaction.Press(resetBtn);
         resetBtn.Click += (_, _) => ResetAll();
         grid.Children.Add(resetBtn.At(row: 2));
-        side.Child = grid;
         return side;
+    }
+
+    void SyncNavDrop(bool animate)
+    {
+        if (_tab < 0) return;
+        var row = _nav[_tab].Pill;
+        if (row.ActualHeight <= 0) return;       // antes do layout: o SizeChanged da lista traz de volta
+        _navDrop.To(VisualTreeHelper.GetOffset(_navList).Y + VisualTreeHelper.GetOffset(row).Y, animate);
+    }
+
+    // A luz fica na borda da caixa: soma onde a lista começa e desconta a rolagem.
+    (double Top, double Bottom, double Min, double Max) NavSpan()
+    {
+        if (!_navDrop.Placed) return default;
+        double min = VisualTreeHelper.GetOffset(_navBox).Y + VisualTreeHelper.GetOffset(_navScroll).Y;
+        double off = min - _navScroll.VerticalOffset;
+        return (Math.Min(_navDrop.Head, _navDrop.Tail) + off - Tz.Edge.RailPad,
+                Math.Max(_navDrop.Head, _navDrop.Tail) + off + NavRowH + Tz.Edge.RailPad,
+                min, min + _navScroll.ActualHeight);
     }
 
     void ResetAll()
@@ -416,8 +456,8 @@ public sealed class SettingsWindow : Window
         // que acabou de ser unificado em Controles.
         void Paint(bool on, bool hover)
         {
-            pill.Background = on ? NavOnFill : hover ? K.RowHover : K.Clear;
-            pill.BorderBrush = on ? NavOnStroke : K.Clear;
+            // O ativo não pinta a linha: quem marca é a gota, atrás dela.
+            pill.Background = !on && hover ? K.RowHover : K.Clear;
             icon.Foreground = on ? K.Accent : hover ? K.Fg : K.Label;
             text.Foreground = on ? K.Fg : hover ? K.Fg : K.Dim;
         }
@@ -436,7 +476,8 @@ public sealed class SettingsWindow : Window
     /// <summary>Seleciona uma aba fora do fluxo de clique (modo --shot), sem fade de entrada.</summary>
     public void SelectTabForShot(int i)
     {
-        if (i >= 0 && i < _nav.Count) SelectTab(i);
+        if (i >= 0 && i < _nav.Count) SelectTab(i, false);
+        SyncNavDrop(false);       // a mesma aba já selecionada: garante a gota assentada no PNG
     }
 
     /// <summary>Rola a aba atual até uma seção fora do fluxo de clique (modo --shot).</summary>
@@ -464,12 +505,18 @@ public sealed class SettingsWindow : Window
         else PaintSegmentHover();
     }
 
-    void SelectTab(int i)
+    void SelectTab(int i, bool animate = true)
     {
         if (i == _tab) return;
         _tab = i;
         _nav[i].Pill.BringIntoView();
-        for (int k = 0; k < _nav.Count; k++) _nav[k].Paint(k == i, false);
+        for (int k = 0; k < _nav.Count; k++)
+        {
+            _nav[k].Paint(k == i, false);
+            System.Windows.Automation.AutomationProperties.SetItemStatus(_nav[k].Pill, k == i ? "Selecionado" : "");
+        }
+        // Antes de a janela carregar (primeira aba) e no harness, a gota salta.
+        SyncNavDrop(animate && IsLoaded && S.Animate);
         ClearCards();
         var body = _nav[i].Build();
         FlushCard();
