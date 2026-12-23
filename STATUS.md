@@ -786,3 +786,11 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Régua do foco:** o fundo de foco só aparece para quem chega pelo teclado; o clique não o mostra mais.
 - ✅ **Harness:** `--live-agents` e `--animate`.
 - ⚠️ **Não verificado:** mouse de verdade sobre a ilha recolhida e a régua; troca de tomada com a ilha aberta.
+
+## Etapa 91 — Balão de notificação
+
+- ✅ **Visual (`Ui/BannerCard.cs`):** ícone grande na cor de quem avisou (marca, bateria, água, agenda, foco), origem, título e texto; "Instalar" quando o aviso é de versão nova.
+- ✅ **Entrada (`Core/Motion/BannerIntro.cs`, `Tz.Banner`):** uma gota de luz sai do centro da pílula, dá uma volta e bate no lugar do ícone; da batida saem onda, faíscas, texto e a luz do contorno. Em "Discreto" ficam só o voo e uma onda.
+- ✅ **Tempo do aviso:** a luz do contorno encolhe até o ícone; com o mouse em cima ela enche e o balão espera (até o teto de três vezes a duração).
+- ✅ **Ajustes → Notificações → Ver um exemplo**; harness `--banner [--live]`.
+- ⚠️ **Não verificado:** mouse de verdade segurando o balão.

@@ -67,6 +67,20 @@ static class Demo
         Svc.Dictation.Fixture("Bom dia, segue o resumo da reunião de hoje com os próximos passos", "e as datas de entrega");
     }
 
+    static readonly InboxItem[] Notices =
+    {
+        new() { Source = "Claude Code", Title = "Tarefa concluída", Text = "Redesign do balão pronto · TzIsland" },
+        new() { Source = "WhatsApp", Title = "Marina Costa", Text = "Subi a versão nova do layout, dá uma olhada quando puder? Fiz também os ajustes de ontem." },
+        new() { Source = "Bateria", Title = "Bateria crítica", Text = "8% restantes. Conecte o carregador.", Important = true },
+        new() { Source = "Água", Title = "Hora de beber água", Text = "3 de 8 copos hoje." },
+        new() { Source = "Agenda", Title = "Reunião de equipe em 10 min", Text = "Sala 2, 14:30 às 15:30.", Important = true },
+        new() { Source = "Atualização", Title = "Nova versão v4.3.0 disponível", Text = "Toque para instalar agora.", Action = "update-sample" },   // só o desenho: "update" instalaria de verdade
+        new() { Source = "Timer", Title = "Timer finalizado", Text = "25:00 concluídos.", Important = true }
+    };
+    public static int NoticeCount => Notices.Length;
+    /// <summary>Avisos de exemplo para fotografar o balão.</summary>
+    public static InboxItem Notice(int i) => Notices[i % Notices.Length];
+
     /// <summary>Bateria de mentira; <paramref name="percent"/> negativo = PC sem bateria.</summary>
     public static void Battery(int percent, bool charging)
     {

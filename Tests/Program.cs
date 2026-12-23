@@ -1136,6 +1136,7 @@ static class Program
         MixerTests();
         EnduranceTests();
         ClaudeSessionTests();
+        BannerTests();
         WelcomeSetting();
         ShotArgs();
         ShotInk();
@@ -1215,6 +1216,75 @@ static class Program
     {
         Console.WriteLine($"\n{_pass} passaram, {_fail} falharam");
         return _fail == 0 ? 0 : 1;
+    }
+
+    static void BannerTests()
+    {
+        Console.WriteLine("balão de notificação");
+        Point from = new(210, 18), to = new(41, 42);
+        Check("a gota sai do centro da pílula e chega no ícone",
+            BannerIntro.Drop(BannerIntro.Travel(0), from, to, 70) == from
+            && (BannerIntro.Drop(BannerIntro.Travel(BannerIntro.Impact), from, to, 70) - to).Length < 1e-6);
+        bool inside = true, finite = true;
+        for (double t = 0; t <= BannerIntro.Total + .2; t += 1 / 240d)
+        {
+            var p = BannerIntro.Drop(BannerIntro.Travel(t), from, to, 70);
+            inside &= p.X > 0 && p.X < 420 && p.Y > 0 && p.Y < BannerCard.High;
+            finite &= double.IsFinite(BannerIntro.Pop(t)) && double.IsFinite(BannerIntro.Swing(t)) && BannerIntro.Pop(t) is >= 0 and < 1.35;
+        }
+        Check("a gota nunca sai do cartão", inside);
+        Check("a mola do ícone é finita e passa pouco do alvo", finite);
+        Check("no fim tudo está no lugar", BannerIntro.Pop(BannerIntro.Total) == 1 && BannerIntro.Swing(BannerIntro.Total) == 0
+            && Enumerable.Range(0, 4).All(i => BannerIntro.Line(BannerIntro.Total, i) == (1, 0)) && BannerIntro.Edge(BannerIntro.Total) == 1
+            && BannerIntro.Flash(BannerIntro.Total) == 0 && BannerIntro.Gleam(BannerIntro.Total) == 0 && BannerIntro.Ring(BannerIntro.Total, Tz.Banner.RingGap).Light == 0
+            && Enumerable.Range(0, Tz.Banner.Sparks).All(i => BannerIntro.Spark(i, Tz.Banner.Sparks, BannerIntro.Total).Light == 0));
+        Check("antes da batida não há texto nem luz no contorno", BannerIntro.Line(BannerIntro.Impact, 0).Opacity == 0 && BannerIntro.Edge(BannerIntro.Impact) == 0);
+
+        var path = new EdgePath();
+        foreach (bool closed in new[] { true, false })
+        {
+            if (closed) path.Body(0, 420, 84, 38, 38); else path.Notch(420, 84, 11, 26, 0, 11, false);
+            bool same = true;
+            for (double s = 1; s < path.Length - 1; s += 3.7)
+                same &= Math.Abs(path.Nearest(path.At(s)) - s) < .01;
+            Check(closed ? "ponto mais próximo no contorno fechado" : "ponto mais próximo no contorno aberto", same);
+        }
+
+        Check("aviso de exemplo nunca dispara a instalação", Enumerable.Range(0, Demo.NoticeCount).All(i => Demo.Notice(i).Action != "update"));
+        static Color Of(Brush b) => ((SolidColorBrush)b).Color;
+        Check("cor segue quem avisou", BannerCard.Tone("Bateria", true) == Of(K.Red) && BannerCard.Tone("Água", false) == Of(K.Sky)
+            && BannerCard.Tone("WhatsApp", false) == Of(K.Accent) && BannerCard.Tone("WhatsApp", true) == Of(K.Orange)
+            && BannerCard.Tone("Ollama", false) == Of(K.Accent));
+
+        var card = new BannerCard { Width = 420 };
+        Check("o balão nasce invisível", card.Opacity == 0 && card.Visibility == Visibility.Hidden && card.Front.Opacity == 0);
+        card.Body(0, 420, 84, 38);
+        card.Fill(new InboxItem { Source = "Água", Title = "Hora de beber água", Text = "" });
+        card.Fade(1);
+        card.Play(true);
+        Check("a entrada começa com o texto escondido", card.Moving && card.Children.OfType<StackPanel>().Single().Children[1].Opacity == 0);
+        card.Countdown(4);
+        card.Tick(.5);
+        Check("a luz fecha a volta antes de começar a contar", card.Left == 1);
+        for (int i = 0; i < 40; i++) card.Step(.05);
+        var words = card.Children.OfType<StackPanel>().Single().Children.OfType<TextBlock>().ToList();
+        Check("parado, o texto fica sem transformação nem opacidade", !card.Moving && words.All(w => w.Opacity == 1 && w.RenderTransform.Value.IsIdentity));
+        Check("linha vazia não ocupa espaço", words[2].Visibility == Visibility.Collapsed);
+        card.Tick(1);
+        double spent = card.Left;
+        card.Hold();
+        for (int i = 0; i < 20; i++) card.Tick(.05);
+        Check("o mouse em cima enche a luz de novo e para de pedir quadros", spent < 1 && card.Left == 1 && card.Held && !card.Tick(.05));
+        card.Countdown(2);
+        bool more = true;
+        for (int i = 0; i < 45 && more; i++) more = card.Tick(.05);
+        Check("a contagem termina e solta o relógio", !card.Held && card.Left == 0 && !more);
+        card.Fade(.5, true, .4);
+        bool shrunk = card.RenderTransform.Value.M11 < 1;
+        card.Fade(0, true, .4);
+        card.Fade(1);
+        Check("na saída encolhe; no aviso seguinte volta inteiro", shrunk && card.RenderTransform.Value.IsIdentity && card.Left == 1);
+        card.Fade(0);
     }
 
     static void ClaudeSessionTests()

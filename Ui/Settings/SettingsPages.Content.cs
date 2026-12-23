@@ -278,6 +278,10 @@ sealed partial class SettingsPage
             SettingsChange.Service, keys: "banner tempo", when: () => S.BannerEnabled, decimals: 1);
         Switch(alerts, "Mostrar o conteúdo do aviso", "Desligado, o texto da mensagem não aparece na tela.",
             () => S.NotificationPreview, v => S.NotificationPreview = v, SettingsChange.Service, "privacidade prévia");
+        int sample = 0;
+        var see = Row(alerts, "Ver um exemplo", "Mostra na ilha recolhida um aviso de cada tipo, um por clique.",
+            SettingsUi.MakeButton("Mostrar", () => { _win.Flush(); Hub.Preview(Demo.Notice(sample++)); }), "testar notificação banner");
+        _syncs.Add(() => see.SetActive(S.BannerEnabled));
 
         var windows = Section("Windows");
         var listen = Switch(windows, "Receber avisos do Windows", "", () => S.ListenWindowsNotifications, v => S.ListenWindowsNotifications = v,

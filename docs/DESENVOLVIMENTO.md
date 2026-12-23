@@ -98,6 +98,7 @@ Limitação: os serviços não sobem nesse modo, então widgets de sistema apare
 
 ```bash
 TzIsland.exe --shot shots --state expanded --page mixer --demo          # seção cheia, com dados de mentira (nada real é lido)
+TzIsland.exe --shot shots --banner [--live]   # balão de notificação quadro a quadro; --live mede e fotografa na tela
 TzIsland.exe --shot shots --state expanded --page ai --live-agents      # agentes de IA reais deste PC
 TzIsland.exe --bench 10 --expanded --animate --gate                     # com animações, mesmo desligadas no Windows
 TzIsland.exe --shot shots --state expanded --page media --battery 15    # anel da bateria: 0 a 100, 80+ (carregando) ou none (PC sem bateria)

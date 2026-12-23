@@ -952,6 +952,9 @@ public static class Hub
     public static event Action<InboxItem>? Banner;
     public static event Action<AgentEvent>? AgentEventRaised;
 
+    /// <summary>Mostra um aviso de exemplo na ilha, sem som e sem guardar no Inbox.</summary>
+    public static void Preview(InboxItem it) => Banner?.Invoke(it);
+
     // ---- Não perturbar (Pomodoro ou chamada): enquanto está ligado os banners ficam retidos; as notificações continuam indo para o Inbox.
     static readonly List<InboxItem> _held = new();
     static bool _dndWas;

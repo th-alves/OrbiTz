@@ -535,6 +535,17 @@ public partial class App : Application
         // --bond: descolar/grudar na borda da tela, quadro a quadro, sem mexer no mouse.
         if (args.Contains("--bond")) { RunBond(shot.Dir, args.Contains("--open")); return; }
 
+        // --banner: o balão de notificação quadro a quadro (entrada, contagem, saída) e um de cada origem, offscreen.
+        if (args.Contains("--banner"))
+        {
+            if (args.Contains("--live")) { RunBannerLive(shot.Dir); return; }
+            int code = 0;
+            try { Console.WriteLine("balão: " + RunBannerSheet(shot.Dir, shot.EffectiveScale)); }
+            catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex); code = 1; }
+            ExitHarness(code);
+            return;
+        }
+
         // --edges: folhas da borda do timer e da gota da barra, offscreen.
         if (args.Contains("--edges"))
         {
@@ -1203,6 +1214,88 @@ public partial class App : Application
         File.WriteAllText(Path.Combine(dir, "cycle-report.txt"), log.ToString());
         Log.Write(log.ToString());
         Shutdown();
+    }
+
+    /// <summary>--banner --live: dois avisos na tela de verdade, com capturas, quadros medidos e a volta ao repouso.</summary>
+    async void RunBannerLive(string dir)
+    {
+        int code = 1;
+        try
+        {
+            Directory.CreateDirectory(dir);
+            Settings.Current.BannerSeconds = 2.5;
+            var win = new IslandWindow();
+            win.Show();
+            await Task.Delay(2500);
+            int sinks = MotionHost.SinksCount;
+            bool ok = true;
+            for (int i = 0; i < 3; i++)
+            {
+                // Na última volta, capturas: elas atrapalham o ritmo, então não entram na medição.
+                bool film = i == 2;
+                IntPtr handle = new WindowInteropHelper(win).Handle;
+                MotionStats.Reset();
+                win.ShowBanner(Demo.Notice(i == 1 ? 1 : 0));
+                if (film)
+                    for (int k = 0; k < 14; k++) { int frame = k; await Task.Run(() => Shot.CaptureArea(handle, dir, $"vivo-{frame:00}", 0)); await Task.Delay(45); }
+                else await Task.Delay(1500);
+                if (!film)
+                {
+                    Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"entrada {i + 1}: {MotionStats.Frames} quadros · p95 {MotionStats.Percentile(.95):0.0} ms · trabalho p95 {MotionStats.WorkPercentile(.95):0.00} ms"));
+                }
+                await Task.Delay(3200);
+                bool calm = MotionHost.SinksCount <= sinks;
+                ok &= calm;
+                Console.WriteLine($"{(calm ? "ok  " : "FALHOU")} voltou ao repouso ({sinks} → {MotionHost.SinksCount}: {MotionHost.Active})");
+            }
+            win.Close();
+            code = ok ? 0 : 1;
+        }
+        catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex); }
+        ExitHarness(code);
+    }
+
+    static string RunBannerSheet(string dir, double scale)
+    {
+        Directory.CreateDirectory(dir);
+        SystemMotion.Reduced = false;
+        var back = new LinearGradientBrush(Color.FromRgb(0x3A, 0x3D, 0x46), Color.FromRgb(0x20, 0x22, 0x28), 60);
+        back.Freeze();
+        var win = new IslandWindow { RenderOnly = true, StressTransitions = true, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
+        win.Show();
+        BitmapSource Take()
+        {
+            win.UpdateLayout();
+            var root = (FrameworkElement)win.Content;
+            var image = Shot.Rasterize(root, win.Width, win.Height, scale);
+            const double wide = 560, high = 112;
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                dc.DrawRectangle(back, null, new Rect(0, 0, wide, high));
+                dc.PushClip(new RectangleGeometry(new Rect(0, 0, wide, high)));
+                dc.DrawImage(image, new Rect((wide - win.Width) / 2, 0, win.Width, win.Height));
+            }
+            var crop = new RenderTargetBitmap((int)Math.Ceiling(wide * scale), (int)Math.Ceiling(high * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            crop.Render(dv);
+            crop.Freeze();
+            return crop;
+        }
+        static string At(string name, double t) => string.Create(CultureInfo.InvariantCulture, $"{name} {t:0.00} s");
+        var frames = new List<(BitmapSource, string)>();
+        foreach (double t in new[] { .03, .08, .16, .24, .32, .38, .42, .46, .52, .6, .7, .82, .95, 1.1, 1.3, 1.6 })
+        { win.ShotBanner(Demo.Notice(0), t); frames.Add((Take(), At("entrada", t))); }
+        foreach (double left in new[] { .75, .4, .12 })
+        { win.ShotBanner(Demo.Notice(0), 1.7, left); frames.Add((Take(), At("resta", left))); }
+        foreach (double t in new[] { .04, .08, .14, .22, .35 })
+        { win.ShotBanner(Demo.Notice(0), 1.7 + t, .02, 1.7); frames.Add((Take(), At("saída", t))); }
+        Shot.ContactSheet(frames, Path.Combine(dir, "balao-quadros.png"), 560, 3, Colors.White);
+        var kinds = new List<(BitmapSource, string)>();
+        for (int i = 0; i < Demo.NoticeCount; i++)
+        { win.ShotBanner(Demo.Notice(i), 1.7, .8); kinds.Add((Take(), Demo.Notice(i).Source)); }
+        Shot.ContactSheet(kinds, Path.Combine(dir, "balao-origens.png"), 560, 2, Colors.White);
+        win.Close();
+        return Path.Combine(dir, "balao-quadros.png");
     }
 
     async void RunDpiMatrix(Shot.Args shot)

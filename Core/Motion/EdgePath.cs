@@ -75,6 +75,29 @@ public sealed class EdgePath
     /// <summary>Posição no contorno da altura <paramref name="y"/> da lateral esquerda; além dela, segue pela curva.</summary>
     public double LeftAt(double y) => _leftStart + _leftBottom - y;
 
+    /// <summary>Posição no contorno do ponto mais próximo de <paramref name="p"/>.</summary>
+    public double Nearest(Point p)
+    {
+        double best = double.MaxValue, at = 0, start = 0;
+        for (int i = 0; i < _n; i++)
+        {
+            ref readonly var g = ref _s[i];
+            double t;
+            if (g.R > 0)
+            {
+                // Ângulo a partir do começo do arco, no sentido do giro; fora dele vale a ponta mais perto.
+                double turn = (Math.Atan2(p.Y - g.C.Y, p.X - g.C.X) * 180 / Math.PI - g.From) * Math.Sign(g.Sweep), sweep = Math.Abs(g.Sweep);
+                turn = (turn % 360 + 360) % 360;
+                t = turn <= sweep ? turn / sweep : turn < (360 + sweep) / 2 ? 1 : 0;
+            }
+            else t = Math.Clamp((p - g.A) * (g.B - g.A) / (g.Len * g.Len), 0, 1);
+            double d = (On(g, t * g.Len) - p).LengthSquared;
+            if (d < best) { best = d; at = start + t * g.Len; }
+            start += g.Len;
+        }
+        return at;
+    }
+
     public Point At(double s)
     {
         if (_n == 0) return default;

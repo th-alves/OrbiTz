@@ -277,8 +277,34 @@ public static class Tz
         public const double RailBirth = .72;    // largura inicial da barra ao nascer da lateral da ilha
     }
 
+    /// <summary>Balão de notificação (<see cref="BannerIntro"/>): gota, batida, texto e luz do contorno. Tempos em s, medidas em DIP.</summary>
+    public static class Banner
+    {
+        public const double Charge = .07;        // a gota acende no centro da pílula
+        public const double Flight = .33;        // voo até o ícone
+        public const double Rush = 1.55;         // aceleração do voo (1 = velocidade constante)
+        public const double Swing = .42;         // quanto a gota abre para o lado oposto antes de virar
+        public const double Dip = 10;            // quanto a curva desce além do pé do cartão
+        public const int Tail = 16;              // trechos da cauda
+        public const double TailSpan = .13;      // duração da cauda
+        public const double After = 1.15;        // o que ainda se move depois da batida
+        public const double Tilt = 24;           // inclinação do ícone na batida (graus)
+        public const double Ring = .8;           // onda
+        public const double RingGap = .1;        // atraso da segunda onda
+        public const double Flash = .38;         // clarão da batida
+        public const double TextFrom = .03, TextStep = .055, TextTime = .42, TextShift = 22;
+        public const double EdgeTime = .62;      // luz fechando o contorno
+        public const double GleamFrom = .34, GleamTime = .62;
+        public const int Sparks = 22;
+        public const double SparkLife = .7, SparkSpeed = 420, Drag = 5, Gravity = 90;
+        public const double Pace = 1 / 30d;      // contagem do tempo restante
+        public const double Refill = .35;        // a luz volta a encher quando o mouse segura o balão
+        public const double Linger = 2;          // tempo que o balão ainda fica depois que o mouse sai (s)
+    }
+
     public static class Springs
     {
+        public static readonly SpringSpec BannerPop = new(430, 19);          // ícone na batida: sobra ~18%
         public static readonly SpringSpec EdgeSweep = new(30, 11, 0.002);    // acender a borda (~0,9 s)
         public static readonly SpringSpec EdgeLap = new(40, 12.6, 0.004);    // volta anterior apagando
         public static readonly SpringSpec EdgeOffset = new(120, 22, 0.0005, 0.002); // ponta indo ao valor novo

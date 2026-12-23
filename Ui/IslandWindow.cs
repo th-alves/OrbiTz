@@ -62,7 +62,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
     // Grão: textura fixa de 96×96 repetida a 3% — quebra o banding do preto e dá sensação de material.
     internal static readonly Brush GrainBrush = MakeGrain();
     readonly Shapes.Rectangle _grain = new() { IsHitTestVisible = false, Fill = GrainBrush };
-    readonly Grid _mini = new(), _banner = new(), _exp = new();
+    readonly Grid _mini = new(), _exp = new();
+    readonly BannerCard _banner = new();
     readonly Grid _pageHost = new();
     // Barra de seções vertical, na lateral direita (minimalista: só ícones, uma gota desliza atrás do ativo).
     const double LensW = 36, LensH = 32;
@@ -206,11 +207,6 @@ public sealed partial class IslandWindow : Window, IFrameSink
     bool _swiped;
     readonly TranslateTransform _miniShift = new();
 
-    // Banner (notification pulse)
-    readonly TextBlock _bTitle = K.T("", 13, K.Fg, true), _bText = K.T("", 12, K.Dim);
-    readonly Border _bBadge = new() { Width = 36, Height = 36, CornerRadius = new CornerRadius(18), Background = K.CardStrong };
-    readonly RotateTransform _bSwing = new();
-
     // Motion & spring dynamics
     readonly MotionLoop _loop;
     readonly Spring _w, _h, _r, _miniO, _bannerO, _expO, _expS, _expY;
@@ -309,8 +305,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
     static AppSettings S => Settings.Current;
 
     /// <summary>Balão de alerta: largura mínima e altura fixa (é o conteúdo, não o canvas).</summary>
-    static double BannerWidth => Math.Max(S.CollapsedWidth + 180, 400);
-    const double BannerHeight = 76;
+    static double BannerWidth => Math.Max(S.CollapsedWidth + 180, 420);
+    const double BannerHeight = BannerCard.High;
     bool Floating => S.Style == IslandStyle.Floating;
     double Ear => Floating ? 0 : 11;
     double MiniEar => Floating ? 0 : Math.Min(11, S.CollapsedHeight * 0.3);
@@ -421,10 +417,16 @@ public sealed partial class IslandWindow : Window, IFrameSink
         {
             _bannerT.Stop();
             if (_st != St.Banner) return;
-            if (CursorOnIsland() && DateTime.Now < _bannerHoldUntil)
+            bool room = DateTime.Now < _bannerHoldUntil;
+            if (room && CursorOnIsland()) { HoldBanner(); return; }
+            if (room && _bannerHeld)
             {
-                _bannerT.Interval = TimeSpan.FromMilliseconds(700);
+                // O mouse saiu: o que faltava do aviso ou um instante para terminar de ler, o que for maior.
+                _bannerHeld = false;
+                double rest = Math.Max(Tz.Banner.Linger, (_bannerEnd - DateTime.Now).TotalSeconds);
+                _bannerT.Interval = TimeSpan.FromSeconds(rest);
                 _bannerT.Start();
+                if (LiveBanner) _banner.Countdown(rest);
                 return;
             }
             SetState(St.Collapsed);
@@ -518,12 +520,14 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _shell.RenderTransform = _shellScale;
         _layers.Children.Add(_shell);
         _layers.Children.Add(_mini);
+        _layers.Children.Add(_banner.Back);
         _layers.Children.Add(_banner);
         _layers.Children.Add(_exp);
         _layers.Children.Add(_carry);
         _layers.Children.Add(_flyingCover);
         _layers.Children.Add(_outline);
         _layers.Children.Add(_innerRim);
+        _layers.Children.Add(_banner.Front);
         _layers.Children.Add(_edge);          // por cima da borda de vidro e do HUD: o tempo continua à vista
         _edge.Source = EdgeValue;
         _innerRim.Stroke = InnerRimBrush;
@@ -582,16 +586,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _miniEq.Fill = _accent;
         _mini.Children.Add(_hud);
 
-        // Banner: [glowing badge] [title & text]
-        _banner.HorizontalAlignment = HorizontalAlignment.Center; _banner.VerticalAlignment = VerticalAlignment.Top; _banner.Opacity = 0;
-        _banner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        _banner.ColumnDefinitions.Add(new ColumnDefinition { Width = K.GL("*") });
-        _bBadge.Margin = new Thickness(16, 0, 0, 0); _bBadge.VerticalAlignment = VerticalAlignment.Center;
-        _bBadge.RenderTransformOrigin = new Point(.5, .5); _bBadge.RenderTransform = _bSwing;
-        _banner.Children.Add(_bBadge);
-        var bs = new StackPanel { Margin = new Thickness(12, 0, 20, 0), VerticalAlignment = VerticalAlignment.Center };
-        bs.Children.Add(_bTitle); bs.Children.Add(_bText);
-        _banner.Children.Add(bs.At(col: 1));
+        _banner.HorizontalAlignment = HorizontalAlignment.Center; _banner.VerticalAlignment = VerticalAlignment.Top;
 
         // Expanded: [page host] + [barra de seções vertical à direita]
         _exp.HorizontalAlignment = HorizontalAlignment.Center; _exp.VerticalAlignment = VerticalAlignment.Top; _exp.Opacity = 0;
@@ -663,7 +658,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _exp.Children.Add(_dragLayer);
         _exp.Children.Add(_palette.At(colSpan: 2));
         // Interaction events
-        _island.MouseEnter += (_, _) => { _collapseT.Stop(); PeekCurious(); if (_st == St.Collapsed && S.ExpandOnHover && !_noExpand) { _hoverT.Interval = TimeSpan.FromMilliseconds(S.HoverDelayMs); _hoverT.Start(); } };
+        _island.MouseEnter += (_, _) => { if (_st == St.Banner && DateTime.Now < _bannerHoldUntil) HoldBanner(); _collapseT.Stop(); PeekCurious(); if (_st == St.Collapsed && S.ExpandOnHover && !_noExpand) { _hoverT.Interval = TimeSpan.FromMilliseconds(S.HoverDelayMs); _hoverT.Start(); } };
         _island.MouseWheel += OnIslandWheel;
         _island.MouseDown += OnIslandMiddle;
         _island.MouseLeave += (_, _) => { _hoverT.Stop(); if (_st == St.Expanded) ArmCollapse(); };
@@ -1859,7 +1854,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
 
     void ApplySettings()
     {
-        double bannerW = BannerWidth, bannerH = BannerHeight;
+        double bannerW = BannerWidth;
         // O corpo continua CENTRADO na tela (a pílula recolhida e a posição de sempre não mudam); a cápsula da barra
         // é que se pendura à direita, no espaço que o canvas já reserva para ela (ver CanvasWidth).
         _island.Margin = new Thickness(0, BodyTop, 0, 0);
@@ -1867,7 +1862,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // (antes os ícones ficavam colados na borda). No modo flutuante nada muda.
         _exp.Width = PageWidth - 2 * Ear; _exp.Height = PageHeight;
         _mini.Width = Math.Max(1, CollapsedWidthNow - 2 * MiniEar); _mini.Height = S.CollapsedHeight;
-        _banner.Width = bannerW - 2 * Ear; _banner.Height = bannerH;
+        _banner.Width = bannerW - 2 * Ear;
         // A barra não mora mais dentro do corpo: o conteúdo usa a ilha inteira, com as duas margens iguais.
         // Margens iguais nos quatro lados (a grade do Início soma +4 no topo, ver CardBoard): os cartões ficam
         // quase encostados na borda, como na referência.
@@ -2629,7 +2624,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
                 else { _expO.To(0, 0, P.COK, P.COC); _expS.To(P.SOut, 0, P.CSK, P.CSC); }
                 _expY.To(P.YOut, 0, Tz.Springs.Dismiss);
                 _miniO.To(s == St.Collapsed ? 1 : 0, s == St.Collapsed ? (fastOut ? 0.02 : P.MiniDelay) : 0, Tz.Springs.Pill);
-                _bannerO.To(s == St.Banner ? 1 : 0, s == St.Banner ? 0.10 : 0, Tz.Springs.Pill);
+                // Entrando, quem revela o conteúdo é a coreografia do balão: a camada já precisa estar visível para a gota.
+                _bannerO.To(banner ? 1 : 0, 0, banner ? Tz.Springs.Rapid : Tz.Springs.Pill);
             }
         }
         else
@@ -2699,7 +2695,11 @@ public sealed partial class IslandWindow : Window, IFrameSink
     public void ApplyShotState(string state)
     {
         if (state is "expanded" or "expanded-look") SetState(St.Expanded, true);
-        else if (state == "banner") SetState(St.Banner, true);
+        else if (state == "banner")
+        {
+            _banner.Fill(Demo.Notice(0));
+            SetState(St.Banner, true);
+        }
         else SetState(St.Collapsed, true);
         if (state is "eyes" or "eyes-left" or "eyes-right" or "eyes-closed" or "eyes-half")
         {
@@ -3208,6 +3208,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             _roundClip.Rect = new Rect(dx, 0, w, h);
             _roundClip.RadiusX = _roundClip.RadiusY = HitRegion.Radius(_r.Value, w, h);
             _edge.Body(dx, w, h, _roundClip.RadiusX);
+            _banner.Body(dx, w, h, _roundClip.RadiusX);
         }
         else
         {
@@ -3219,6 +3220,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             bool closed = shoulder < 0 && !(_bonding && _bond.Linked);
             _notch.Update(w, h, ear, bottom, dx, shoulder, closed);
             _edge.Notch(w, h, ear, bottom, dx, shoulder, closed);
+            _banner.Notch(w, h, ear, bottom, dx, shoulder, closed);
             if (!ReferenceEquals(_island.Clip, _notch.Fill)) { _island.Clip = _notch.Fill; _outline.Data = _notch.Line; }
         }
         // A borda interna acompanha o mesmo contorno (mutável no Clássico) e o mesmo recorte do preenchimento.
@@ -3255,7 +3257,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         else if (_phase != Phase.Settled) _settledPainted = false;
         ApplyShape(w, h);        // escala do material + recorte/borda (geometria, sem layout)
         double mini = Math.Clamp(_miniO.Value, 0, 1);
-        _banner.Opacity = Math.Clamp(_bannerO.Value, 0, 1);
+        _banner.Fade(_bannerO.Value, _st != St.Banner, w / Math.Max(1, BannerWidth));
         // Relógio e olhos ocupam a mesma faixa. A passagem pelo centro é exclusiva.
         double reveal = Math.Clamp(_expO.Value, 0, 1);
         if (_phase != Phase.Settled && !_movingRail && reveal > 0)
@@ -3599,35 +3601,66 @@ public sealed partial class IslandWindow : Window, IFrameSink
 
     // ---------------- Banner alert ----------------
     InboxItem? _bannerItem;
+    bool _bannerHeld;               // mouse segurando o balão; vale também com as animações desligadas
+    DateTime _bannerEnd;            // fim previsto sem o mouse
     DateTime _bannerHoldUntil;      // hora em que o balão sai mesmo se o cursor continuar em cima
-    void ShowBanner(InboxItem it)
+    internal void ShowBanner(InboxItem it)
     {
         _bannerItem = it;
-        _bTitle.Text = it.Title; _bText.Text = it.Text.Length > 0 ? it.Text : it.Source;
-        var brand = Brand.Match(it.Source);
-        if (brand != null)
-        {
-            var (bg, fg) = Brand.Colors(brand);
-            _bBadge.Child = Brand.Logo(brand, 20, fg);
-            _bBadge.Background = bg;
-        }
-        else
-        {
-            _bBadge.Child = Ico.Make(Ico.Notification(it.Source), 18, Brushes.White, 1.9);
-            _bBadge.Background = it.Important ? K.Orange : K.CardStrong;
-        }
+        _banner.Fill(it);
         if (_st == St.Expanded || Visibility != Visibility.Visible) return;
+        bool open = _st == St.Banner;
         SetState(St.Banner);
-        if (brand == null && S.Animate && !RenderOnly)
-        {
-            // Sino de notificação: um balanço curto de confirmação no selo do banner.
-            MotionEngine.Jump(_bSwing, RotateTransform.AngleProperty, -14);
-            MotionEngine.To(_bSwing, RotateTransform.AngleProperty, 0, Tz.Springs.Lens);
-        }
+        _banner.Stop();          // uma contagem anterior não vale para este aviso
+        if (LiveBanner) _banner.Play(!open);
         double dur = it.Important ? S.BannerSeconds + 3 : S.BannerSeconds;
         _bannerT.Interval = TimeSpan.FromSeconds(dur);
         _bannerHoldUntil = DateTime.Now.AddSeconds(dur * 3);   // teto: nem sob o cursor passa disto
         _bannerT.Stop(); _bannerT.Start();
+        _bannerHeld = false;
+        _bannerEnd = DateTime.Now.AddSeconds(dur);
+        if (LiveBanner) _banner.Countdown(dur);
+        if (!RenderOnly && CursorOnIsland()) HoldBanner();     // nasceu embaixo do mouse: não haverá MouseEnter
+    }
+
+    bool LiveBanner => S.Animate && (!RenderOnly || StressTransitions);
+
+    /// <summary>Mouse em cima: o balão espera (até o teto) e volta a olhar se o mouse ainda está ali. Não depende do MouseLeave.</summary>
+    void HoldBanner()
+    {
+        _bannerHeld = true;
+        if (LiveBanner) _banner.Hold();
+        _bannerT.Stop();
+        _bannerT.Interval = TimeSpan.FromMilliseconds(250);
+        _bannerT.Start();
+    }
+
+    /// <summary>Folha de quadros: monta o aviso e anda a entrada (e a saída, depois de <paramref name="leave"/>) à mão até <paramref name="t"/>.</summary>
+    internal void ShotBanner(InboxItem it, double t, double left = 1, double leave = double.MaxValue)
+    {
+        SetState(St.Collapsed, true);
+        _bannerItem = it;
+        _banner.Fill(it);
+        SetState(St.Banner);
+        _banner.Stop();
+        _banner.Play(true);
+        const double dt = 1 / 120d;
+        double now = 0;
+        for (; now < Math.Min(t, leave) - 1e-9; now += dt) { Walk(); _banner.Seek(now + dt); }
+        _banner.ShotLeft(left);
+        if (leave < t)
+        {
+            SetState(St.Collapsed);
+            for (; now < t - 1e-9; now += dt) Walk();
+        }
+        _loop.Stop();
+        MotionHost.Detach(_banner);
+
+        void Walk()
+        {
+            foreach (var s in new[] { _w, _h, _r, _miniO, _bannerO, _expO, _expS, _expY }) s.Step(dt);
+            Frame();
+        }
     }
 
     // ---------------- Pílula recolhida: horário + faixa ao vivo ----------------
@@ -4212,6 +4245,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         StopCometIntro();
         FinishBond();
         _edge.Stop();
+        _banner.Stop();
         _drop.Stop();
         MotionEngine.Jump(_railLight, RailLight.GlintProperty, 1);
         _neck?.Close(); _neck = null;
