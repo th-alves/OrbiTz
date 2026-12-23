@@ -48,7 +48,10 @@ principal e encerra. Nada de HTTP aberto nem porta na rede.
 O app mostra apenas o que consegue **de fato** saber:
 - **Processo aberto**: Claude Code, Codex, Cursor, Ollama, LM Studio.
 - **Ollama / LM Studio / endpoints próprios**: consulta HTTP local (`/api/ps`, `/v1/models`) — mostra se está online e os modelos carregados.
-- **Claude Code**: além do processo, infere "trabalhando" pela escrita nos arquivos de sessão (marcado como *inferido*).
+- **Claude Code**: sem configurar nada, o app lê o **fim** do arquivo de sessão (`~/.claude/projects/<pasta>/<guid>.jsonl`)
+  e mostra o que está em andamento (editando, lendo, executando comando), pergunta ou plano aguardando resposta, tarefa
+  concluída e o nome do projeto (`Ai/ClaudeSession.cs`). O formato não é documentado e pode mudar. Arquivos de subagentes
+  são ignorados. **Pedidos de permissão** não aparecem no arquivo (a ferramenta fica como "em andamento"): só com hooks.
 - **Estado exato (trabalhando / precisa de você / concluído)**: via **hooks**, que chamam o `--agent` acima.
 - **Limites de uso (anéis de sessão/semana)**: não existe API pública e oficial para isso nessas ferramentas, então os anéis
   ficam como "—" até que *você* alimente com `--usage-session/--usage-weekly` a partir de uma fonte que você tenha.
@@ -95,6 +98,8 @@ Limitação: os serviços não sobem nesse modo, então widgets de sistema apare
 
 ```bash
 TzIsland.exe --shot shots --state expanded --page mixer --demo          # seção cheia, com dados de mentira (nada real é lido)
+TzIsland.exe --shot shots --state expanded --page ai --live-agents      # agentes de IA reais deste PC
+TzIsland.exe --bench 10 --expanded --animate --gate                     # com animações, mesmo desligadas no Windows
 TzIsland.exe --shot shots --state expanded --page media --battery 15    # anel da bateria: 0 a 100, 80+ (carregando) ou none (PC sem bateria)
 TzIsland.exe --shot shots --cycle shots --offscreen --cover --anim elastic --motion expressive --collapse smooth   # abrir, trocar de página e recolher, quadro a quadro
 TzIsland.exe --shot shots --matrix --state expanded     # 4 DPIs x Clássico/Flutuante = 8 PNGs + relatório

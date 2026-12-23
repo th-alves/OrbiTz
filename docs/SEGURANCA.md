@@ -16,6 +16,7 @@ baixa da internet. Este documento diz o que está coberto hoje e o que ainda nã
 
 ## Dados em disco
 
+- **Sessões do Claude Code** (`~/.claude/projects`, módulo IA): leitura local do fim do arquivo, **só leitura**; nada vai para o log nem sai do PC, só uma mensagem curta aparece na interface.
 - `%AppData%\TzIsland`: ajustes, notas, tarefas, água, agenda fixada e log. **Não são cifrados** — são do
   próprio usuário, na pasta do perfil dele, e ficam legíveis para backup e suporte.
 - O cofre **DPAPI (CurrentUser)** cobre só o histórico **fixado** da área de transferência

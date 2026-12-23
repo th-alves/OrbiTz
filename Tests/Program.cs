@@ -548,6 +548,31 @@ static class Program
         }
         Render(0);
 
+        // Com mídia e tempo na faixa, os olhos andam para os dois lados e não passam da folga de cada um.
+        (double L, double R) Span(double gaze)
+        {
+            eyes.SetPose(1, gaze);
+            island.UpdateLayout();
+            bmp.Clear();
+            bmp.Render(island);
+            bmp.CopyPixels(pixels, w * 4, 0);
+            int first = w, last = -1;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    if (WhiteInk(pixels, (y * w + x) * 4)) { first = Math.Min(first, x); last = Math.Max(last, x); }
+            return (first / scale - width / 2, (last + 1) / scale - width / 2);
+        }
+        foreach (var (rl, rr) in new[] { (34d, 41d), (41d, 34d), (80d, 80d) })
+        {
+            eyes.SetRoom(rl, rr);
+            var (a, m, b) = (Span(-1), Span(0), Span(1));
+            Check($"olhos com vizinhos ({rl:0}/{rr:0}): vão para os dois lados sem encostar",
+                a.L < m.L - 3 && b.R > m.R + 3 && a.L >= -rl - 1 / scale && b.R <= rr + 1 / scale,
+                $"{a.L:0.0} · {m.L:0.0}/{m.R:0.0} · {b.R:0.0}");
+        }
+        eyes.SetRoom(double.PositiveInfinity, double.PositiveInfinity);
+        Render(0);
+
         // Bordas externas dos pixels opacos. O último pixel de 187,5 px é parcial.
         Rect Ink(int start, int end)
         {
@@ -1110,6 +1135,7 @@ static class Program
         FaultTests();
         MixerTests();
         EnduranceTests();
+        ClaudeSessionTests();
         WelcomeSetting();
         ShotArgs();
         ShotInk();
@@ -1189,6 +1215,103 @@ static class Program
     {
         Console.WriteLine($"\n{_pass} passaram, {_fail} falharam");
         return _fail == 0 ? 0 : 1;
+    }
+
+    static void ClaudeSessionTests()
+    {
+        Console.WriteLine("sessão do Claude Code");
+        var now = new DateTime(2026, 1, 10, 12, 0, 0, DateTimeKind.Utc);
+        string Stamp(int ago) => now.AddSeconds(-ago).ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture);
+        string Line(string type, object content, string? stop = null, int ago = 1, bool side = false) => JsonSerializer.Serialize(new
+        {
+            isSidechain = side, type, message = new { role = type, stop_reason = stop, content }, timestamp = Stamp(ago), cwd = @"C:\proj\MeuApp"
+        });
+        string Prompt(string text) => Line("user", text);
+        string Use(string id, string name, object input) => Line("assistant", new object[] { new { type = "tool_use", id, name, input } }, "tool_use");
+        string Result(string id) => Line("user", new object[] { new { type = "tool_result", tool_use_id = id, content = "ok" } });
+        string Say(string? stop, int ago = 1) => Line("assistant", new object[] { new { type = "text", text = "resposta" } }, stop, ago);
+        ClaudeSession.Reading Read(int writtenAgo, params string[] lines) => ClaudeSession.Parse(lines, now.AddSeconds(-writtenAgo), now);
+        bool Is(ClaudeSession.Reading r, AgentState state, string message) => r.State == state && r.Message == message;
+
+        var r = Read(1, Prompt("oi"), Use("a", "Edit", new { file_path = @"C:\proj\MeuApp\Ui\Tela.cs" }));
+        Check("edição em andamento mostra o arquivo", Is(r, AgentState.Working, "Editando Tela.cs") && r.Project == "MeuApp", r.ToString());
+        r = Read(1, Use("a", "Bash", new { description = "Compilar\no projeto" }), Use("b", "Read", new { file_path = "/x/y.cs" }), Result("b"));
+        Check("ferramentas em paralelo: vale a que falta responder", Is(r, AgentState.Working, "Compilar o projeto"), r.ToString());
+        Check("todas respondidas volta a pensar", Is(Read(1, Use("a", "Grep", new { }), Result("a")), AgentState.Working, "Pensando…"));
+        r = Read(600, Use("a", "AskUserQuestion", new { }), Use("b", "Read", new { file_path = "z.cs" }));
+        Check("pergunta pendente pede resposta", Is(r, AgentState.NeedsInput, "Esperando sua resposta"), r.ToString());
+        Check("pergunta vence após 1 h", Read(3700, Use("a", "ExitPlanMode", new { })).State == AgentState.Idle);
+        Check("texto sem end_turn ainda trabalha", Is(Read(1, Say(null)), AgentState.Working, "Pensando…"));
+        Check("end_turn recente conclui", Is(Read(1, Prompt("oi"), Say("end_turn", 10)), AgentState.Done, "Tarefa concluída"));
+        Check("end_turn antigo fica pronto", Is(Read(1, Say("end_turn", 60)), AgentState.Idle, "Pronto para o próximo pedido"));
+        r = Read(1, Use("a", "Bash", new { }), Result("a"), Line("user", new object[] { new { type = "text", text = "[Request interrupted by user for tool use]" } }));
+        Check("interrupção fica ociosa", Is(r, AgentState.Idle, "Interrompido"), r.ToString());
+        r = Read(1, "cortada\",\"type\":\"user\"}", Say("end_turn"), "{\"type\":\"assistant\",\"message\":{\"content\":[{");
+        Check("linha truncada é pulada", r.State == AgentState.Done, r.ToString());
+        r = Read(1, Say("end_turn"),
+            JsonSerializer.Serialize(new { type = "data-flow-records", records = new[] { new { type = "user" } } }),
+            Line("user", "rascunho do subagente", side: true));
+        Check("linhas irrelevantes e sidechain não mudam o estado", r.State == AgentState.Done, r.ToString());
+        Check("trabalho sem escrita há 15 min fica ocioso", Read(960, Prompt("oi")).State == AgentState.Idle);
+        Check("sem item relevante não há leitura", Read(1, "{\"type\":\"system\"}").State == AgentState.Offline);
+
+        string path = Path.GetTempFileName();
+        try
+        {
+            var filler = JsonSerializer.Serialize(new { type = "api-request-blob", data = new string('x', 10_000) });
+            File.WriteAllLines(path, new[] { Use("a", "Write", new { file_path = "novo.cs" }) }.Concat(Enumerable.Repeat(filler, 60)));
+            var tail = ClaudeSession.ReadTail(path);
+            Check("cauda cresce até achar o item antes dos últimos 256 KB",
+                new FileInfo(path).Length > 512 * 1024 && tail is { Found: true, State: AgentState.Working, Message: "Editando novo.cs" }, tail?.ToString());
+
+            // Leitura incremental: só linhas completas contam, e o que veio antes continua valendo.
+            var live = new ClaudeSession.Tail(path);
+            live.Read();
+            string reply = Result("a"), end = Say("end_turn");
+            File.AppendAllText(path, reply[..20]);
+            live.Read();
+            bool half = live.Now is { State: AgentState.Working, Message: "Editando novo.cs" };
+            File.AppendAllText(path, reply[20..] + "\n");
+            live.Read();
+            bool whole = live.Now is { State: AgentState.Working, Message: "Pensando…" };
+            File.AppendAllText(path, filler + "\n" + end + "\n");
+            live.Read();
+            Check("linha escrita em pedaços só conta inteira, e a sessão segue de onde parou",
+                half && whole && live.Now.State == AgentState.Done, live.Now.ToString());
+            File.WriteAllText(path, Prompt("de novo") + "\n");
+            live.Read();
+            Check("arquivo refeito é relido do começo", live.Now.State == AgentState.Working);
+        }
+        finally { File.Delete(path); }
+
+        Check("erro da API e comando local não ficam trabalhando",
+            Read(1, Prompt("oi"), Say("end_turn").Replace("\"isSidechain\":false", "\"isApiErrorMessage\":true")).State == AgentState.Idle
+            && Read(1, Prompt("<bash-stdout>ok</bash-stdout>")).State == AgentState.Idle);
+
+        // Duas sessões: a pergunta parada numa não esconde nem repete a conclusão da outra.
+        string root = Path.Combine(Path.GetTempPath(), "tz-sessoes-" + Guid.NewGuid().ToString("N")), dir = Path.Combine(root, "p");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string A = Path.Combine(dir, "a.jsonl"), B = Path.Combine(dir, "b.jsonl");
+            string Now(string line) => line.Replace(Stamp(1), DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture)) + "\n";
+            File.WriteAllText(A, Now(Use("q", "AskUserQuestion", new { })));
+            File.SetLastWriteTimeUtc(A, DateTime.UtcNow.AddMinutes(-20));
+            File.WriteAllText(B, Now(Prompt("oi")));
+            var claude = new ClaudeCodeAdapter(root);
+            AgentState Poll() { var p = claude.PollAsync().GetAwaiter().GetResult(); Thread.Sleep(720); return p.State; }
+            var first = Poll();
+            int quiet = claude.Notices.Count;
+            File.AppendAllText(B, Now(Say("end_turn")));
+            var second = Poll();
+            Poll();
+            claude.StopWatching();
+            Check("sessão abandonada não encobre a viva; a conclusão avisa uma vez",
+                first == AgentState.Working && second == AgentState.Done && quiet == 0
+                && claude.Notices.Count == 1 && claude.Notices.TryPeek(out var n) && n == (AgentState.Done, "Tarefa concluída · MeuApp"),
+                $"{first} {second} {quiet} {claude.Notices.Count}");
+        }
+        finally { Directory.Delete(root, true); }
     }
 
     static void CaptureRequestTests()
@@ -2067,6 +2190,19 @@ static class Program
         Check("ligado por padrão", new AppSettings().ShowBattery);
         System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(RingGauge).TypeHandle);
         Check("o anel de uso não congela a cor de destaque", !K.Accent.IsFrozen);
+        bool legible = true;
+        foreach (var c in K.Accents.Select(a => a.Color).Append(BatteryRing.LevelColor(1)).Append(((SolidColorBrush)K.Red).Color))
+            legible &= BatteryPill.Depth(c) is > .3 and <= .6;
+        Check("carga: toda cor de destaque aceita o número branco sem sumir", legible);
+        bool survives = true;
+        try
+        {
+            var pill = new BatteryPill();
+            foreach (var e in new[] { FrameworkElement.LoadedEvent, FrameworkElement.LoadedEvent, FrameworkElement.UnloadedEvent, FrameworkElement.UnloadedEvent })
+                pill.RaiseEvent(new RoutedEventArgs(e));
+        }
+        catch (ArgumentException) { survives = false; }
+        Check("cápsula entra e sai da tela repetidas vezes sem lançar", survives);
         Check("cor: carregando, fim da carga e normal", AyaHeader.BatteryInk(10, true) is SolidColorBrush { Color: { G: > 0xC0, R: < 0x60 } }
             && AyaHeader.BatteryInk(20, false) == K.Red && AyaHeader.BatteryInk(21, false) == K.Accent);
     }

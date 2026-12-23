@@ -47,10 +47,10 @@ sealed partial class SettingsPage
 
         var top = Section("Topo da ilha aberta");
         var battery = Switch(top, "Nível da bateria", "", () => S.ShowBattery, v => S.ShowBattery = v,
-            SettingsChange.Service, "notebook carga anel porcentagem", () => Svc.Battery.HasBattery);
+            SettingsChange.Service, "notebook carga cápsula porcentagem", () => Svc.Battery.HasBattery);
         _syncs.Add(() => battery.SetHelp(Svc.Battery.HasBattery
-            ? "Anel ao lado da data. Fica verde carregando e vermelho abaixo de 20%."
-            : "Este PC não tem bateria, então o anel já fica escondido."));
+            ? "Cápsula com a carga, ao lado da data. Fica verde carregando e vermelha com 20% ou menos."
+            : "Este PC não tem bateria, então o indicador já fica escondido."));
 
         SizeSection();
         PositionSection();

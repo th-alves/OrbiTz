@@ -215,14 +215,16 @@ public sealed partial class IslandWindow
             PaintTopEyes(1 + (open - 1) * alpha, happy * alpha, squint * alpha, gaze * alpha);
             return;
         }
-        // Com atividade lateral, limite o desenho ao espaço já reservado ao relógio.
-        double width = _live == Live.None ? double.PositiveInfinity : _miniClock.DesiredSize.Width + LiveClockGap;
-        if (_eyes.MaxWidth != width) _eyes.MaxWidth = width;
+        // Com atividade lateral, os olhos usam todo o vão entre a capa, o espectro e o tempo.
+        double half = _mini.Width / 2 - LiveEyeGap;
+        if (_live == Live.None) _eyes.SetRoom(double.PositiveInfinity, double.PositiveInfinity);
+        else _eyes.SetRoom(half - _liveL.DesiredSize.Width, half - _liveR.DesiredSize.Width);
         _eyes.SetPose(open, gaze, happy, squint, curious ? _peekY * alpha : 0);
         _eyes.Opacity = alpha;
         _miniClock.Opacity = 1 - alpha;
     }
 
+    const double LiveEyeGap = 6;   // respiro entre a ponta do olho e o vizinho (DIP)
     double _moodGazeY;
     double _peekX, _peekY, _peekVx, _peekVy;   // olhar curioso suavizado pela mola do olhar
 

@@ -133,13 +133,13 @@ public static class AyaKit
 
 /// <summary>
 /// Barra superior das páginas: à esquerda o título (ou um elemento próprio, como a pílula do Início); à direita
-/// o anel da bateria (só em PC com bateria), a data, o relógio, o botão de fixar a ilha e a marca do app. O relógio só corre entre Start/Stop
+/// a cápsula da bateria (só em PC com bateria), a data, o relógio, o botão de fixar a ilha e a marca do app. O relógio só corre entre Start/Stop
 /// (a página chama em Shown/Hidden), então página fechada não acorda a UI.
 /// </summary>
 public sealed class AyaHeader : Grid
 {
     readonly TextBlock _title, _date, _clock;
-    readonly RingArc _level = new() { Width = 16, Height = 16, Thickness = 2.4 };
+    readonly BatteryPill _level = new();
     readonly Border _battery;
     readonly Button _pin;
     readonly DispatcherTimer _t = new();
@@ -213,6 +213,7 @@ public sealed class AyaHeader : Grid
         Svc.Battery.Changed += OnBattery;
         SyncPin();
         SyncBattery(false);
+        if (_battery.IsVisible && Settings.Current.Animate) _level.Fill();
     }
 
     public void Stop()
@@ -220,6 +221,7 @@ public sealed class AyaHeader : Grid
         if (!_active) return;
         _active = false;
         _t.Stop(); _t.Tick -= OnTick;
+        _level.Settle();
         Svc.Battery.Changed -= OnBattery;
         if (_onSettings != null) { Settings.ChangedKind -= _onSettings; _onSettings = null; }
     }
@@ -245,7 +247,9 @@ public sealed class AyaHeader : Grid
     static Brush Frozen(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
     internal static Brush BatteryInk(int percent, bool charging) => charging ? Charge : percent <= 20 ? K.Red : K.Accent;
 
-    /// <summary>Verde carregando, vermelho no fim da carga, o acento no resto. Sem bateria (ou desligado) o anel some.</summary>
+    static readonly Brush ChargeTrack = AyaKit.Soft(Charge, 0x33), LowTrack = AyaKit.Soft(K.Red, 0x33);
+
+    /// <summary>Verde carregando, vermelho no fim da carga, o acento no resto. Sem bateria (ou desligado) a cápsula some.</summary>
     void SyncBattery(bool animate)
     {
         var b = Svc.Battery;
@@ -253,10 +257,8 @@ public sealed class AyaHeader : Grid
         _battery.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (!show) return;
         var ink = BatteryInk(b.Percent, b.Charging);
-        if (!ReferenceEquals(_level.Stroke, ink)) { _level.Stroke = ink; _level.InvalidateVisual(); }
-        double level = Math.Clamp(b.Percent / 100.0, 0, 1);
-        if (animate && Settings.Current.Animate) MotionEngine.To(_level, RingArc.ValueProperty, level, Tz.Springs.Settle);
-        else MotionEngine.Jump(_level, RingArc.ValueProperty, level);
+        var track = ReferenceEquals(ink, Charge) ? ChargeTrack : ReferenceEquals(ink, K.Red) ? LowTrack : K.AccentTint(0x33);
+        _level.Set(b.Percent, b.Charging, ink, track, animate && Settings.Current.Animate);
         string text = $"Bateria: {b.Percent}%" + (b.Charging ? " · carregando" : "");
         _battery.ToolTip = text;
         AutomationProperties.SetName(_battery, text);

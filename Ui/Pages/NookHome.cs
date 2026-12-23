@@ -167,6 +167,13 @@ public sealed class HomePage : PollingPage
         var pomo = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         pomo.Children.Add(pHead);
         var track = new Grid { Background = Brushes.Transparent, Cursor = Cursors.Hand };
+        // Fundo do foco: só quem chegou pelo teclado precisa dele; o clique para ajustar não o mostra.
+        var cue = new Border
+        {
+            Background = K.CardStrong, CornerRadius = new CornerRadius(8), Margin = new Thickness(-6, -3, -6, -3),
+            IsHitTestVisible = false, Visibility = Visibility.Collapsed
+        };
+        track.Children.Add(cue);
         track.Children.Add(_ruler);
         track.Children.Add(_minutes);
         FK.Focusable(_minutes, "Duração do Pomodoro em minutos");
@@ -201,6 +208,7 @@ public sealed class HomePage : PollingPage
         track.PreviewMouseLeftButtonDown += (_, e) =>
         {
             _minutes.Focus();
+            cue.Visibility = Visibility.Collapsed;
             if (track.CaptureMouse()) _previewPhase = Svc.Focus.Pomo.Phase;
             Pick(e);
         };
@@ -222,7 +230,10 @@ public sealed class HomePage : PollingPage
             OnFocus();
         };
         track.PreviewMouseWheel += (_, e) => { _minutes.Value += Math.Sign(e.Delta); e.Handled = true; };
-        track.IsKeyboardFocusWithinChanged += (_, _) => track.Background = track.IsKeyboardFocusWithin ? K.CardStrong : Brushes.Transparent;
+        void Cue(bool on) => cue.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        track.IsKeyboardFocusWithinChanged += (_, _) =>
+            Cue(track.IsKeyboardFocusWithin && InputManager.Current.MostRecentInputDevice is KeyboardDevice);
+        track.PreviewKeyDown += (_, _) => Cue(true);
         pomo.Children.Add(track.M(0, 6, 0, 6));
         pomo.Children.Add(pCtl);
         pomo.SizeChanged += (_, e) =>

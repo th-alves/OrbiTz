@@ -164,8 +164,11 @@ public partial class App : Application
             return;
         }
         // "Reduzir movimento" do Windows: lido na abertura e de novo quando a preferência muda.
-        SystemMotion.RefreshFromWindows();
-        _userPreferenceChanged = (_, _) => SystemMotion.RefreshFromWindows();
+        // --animate (harness): mede e fotografa com animações mesmo que o Windows esteja com elas desligadas.
+        bool animate = Environment.GetCommandLineArgs().Contains("--animate");
+        void ReadMotion() { if (animate) SystemMotion.Reduced = false; else SystemMotion.RefreshFromWindows(); }
+        ReadMotion();
+        _userPreferenceChanged = (_, _) => ReadMotion();
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += _userPreferenceChanged;
         ApplyBenchSize(e.Args);
         _settingsChanged = OnSettings;
@@ -713,6 +716,8 @@ public partial class App : Application
         if (Settings.Ephemeral && shot.Page is { } wanted) Settings.Current.Modules[wanted.Split('=')[0]] = true;
         // --demo: dados de mentira em todas as seções. --battery N|N+|none: nível (o + é "carregando") ou PC sem bateria.
         if (args.Contains("--demo")) Demo.Fill();
+        // --live-agents: a seção de IA com as sondagens reais deste PC (a sessão efêmera não as inicia).
+        if (args.Contains("--live-agents")) Svc.Agents.Start();
         int bi = Array.IndexOf(args, "--battery");
         if (bi >= 0 && bi + 1 < args.Length)
             Demo.Battery(int.TryParse(args[bi + 1].TrimEnd('+'), out int level) ? Math.Clamp(level, 0, 100) : -1, args[bi + 1].EndsWith('+'));
@@ -767,7 +772,7 @@ public partial class App : Application
                 if (shot.Hover && shot.Page == "home") await Task.Delay(800);
                 win.UpdateLayout();
                 // Com dados de mentira a foto espera a entrada das linhas e dos medidores terminar.
-                if (args.Contains("--demo")) { await Task.Delay(1600); win.UpdateLayout(); }
+                if (args.Contains("--demo") || args.Contains("--live-agents")) { await Task.Delay(1600); win.UpdateLayout(); }
                 // --scroll: as páginas longas (o Início tem duas fileiras abaixo da dobra) precisam de um PNG rolado.
                 int sc = Array.IndexOf(args, "--scroll");
                 if (sc >= 0 && sc + 1 < args.Length && double.TryParse(args[sc + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var offset))

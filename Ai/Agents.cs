@@ -17,7 +17,8 @@ public class AgentStatus
 }
 
 /// <summary>Resultado de uma sondagem de um provedor.</summary>
-public record Probe(AgentState State, string Message, string Note);
+/// <param name="At">Momento (UTC) do último passo conhecido, quando a fonte informa.</param>
+public record Probe(AgentState State, string Message, string Note, DateTime? At = null);
 
 /// <summary>Cada provedor é um adaptador independente: basta implementar esta interface e registrá-lo no AgentMonitor.</summary>
 public interface IAgentAdapter
@@ -50,36 +51,155 @@ public class ProcessAdapter : IAgentAdapter
         : new Probe(AgentState.Offline, "Não está em execução", ""));
 }
 
-/// <summary>Claude Code: processo + atividade nos arquivos de sessão (~/.claude/projects). Hooks dão o estado exato.</summary>
+/// <summary>Claude Code: processo + leitura do fim dos arquivos de sessão (~/.claude/projects). Hooks dão o estado exato.</summary>
 public sealed class ClaudeCodeAdapter : ProcessAdapter
 {
+    const string SessionNote = "Lido da sessão local do Claude Code. Pedidos de permissão só aparecem com hooks.";
+    const int MinGapMs = 700;
+    static readonly TimeSpan Forget = TimeSpan.FromHours(1);
+
+    sealed class Session
+    {
+        public required ClaudeSession.Tail Tail;
+        public long Size = -1;
+        public DateTime Write;
+        public ClaudeSession.Snapshot Snapshot;
+        public AgentState? Last;
+    }
+
+    readonly string _root;
+    readonly object _gate = new();   // watcher: criado no pool, solto na UI
+    /// <summary>Conclusões e perguntas de cada sessão, uma vez cada. O cartão mostra só a mais importante.</summary>
+    internal readonly System.Collections.Concurrent.ConcurrentQueue<(AgentState State, string Message)> Notices = new();
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _changed = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, Session> _sessions = new(StringComparer.OrdinalIgnoreCase);   // só o PollAsync mexe
     FileSystemWatcher? _w;
-    public void StopWatching() { _w?.Dispose(); _w = null; Pulse = null; }
-    DateTime _lastWrite = DateTime.MinValue;
+    volatile bool _rescan = true;
+    long _lastRefresh = -MinGapMs, _lastPulse = -MinGapMs;
+    volatile bool _stopped;
+    public void StopWatching()
+    {
+        lock (_gate) { _stopped = true; _w?.Dispose(); _w = null; Pulse = null; }
+    }
     public event Action? Pulse;
 
-    public ClaudeCodeAdapter() : base("claude", "Claude Code", "C", "#D97757", "claude") { }
+    public ClaudeCodeAdapter() : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects")) { }
+    internal ClaudeCodeAdapter(string root) : base("claude", "Claude Code", "C", "#D97757", "claude") => _root = root;
 
     public void StartWatching()
     {
+        lock (_gate)
         try
         {
-            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "projects");
-            if (!Directory.Exists(root)) return;
-            _w = new FileSystemWatcher(root, "*.jsonl") { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size, EnableRaisingEvents = true };
-            _w.Changed += (_, _) => { _lastWrite = DateTime.UtcNow; Pulse?.Invoke(); };
+            if (_stopped || _w != null || !Directory.Exists(_root)) return;
+            _w = new FileSystemWatcher(_root, "*.jsonl") { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
+            _w.Changed += (_, e) => OnFile(e.FullPath);
+            _w.Created += (_, e) => OnFile(e.FullPath);
+            _w.Renamed += (_, e) => OnFile(e.FullPath);
+            _w.Error += (_, _) => _rescan = true;    // eventos perdidos: a próxima sondagem varre de novo
+            _w.EnableRaisingEvents = true;
         }
         catch (Exception e) { Log.Write(e); }
+    }
+
+    // Só <pasta>/<guid>.jsonl: os arquivos de subagentes ficam mais fundo.
+    void OnFile(string path)
+    {
+        if (!path.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) ||
+            Path.GetRelativePath(_root, path).Split(Path.DirectorySeparatorChar).Length != 2) return;
+        _changed[path] = 0;
+        long now = Environment.TickCount64;
+        if (now - Interlocked.Read(ref _lastPulse) < MinGapMs) return;   // o timer do monitor cobre a última mudança
+        Interlocked.Exchange(ref _lastPulse, now);
+        Pulse?.Invoke();
     }
 
     public override Task<Probe> PollAsync()
     {
         bool running = IsRunning();
-        if ((DateTime.UtcNow - _lastWrite).TotalSeconds < 8)
-            return Task.FromResult(new Probe(AgentState.Working, "Atividade detectada na sessão", "Inferido pela escrita nos arquivos de sessão (aproximado). Use hooks para o estado exato."));
+        var now = DateTime.UtcNow;
+        try { Refresh(now); }
+        catch (Exception e) { Log.Write(e); }
+
+        ClaudeSession.Reading? best = null;
+        DateTime bestWrite = default, lastWrite = default;
+        DateTime? bestAt = null;
+        int bestRank = 0, alive = 0;
+        foreach (var s in _sessions.Values)
+        {
+            if (s.Write > lastWrite) lastWrite = s.Write;
+            if (!s.Snapshot.Found || now - s.Write > Forget) continue;
+            var r = ClaudeSession.Evaluate(s.Snapshot, s.Write, now);
+            // Ocioso -> concluído também conta: um pedido curto cabe inteiro entre duas sondagens.
+            if (s.Last != null && r.State != s.Last && (r.State is AgentState.Done or AgentState.NeedsInput))
+                Notices.Enqueue((r.State, Tell(r)));
+            s.Last = r.State;
+            alive++;
+            int rank = Rank(r.State, now - s.Write);
+            if (best != null && (rank > bestRank || rank == bestRank && s.Write <= bestWrite)) continue;
+            (best, bestRank, bestWrite, bestAt) = (r, rank, s.Write, s.Snapshot.At);
+        }
+
+        // Instalado pelo npm o processo se chama "node": uma sessão no meio de um passo vale por mais tempo.
+        double grace = best?.State is AgentState.Working or AgentState.NeedsInput ? 120 : 8;
+        if (!running && (now - lastWrite).TotalSeconds >= grace)
+            return Task.FromResult(new Probe(AgentState.Offline, "Não está em execução", ""));
+        if (best is { } reading)
+            return Task.FromResult(new Probe(reading.State, Tell(reading), SessionNote, alive == 1 ? bestAt : null));
         return Task.FromResult(running
             ? new Probe(AgentState.Idle, "Aberto", "Estado exato disponível via hooks (veja o README).")
             : new Probe(AgentState.Offline, "Não está em execução", ""));
+    }
+
+    static string Tell(ClaudeSession.Reading r) => r.Project.Length > 0 ? $"{r.Message} · {r.Project}" : r.Message;
+
+    // Calada há mais de 5 min, a sessão pode ter sido abandonada: não encobre outra que está viva.
+    static int Rank(AgentState s, TimeSpan silence) => s switch
+    {
+        AgentState.NeedsInput => silence.TotalMinutes < 5 ? 0 : 3,
+        AgentState.Working => silence.TotalMinutes < 5 ? 1 : 4,
+        AgentState.Done => 2,
+        _ => 5
+    };
+
+    void Refresh(DateTime now)
+    {
+        long tick = Environment.TickCount64;
+        if (tick - _lastRefresh < MinGapMs) return;
+        _lastRefresh = tick;
+
+        // Claude Code instalado (ou aberto pela primeira vez) com a ilha já rodando.
+        bool there = Directory.Exists(_root);
+        if (!there) lock (_gate) { _w?.Dispose(); _w = null; }
+        else if (_w == null && !_stopped) { StartWatching(); _rescan = true; }
+        if (_rescan)
+        {
+            _rescan = false;
+            if (there)
+                foreach (var dir in Directory.EnumerateDirectories(_root))
+                    try
+                    {
+                        foreach (var file in Directory.EnumerateFiles(dir, "*.jsonl"))
+                            if (now - File.GetLastWriteTimeUtc(file) <= Forget) _changed[file] = 0;
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // uma pasta não impede as outras
+        }
+        foreach (var path in _changed.Keys)
+            if (_changed.TryRemove(path, out _)) _sessions.TryAdd(path, new Session { Tail = new(path) });
+
+        // Confere também as já conhecidas, caso o watcher não avise de uma escrita.
+        foreach (var (path, s) in _sessions.ToList())
+        {
+            var file = new FileInfo(path);
+            if (!file.Exists || now - file.LastWriteTimeUtc > Forget) { _sessions.Remove(path); continue; }
+            long size = file.Length;
+            var write = file.LastWriteTimeUtc;
+            if (size == s.Size && write == s.Write) continue;
+            if (!s.Tail.Read()) continue;   // tenta de novo na próxima
+            s.Snapshot = s.Tail.Now;
+            s.Size = size;
+            s.Write = write;
+        }
     }
 }
 
@@ -128,6 +248,8 @@ public sealed class AgentMonitor
     readonly Dictionary<string, AgentStatus> _status = new();
     readonly Dictionary<string, (AgentState state, string msg, DateTime at)> _hook = new();
     readonly Dictionary<string, (bool w80, bool w95)> _alerts = new();
+    readonly Dictionary<string, (AgentState state, DateTime at)> _passive = new();   // avisos já dados sem hook
+    int _pulsePending;
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromSeconds(2) };
     int _tick;
     bool _busy, _suspended, _started, _stopped;
@@ -165,7 +287,7 @@ public sealed class AgentMonitor
         _started = true;
         _claude = new ClaudeCodeAdapter();
         _claude.StartWatching();
-        _claude.Pulse += () => Application.Current.Dispatcher.InvokeAsync(async () => await PollAsync());
+        _claude.Pulse += OnPulse;
         _adapters.Add(_claude);
         _adapters.Add(new ProcessAdapter("codex", "OpenAI Codex", "X", "#10A37F", "codex"));
         _adapters.Add(new ProcessAdapter("cursor", "Cursor", "▲", "#C9C9C9", "Cursor"));
@@ -185,6 +307,18 @@ public sealed class AgentMonitor
         _ = PollAsync();
     }
 
+    // Chega da thread do watcher: no máximo uma sondagem pendente no Dispatcher.
+    void OnPulse()
+    {
+        if (Interlocked.Exchange(ref _pulsePending, 1) == 1) return;
+        Application.Current?.Dispatcher.InvokeAsync(async () =>
+        {
+            Interlocked.Exchange(ref _pulsePending, 0);
+            try { await PollAsync(); }
+            catch (Exception e) { Log.Write(e); }
+        });
+    }
+
     async Task PollAsync()
     {
         if (_busy || _suspended) return;
@@ -199,12 +333,16 @@ public sealed class AgentMonitor
                 var p = await Task.Run(a.PollAsync);
                 var st = _status[a.Id];
                 var (state, msg) = Merge(a.Id, p);
-                if (st.State != state || st.Message != msg || st.Note != p.Note)
+                if (a is ClaudeCodeAdapter claude) DrainNotices(claude, st);   // depois do Merge: um hook vencido não cala o aviso
+                bool hooked = _hook.ContainsKey(a.Id);
+                string note = hooked ? HookNote : p.Note;
+                if (st.State != state || st.Message != msg || st.Note != note)
                 {
                     bool wasWorking = st.State == AgentState.Working;
-                    st.State = state; st.Message = msg; st.Note = p.Note; st.Updated = DateTime.Now;
+                    st.State = state; st.Message = msg; st.Note = note; st.Updated = DateTime.Now;
                     changed = true;
-                    if (wasWorking && state == AgentState.Idle && !_hook.ContainsKey(a.Id))
+                    // O Claude avisa por sessão (DrainNotices); ali, Working->Idle é interrupção ou silêncio.
+                    if (wasWorking && !hooked && state == AgentState.Idle && a is not ClaudeCodeAdapter)
                         Hub.Notify(st.Name, "Agente concluiu a atividade", "Sem novas gravações na sessão.", false);
                 }
             }
@@ -212,6 +350,24 @@ public sealed class AgentMonitor
         finally { _busy = false; }
         if (changed) Changed?.Invoke();
         _t.Interval = Working != null ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(2);
+    }
+
+    void DrainNotices(ClaudeCodeAdapter claude, AgentStatus st)
+    {
+        while (claude.Notices.TryDequeue(out var n))
+        {
+            if (_hook.ContainsKey(claude.Id)) continue;   // com hook, é ele quem avisa
+            _passive[claude.Id] = (n.State, DateTime.Now);
+            Notify(st.Name, n.State, n.Message);
+        }
+    }
+
+    const string HookNote = "Estado informado por hook (exato).";
+
+    static void Notify(string name, AgentState state, string msg)
+    {
+        if (state == AgentState.NeedsInput) Hub.Notify(name, "Precisa da sua ação", msg, true);
+        else if (state == AgentState.Done) Hub.Notify(name, "Tarefa concluída", msg, false);
     }
 
     // Eventos de hook têm prioridade sobre a detecção passiva.
@@ -223,7 +379,8 @@ public sealed class AgentMonitor
             bool keep = h.state switch
             {
                 AgentState.Working => age < 600,
-                AgentState.NeedsInput => age < 3600,
+                // Respondido: a sessão (se for a única; o hook não diz de qual veio) já deu outro passo depois do aviso.
+                AgentState.NeedsInput => age < 3600 && !(polled.At > h.at.ToUniversalTime().AddSeconds(2)),
                 AgentState.Done => age < 45,
                 _ => false
             };
@@ -247,9 +404,10 @@ public sealed class AgentMonitor
                 _ => "Ocioso"
             };
             _hook[e.AgentId] = (state.Value, msg, DateTime.Now);
-            st.State = state.Value; st.Message = msg; st.Note = "Estado informado por hook (exato)."; st.Updated = DateTime.Now;
-            if (state == AgentState.NeedsInput) Hub.Notify(st.Name, "Precisa da sua ação", msg, true);
-            else if (state == AgentState.Done) Hub.Notify(st.Name, "Tarefa concluída", msg, false);
+            st.State = state.Value; st.Message = msg; st.Note = HookNote; st.Updated = DateTime.Now;
+            // O hook pode chegar logo depois de a sessão já ter gerado o mesmo aviso.
+            bool notified = _passive.Remove(e.AgentId, out var seen) && seen.state == state && (DateTime.Now - seen.at).TotalSeconds < 15;
+            if (!notified) Notify(st.Name, state.Value, msg);
             if (state != AgentState.Working) st.Progress = null;
         }
         if (e.Progress != null) st.Progress = Math.Clamp(e.Progress.Value, 0, 100);

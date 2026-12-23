@@ -777,3 +777,12 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Ilha recolhida:** com mídia e timer juntos, capa e espectro ficam à esquerda e o tempo à direita.
 - ✅ **Harness:** `--demo`, `--battery`, `--anim`, `--motion`, `--collapse`; `--page` liga o módulo na sessão isolada.
 - ⚠️ **Não verificado:** câmera, ditado e mixer com aparelhos de verdade nas telas novas; arraste dos faders com o mouse; canto dos Ajustes numa tela real.
+
+## Etapa 90 — Olhar livre, Claude Code ao vivo e bateria em cápsula
+
+- ✅ **Olhos com mídia tocando:** estavam presos à largura do relógio e só subiam e desciam. Agora usam o vão real entre a capa, o espectro e o tempo (`BlinkEyes.SetRoom`), com folga própria de cada lado.
+- ✅ **Claude Code:** o app lê o fim da sessão local (`Ai/ClaudeSession.cs`) e mostra a ferramenta em uso, a pergunta pendente e a conclusão, sem configurar nada. Pedido de permissão continua dependendo de hook.
+- ✅ **Bateria:** cápsula com o número dentro (`Ui/BatteryPill.cs`), raio e reflexo ao carregar; a opacidade da carga garante 4,5:1 com qualquer cor de destaque.
+- ✅ **Régua do foco:** o fundo de foco só aparece para quem chega pelo teclado; o clique não o mostra mais.
+- ✅ **Harness:** `--live-agents` e `--animate`.
+- ⚠️ **Não verificado:** mouse de verdade sobre a ilha recolhida e a régua; troca de tomada com a ilha aberta.

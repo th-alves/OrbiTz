@@ -136,6 +136,20 @@ internal sealed class BlinkEyes : FrameworkElement
     /// </summary>
     public double Overhang { get; init; }
 
+    /// <summary>
+    /// Espaço livre (DIP) do centro para cada lado, quando há mídia, tempo ou texto na mesma faixa. Num vão estreito o
+    /// par encolhe um pouco para continuar andando até a ponta. Infinito = o elemento inteiro.
+    /// </summary>
+    public void SetRoom(double left, double right)
+    {
+        left = Math.Max(1, left); right = Math.Max(1, right);
+        if (_roomLeft == left && _roomRight == right) return;
+        _roomLeft = left; _roomRight = right;
+        InvalidateVisual();
+    }
+    double _roomLeft = double.PositiveInfinity, _roomRight = double.PositiveInfinity;
+    const double SmallestFit = .82;   // menor escala num vão estreito; abaixo disso o olhar é que anda menos
+
     public BlinkEyes() => IsHitTestVisible = false;
 
     /// <param name="openness">0 fechado a 1 aberto (até 1,4 nos olhos assustados).</param>
@@ -166,6 +180,9 @@ internal sealed class BlinkEyes : FrameworkElement
         double scale = Math.Min(1, Math.Min(width / DesignWidth, height / DesignHeight));
         if (scale <= 0) return;
         if (height < DesignHeight) scale *= LowStrip;
+        double left = Math.Min(width / 2, _roomLeft), right = Math.Min(width / 2, _roomRight), narrow = Math.Min(left, right);
+        if (!double.IsInfinity(Math.Min(_roomLeft, _roomRight)))
+            scale = Math.Min(scale, Math.Max(SmallestFit, narrow / (EyeBall.Reach(Tz.Eyes.Far) + 1)));
         // O olho aberto (2 × 9,55) é um pouco mais alto que a caixa de 18: nunca passa do elemento.
         scale = Math.Min(scale, height / (2 * Tz.Eyes.HalfHeight));
 
@@ -177,15 +194,14 @@ internal sealed class BlinkEyes : FrameworkElement
         double room = Math.Clamp(height / 2 + Overhang - half * scale, 0, MaxRoom * scale);
         double lookY = _lookY * EyeBall.Rise(room, scale);
 
-        // Com o relógio dividindo a ilha com mídia a largura aperta e a tinta não pode sair dela.
+        // Dividindo a ilha com mídia ou tempo, a tinta não pode encostar neles. Os lados têm folgas diferentes.
         // A ponta arregalada passa 1 DIP da meia largura aberta, e a da risada um pouco menos.
-        double edge = Math.Max(wide, GrinReach * _happy), side = width / 2 / scale - edge;
-        // Primeiro o olhar anda menos; só se nem de frente o par couber é que ele se comprime.
+        double edge = Math.Max(wide, GrinReach * _happy), side = (_lookX < 0 ? left : right) / scale - edge;
+        // Primeiro o olhar anda menos, em proporção ao cursor; só se nem de frente o par couber é que ele se comprime.
         double front = EyeBall.Reach(0), full = EyeBall.Reach(1);
         double most = Math.Clamp((side - front) / (full - front), 0, 1);
-        double lookX = Math.Clamp(_lookX, -most, most);
-        double reach = EyeBall.Reach(lookX);
-        double squeeze = reach > side ? Math.Max(0, side) / reach : 1;
+        double lookX = _lookX * most;
+        double squeeze = Math.Clamp(Math.Min(side / EyeBall.Reach(lookX), (narrow / scale - edge) / front), 0, 1);
         _ink.Draw(dc, width / 2, height / 2, lookX, lookY, open, _happy, _squint, scale, squeeze);
     }
 }
