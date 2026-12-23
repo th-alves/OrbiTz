@@ -836,3 +836,10 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 
 - ✅ **Versão 4.5.0 no `OrbiTz.csproj`**, com a Etapa 95.
 - ⚠️ **Falta depois de publicar:** instalar em outro computador e atualizar uma 4.4.0 pelo feed do GitHub.
+
+## Etapa 97 — Painel de widgets, seções compactas e Ditado que explica o erro
+
+- ✅ **Painel de widgets embaixo da ilha (`IslandWindow.Tray`, `WidgetTray`):** editar o Início abre os 15 widgets em prévia real, com o que já está na aba marcado. Um toque adiciona ou remove; tocar numa vaga escolhe o destino. Entra na região de clique, no vidro e no halo da mesma janela.
+- ✅ **Seções compactas:** o padrão passou de 620×290 para 660×240, a mesma área do Início. Ajustes v9 levam quem usa o controle proporcional ao padrão novo, uma vez; largura e altura separadas ficam como estavam. A altura agora sai sempre da mesma escala da largura.
+- ✅ **Ditado:** sem o pacote de fala do idioma, o Windows devolvia um código sem texto ("erro desconhecido"). A página diz o que falta e tem o botão que resolve (instalar o pacote ou abrir o ajuste do Windows). Harness `--dictation-error`.
+- ⚠️ **Não verificado:** a instalação do pacote de fala pelo botão (pede administrador e baixa do Windows Update); o painel em monitor com DPI diferente.

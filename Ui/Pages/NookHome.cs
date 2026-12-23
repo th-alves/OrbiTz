@@ -24,11 +24,11 @@ public sealed class HomePage : PollingPage
     readonly string?[]?[] _edit = new string?[2][];        // posições da aba em edição (null = vaga)
     readonly Button?[] _slotButtons = new Button?[HomeBoard.Max];
     readonly Grid _board = new();
-    readonly Grid _gallery = K.Rows("auto", "*");
-    readonly WrapPanel _galleryList = new();
-    readonly Button _galleryBack;
     readonly TextBlock _count = K.T("", 11, K.Dim);
-    int _gallerySlot = -1;
+    /// <summary>Painel de widgets abaixo da ilha: a janela o hospeda fora da <c>Root</c> da página.</summary>
+    readonly WidgetTray _tray;
+    readonly System.Windows.Shapes.Shape?[] _vacant = new System.Windows.Shapes.Shape?[HomeBoard.Max];
+    int _target = -1;                                     // vaga escolhida como destino do próximo widget
     // ---- Harness
     readonly List<string>?[] _forced = new List<string>?[2];
     (double Temp, string Label, string Icon)? _shotWx;
@@ -52,19 +52,7 @@ public sealed class HomePage : PollingPage
         _board.Children.Add(_daily);
         _board.Children.Add(_work);
 
-        // ---- Galeria: painel na própria página (um Popup desligaria o ClearType)
-        _galleryBack = AyaKit.Circle("chevron-left", "Voltar", CloseGallery, 22, K.CardStrong, K.Fg, 12);
-        var galleryHead = new StackPanel { Orientation = Orientation.Horizontal };
-        galleryHead.Children.Add(_galleryBack);
-        galleryHead.Children.Add(K.T("Adicionar widget", 12, K.Fg, true).M(8, 0, 0, 0).Vc());
-        _gallery.Children.Add(galleryHead);
-        _gallery.Children.Add(K.Scroll(_galleryList).M(0, 6, 0, 0).At(row: 1));
-        _gallery.Visibility = Visibility.Collapsed;
-        _galleryList.SizeChanged += (_, e) => { if (e.WidthChanged) FitGallery(); };
-
-        var host = new Grid();
-        host.Children.Add(_board);
-        host.Children.Add(_gallery);
+        _tray = new WidgetTray(Toggle);
 
         _tabDaily = Tab("Diariamente", 0);
         _tabWork = Tab("Trabalho", 1);
@@ -75,7 +63,7 @@ public sealed class HomePage : PollingPage
         var body = new Grid();
         body.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        body.Children.Add(host);
+        body.Children.Add(_board);
         body.Children.Add(tabs.At(row: 1));
         _count.HorizontalAlignment = HorizontalAlignment.Right;
         _count.Margin = new Thickness(0, 0, 24 + K.Gap / 2, 0);
@@ -146,6 +134,7 @@ public sealed class HomePage : PollingPage
         grid.Children.Clear();
         grid.ColumnDefinitions.Clear();
         Array.Clear(_slotButtons);
+        Array.Clear(_vacant);
         _mounted[tab].Clear();
         _dirty[tab] = false;
 
@@ -248,9 +237,33 @@ public sealed class HomePage : PollingPage
             Style = K.Ghost, Padding = new Thickness(0), Tag = new CornerRadius(14), Content = face, Cursor = Cursors.Hand
         };
         FK.Accessible(add, $"Adicionar widget na posição {slot + 1}");
-        add.Click += (_, _) => OpenGallery(slot);
+        add.Click += (_, _) => Pick(slot);
         _slotButtons[slot] = add;
-        return AyaKit.Dashed(add, 14);
+        var box = AyaKit.Dashed(add, 14);
+        _vacant[slot] = ((Grid)box.Child).Children.OfType<System.Windows.Shapes.Shape>().First();
+        PaintTarget();
+        return box;
+    }
+
+    /// <summary>Escolher a vaga de destino; de novo, desfaz.</summary>
+    void Pick(int slot)
+    {
+        if (!_editing) return;
+        _target = _target == slot ? -1 : slot;
+        PaintTarget();
+        SyncCards();
+    }
+
+    void PaintTarget()
+    {
+        for (int i = 0; i < _vacant.Length; i++)
+        {
+            if (_vacant[i] is not { } outline) continue;
+            bool on = i == _target;
+            outline.Stroke = on ? K.Accent : K.Stroke;
+            if (_slotButtons[i] is { } button)
+                System.Windows.Automation.AutomationProperties.SetHelpText(button, on ? "Escolhida como destino" : "");
+        }
     }
 
     StackPanel EmptyBoard()
@@ -259,7 +272,12 @@ public sealed class HomePage : PollingPage
         var text = K.T("Nenhum widget nesta aba", 11.5, K.Dim);
         text.HorizontalAlignment = HorizontalAlignment.Center;
         panel.Children.Add(text);
-        var pick = AyaKit.Pill("Escolher widgets", () => { EnterEdit(); OpenGallery(0); }, K.Accent, AyaKit.Soft(K.Accent), 28, 11, 12);
+        var pick = AyaKit.Pill("Escolher widgets", () =>
+        {
+            bool keys = Root.IsKeyboardFocusWithin;
+            EnterEdit();
+            if (keys) FocusEdit();
+        }, K.Accent, AyaKit.Soft(K.Accent), 28, 11, 12);
         pick.HorizontalAlignment = HorizontalAlignment.Center;
         panel.Children.Add(pick.M(0, 8, 0, 0));
         return panel;
@@ -283,19 +301,25 @@ public sealed class HomePage : PollingPage
     {
         if (_editing) return;
         _editing = true;
+        _target = -1;
         _edit[0] = _edit[1] = null;
         _header.SetEditing(true);
         Remount();
+        IslandWindow.Instance?.SyncTray();
     }
 
     void ExitEdit()
     {
         if (!_editing) return;
-        CloseGallery();
+        bool keys = _tray.View.IsKeyboardFocusWithin;
         _editing = false;
+        _target = -1;
+        _tray.Cancel();
         _edit[0] = _edit[1] = null;
         _header.SetEditing(false);
         Remount();
+        if (keys && Polling) _header.FocusEdit();        // o painel vai sair: o teclado volta ao lápis
+        IslandWindow.Instance?.SyncTray();
     }
 
     /// <summary>A aba visível é remontada já; a outra, quando for escolhida.</summary>
@@ -304,7 +328,13 @@ public sealed class HomePage : PollingPage
         _dirty[0] = _dirty[1] = true;
         Mount(_tab);
         UpdateCount();
+        SyncCards();
         if (CanAnimate) RevealWidgets(_tab == 0 ? _daily : _work);
+    }
+
+    void SyncCards()
+    {
+        if (_editing && _edit[_tab] is { } slots) _tray.Sync(slots, _target, _tab == 1 ? "Trabalho" : "Diariamente");
     }
 
     void UpdateCount()
@@ -321,87 +351,45 @@ public sealed class HomePage : PollingPage
         Commit(slot, slots);
     }
 
-    void Choose(string id)
+    /// <summary>Clique num cartão do painel: tira da aba ou põe na vaga escolhida (sem escolha, na primeira).</summary>
+    void Toggle(string id)
     {
-        int slot = _gallerySlot;
-        if (!_editing || slot < 0 || _edit[_tab] is not { } slots) return;
-        slots[slot] = id;
-        CloseGallery();
+        if (!_editing || _edit[_tab] is not { } slots) return;
+        int slot = Array.IndexOf(slots, id);
+        if (slot >= 0) slots[slot] = null;
+        else
+        {
+            slot = _target >= 0 && slots[_target] == null ? _target : Array.IndexOf(slots, null);
+            if (slot < 0) return;                        // quadro cheio
+            slots[slot] = id;
+            _target = -1;
+        }
         Commit(slot, slots);
     }
 
+    /// <summary>Com o teclado no painel o foco fica no cartão usado; no quadro, volta à posição.</summary>
     void Commit(int slot, string?[] slots)
     {
-        bool keys = Root.IsKeyboardFocusWithin;
+        bool board = Root.IsKeyboardFocusWithin && !_tray.View.IsKeyboardFocusWithin;
         HomeBoard.Save(_tab, slots);
         _forced[_tab] = null;
         Mount(_tab);
         UpdateCount();
-        if (keys) FocusSlot(slot);
+        SyncCards();
+        if (board) FocusSlot(slot);
     }
 
     void FocusSlot(int slot) =>
         Root.Dispatcher.BeginInvoke(() => { _slotButtons[slot]?.Focus(); }, DispatcherPriority.Input);
 
-    void OpenGallery(int slot)
-    {
-        if (!_editing || _edit[_tab] is not { } slots) return;
-        bool keys = Root.IsKeyboardFocusWithin;
-        _gallerySlot = slot;
-        _galleryList.Children.Clear();
-        foreach (var item in HomeBoard.Available(slots)) _galleryList.Children.Add(GalleryItem(item));
-        if (_galleryList.Children.Count == 0) _galleryList.Children.Add(K.T("Todos os widgets já estão no quadro", 11, K.Dim));
-        FitGallery();
-        _board.Visibility = Visibility.Collapsed;
-        _gallery.Visibility = Visibility.Visible;
-        if (CanAnimate) Motion.FadeIn(_gallery);
-        if (keys)
-            Root.Dispatcher.BeginInvoke(() =>
-            {
-                if (_galleryList.Children.Count > 0 && _galleryList.Children[0] is Button first) first.Focus();
-                else _galleryBack.Focus();
-            }, DispatcherPriority.Input);
-    }
-
-    /// <summary>As colunas dividem a largura inteira, sem sobra à direita.</summary>
-    void FitGallery()
-    {
-        double gap = K.Gap / 4, room = _galleryList.ActualWidth;
-        if (room <= 0) return;
-        double cell = Math.Floor(room / Math.Max(1, Math.Floor(room / (136 + gap)))) - gap;
-        foreach (var item in _galleryList.Children.OfType<Button>()) item.Width = cell;
-    }
-
-    Button GalleryItem(HomeBoard.Item item)
-    {
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(Ico.Make(item.Icon, 14, K.Fg, 1.8).Vc());
-        row.Children.Add(K.T(item.Title, 11.5, K.Fg, true).M(8, 0, 0, 0).Vc());
-        var button = new Button
-        {
-            Style = K.Ghost, Width = 136, Height = 32, Padding = new Thickness(0), Tag = new CornerRadius(10),
-            Background = K.CardStrong, Content = row, Cursor = Cursors.Hand, ToolTip = item.Hint,
-            Margin = new Thickness(0, 0, K.Gap / 4, K.Gap / 4)
-        };
-        FK.Accessible(button, $"{item.Title}. {item.Hint}");
-        Interaction.Press(button, 0.97);
-        button.Click += (_, _) => Choose(item.Id);
-        return button;
-    }
-
-    void CloseGallery()
-    {
-        if (_gallerySlot < 0) return;
-        int slot = _gallerySlot;
-        bool keys = _gallery.IsKeyboardFocusWithin;
-        _gallerySlot = -1;
-        _gallery.Visibility = Visibility.Collapsed;
-        _board.Visibility = Visibility.Visible;
-        _galleryList.Children.Clear();
-        if (keys) FocusSlot(slot);
-    }
-
     internal bool Editing => _editing;
+    internal FrameworkElement? TrayView => _editing ? _tray.View : null;
+    internal double TrayHeight(double width) => _tray.HeightFor(width);
+    /// <summary>A janela chama no fim da saída do painel; se a edição voltou no meio, as prévias ficam.</summary>
+    internal void ReleaseTray()
+    {
+        if (!_editing) _tray.Release();
+    }
     /// <summary>O cursor que escapa da ilha não pode desfazer a edição: ela termina no lápis ou no Esc.</summary>
     public override bool KeepOpen => _editing;
 
@@ -417,19 +405,15 @@ public sealed class HomePage : PollingPage
         else _header.FocusEdit();
     }
 
-    /// <summary>Esc: fecha a galeria e, no toque seguinte, a edição (a janela pergunta aqui antes de recolher a ilha).</summary>
-    internal void StepBack()
-    {
-        if (_gallerySlot >= 0) CloseGallery();
-        else ExitEdit();
-    }
+    /// <summary>Esc encerra a edição (a janela pergunta aqui antes de recolher a ilha).</summary>
+    internal void StepBack() => ExitEdit();
 
     // ---- Abas e ciclo de vida
 
     internal void SelectTab(int i)
     {
         if (_tab == i) return;
-        CloseGallery();
+        _target = -1;
         if (Polling) StopTab();
         int prev = _tab;
         _tab = i;
@@ -438,6 +422,7 @@ public sealed class HomePage : PollingPage
         PaintTab(_tabDaily, i == 0);
         PaintTab(_tabWork, i == 1);
         UpdateCount();
+        SyncCards();
         // Fora do app real (testes, --shot) troca seca: o PNG precisa da geometria final.
         bool animate = CanAnimate;
         double dir = i > prev ? 1 : -1;
@@ -587,7 +572,7 @@ public sealed class HomePage : PollingPage
             foreach (var weather in _tiles[k].Values.OfType<WeatherTile>()) weather.Shot(temp, label, icon);
     }
 
-    /// <summary>Entra em edição na aba visível; com a galeria, esvazia a posição de índice 3 sem gravar.</summary>
+    /// <summary>Entra em edição na aba visível; com <paramref name="gallery"/>, esvazia a posição de índice 3 sem gravar.</summary>
     internal void ShotEdit(bool gallery)
     {
         EnterEdit();
@@ -595,7 +580,7 @@ public sealed class HomePage : PollingPage
         slots[HomeBoard.Max - 1] = null;
         Mount(_tab);
         UpdateCount();
-        OpenGallery(HomeBoard.Max - 1);
+        SyncCards();
     }
 
     /// <summary>Monta estes widgets na aba, sem gravar.</summary>

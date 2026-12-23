@@ -35,6 +35,11 @@ internal abstract class HomeTile
     }
 
     public virtual void Refresh() { }
+    /// <summary>
+    /// Desenho do widget para o painel de edição. Nunca passa por <see cref="Start"/>; sem dado real, o widget que
+    /// ficaria vazio mostra um exemplo, só nesta instância e sem gravar nada.
+    /// </summary>
+    public virtual void Preview() => Refresh();
     protected virtual void OnStart() { }
     protected virtual void OnStop() { }
 
@@ -176,6 +181,15 @@ internal sealed class MediaTile : HomeTile
 
     void SyncFlow() => _prog.Flowing = PillSlider.MediaMotionEnabled(Active);
 
+    public override void Preview()
+    {
+        Refresh();
+        if (Svc.Media.HasSession) return;
+        _title.Text = "Céu de Verão";
+        _sub.Text = "Os Navegantes";
+        _prog.Value = 0.42;
+    }
+
     void Tick()
     {
         if (!Active) return;
@@ -275,6 +289,14 @@ internal sealed class CalendarTile : HomeTile
     protected override void OnStart() => Svc.Calendar.Changed += Update;
     protected override void OnStop() => Svc.Calendar.Changed -= Update;
 
+    public override void Preview()
+    {
+        Refresh();
+        if (Svc.Calendar.Next() != null) return;
+        _next.Text = "Reunião de equipe";
+        _sub.Text = "hoje · 15:00";
+    }
+
     public override void Refresh()
     {
         var today = DateTime.Today;
@@ -323,6 +345,12 @@ internal sealed class WeatherTile : HomeTile
 
     protected override void OnStart() => Svc.Weather.Changed += Update;
     protected override void OnStop() => Svc.Weather.Changed -= Update;
+
+    public override void Preview()
+    {
+        if (Svc.Weather.Ok) Refresh();
+        else Shot(24, "Parcialmente nublado", "cloud");
+    }
 
     public override void Refresh()
     {
@@ -673,6 +701,12 @@ internal sealed class TasksTile : HomeTile
         _tick.ShowTask(next?.Id, Active);
         _text.Text = next == null ? "Ainda não há tarefas" : next.Text;
     }
+
+    public override void Preview()
+    {
+        Refresh();
+        if (!Svc.Tasks.Sorted().Any(t => !t.Done)) _text.Text = "Enviar o relatório semanal";
+    }
 }
 
 internal sealed class ShelfTile : HomeTile
@@ -709,6 +743,12 @@ internal sealed class ShelfTile : HomeTile
     {
         int n = Svc.Clipboard.Items.Count;
         _text.Text = n == 0 ? "Nada copiado ainda" : n == 1 ? "1 texto na área de transferência" : $"{n} textos na área de transferência";
+    }
+
+    public override void Preview()
+    {
+        Refresh();
+        if (Svc.Clipboard.Items.Count == 0) _text.Text = "3 textos na área de transferência";
     }
 }
 
@@ -829,6 +869,16 @@ internal sealed class SystemTile : HomeTile
         Set(2, s.Disk);
     }
 
+    public override void Preview()
+    {
+        Refresh();
+        var s = Svc.Stats;
+        if (s.Cpu > 0 || s.Ram > 0 || s.Disk > 0) return;     // já houve uma amostra
+        Set(0, 18);
+        Set(1, 54);
+        Set(2, 37);
+    }
+
     void Set(int i, double percent)
     {
         _rows[i].Value.Text = $"{Math.Round(percent):0}%";
@@ -934,6 +984,12 @@ internal sealed class NotesTile : HomeTile
         string text = last?.Text.Replace("\r", "").Trim() ?? "";
         _text.Text = text.Length > 0 ? text : "Nenhuma nota ainda";
     }
+
+    public override void Preview()
+    {
+        Refresh();
+        if (!Svc.Notes.Items.Any(n => n.Text.Trim().Length > 0)) _text.Text = "Ideias para a reunião de sexta";
+    }
 }
 
 internal sealed class ShortcutsTile : HomeTile
@@ -971,6 +1027,18 @@ internal sealed class ShortcutsTile : HomeTile
         _empty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         _grid.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         foreach (var item in items) _grid.Children.Add(Tile(item));
+    }
+
+    public override void Preview()
+    {
+        Refresh();
+        if (Settings.Current.Shortcuts.Count > 0) return;
+        _empty.Visibility = Visibility.Collapsed;
+        _grid.Visibility = Visibility.Visible;
+        _grid.Children.Add(Tile(new ShortcutItem { Name = "Navegador", Command = "https://exemplo" }));
+        _grid.Children.Add(Tile(new ShortcutItem { Name = "Ajustes", Command = "ms-settings:" }));
+        _grid.Children.Add(Tile(new ShortcutItem { Name = "Editor", Command = "editor" }));
+        _grid.Children.Add(Tile(new ShortcutItem { Name = "Jogos", Command = "jogos" }));
     }
 
     static Button Tile(ShortcutItem item)
@@ -1201,6 +1269,15 @@ internal sealed class DevicesTile : HomeTile
         var none = Caption("Nenhum aparelho com bateria conhecida");
         none.TextWrapping = TextWrapping.Wrap;
         _rows.Children.Add(none);
+    }
+
+    public override void Preview()
+    {
+        Refresh();
+        if (Svc.Battery.HasBattery || Svc.Bluetooth.Devices.Any(d => d.Battery is int)) return;
+        _rows.Children.Clear();
+        Add("headphones", "Fone sem fio", 80);
+        Add("mouse", "Mouse", 45);
     }
 
     void Add(string icon, string name, int percent)

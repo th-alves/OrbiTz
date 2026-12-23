@@ -13,6 +13,9 @@ public sealed class AiPage : PollingPage, IFrameSink
     readonly StackPanel _list = new() { VerticalAlignment = VerticalAlignment.Top };
     readonly StackPanel _empty, _off;
     readonly TextBlock _foot = K.T("As métricas mostram apenas os dados de uso disponíveis.", 11, K.Faint);
+    /// <summary>Altura da página a partir da qual a nota do pé não disputa espaço com os cartões.</summary>
+    const double FootRoom = 250;
+    bool _roomy, _any;
     readonly Dictionary<string, AgentCard> _cards = new();
     readonly List<StateRing> _spinning = new();
     double _angle;
@@ -36,8 +39,15 @@ public sealed class AiPage : PollingPage, IFrameSink
         _foot.Margin = new Thickness(4, 4, 4, 0);
         _foot.ToolTip = _foot.Text;
         Root.Children.Add(_foot.At(row: 2));
-        Root.SizeChanged += (_, e) => _header.ShowDate(e.NewSize.Width >= 440);
+        Root.SizeChanged += (_, e) =>
+        {
+            _header.ShowDate(e.NewSize.Width >= 440);
+            _roomy = e.NewSize.Height >= FootRoom;
+            SyncFoot();
+        };
     }
+
+    void SyncFoot() => _foot.Visibility = _any && _roomy ? Visibility.Visible : Visibility.Collapsed;
 
     public override IEnumerable<FrameworkElement> RevealTargets =>
         new FrameworkElement[] { _header }.Concat(_list.Children.Count == 0
@@ -90,7 +100,8 @@ public sealed class AiPage : PollingPage, IFrameSink
         IReadOnlyList<AgentStatus> statuses = on ? Svc.Agents.Statuses : Array.Empty<AgentStatus>();
         _off.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
         _empty.Visibility = on && statuses.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        _foot.Visibility = statuses.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _any = statuses.Count > 0;
+        SyncFoot();
 
         // Um agente só: cartão maior e no meio, para a página não parecer vazia.
         bool hero = statuses.Count == 1;

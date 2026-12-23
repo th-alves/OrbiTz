@@ -754,6 +754,14 @@ public partial class App : Application
         if (Settings.Ephemeral && shot.Page is { } wanted) Settings.Current.Modules[wanted.Split('=')[0]] = true;
         // --demo: dados de mentira em todas as seções. --battery N|N+|none: nível (o + é "carregando") ou PC sem bateria.
         if (args.Contains("--demo")) Demo.Fill();
+        int de = Array.IndexOf(args, "--dictation-error");
+        if (de >= 0) Svc.Dictation.Fixture((de + 1 < args.Length ? args[de + 1] : "") switch
+        {
+            "fala" => DictationHelp.Explain(new System.Runtime.InteropServices.COMException("", unchecked((int)0x80045509)), "pt-BR"),
+            "microfone" => DictationHelp.Explain(new UnauthorizedAccessException(), "pt-BR"),
+            "outro" => DictationHelp.Explain(new System.Runtime.InteropServices.COMException("", unchecked((int)0x80004005)), "pt-BR"),
+            _ => DictationHelp.MissingLanguage("pt-BR")
+        });
         // --live-agents: a seção de IA com as sondagens reais deste PC (a sessão efêmera não as inicia).
         if (args.Contains("--live-agents")) Svc.Agents.Start();
         int bi = Array.IndexOf(args, "--battery");
@@ -1346,7 +1354,7 @@ public partial class App : Application
     {
         var lines = new List<string>
         {
-            $"matriz de DPI · estado {shot.State}{(shot.Page != null ? " · página " + shot.Page : "")} · tamanhos 150x36 / 620x290 · offscreen"
+            $"matriz de DPI · estado {shot.State}{(shot.Page != null ? " · página " + shot.Page : "")} · tamanhos 150x36 / 660x240 · offscreen"
         };
         int failures = 0;
         try
@@ -1706,6 +1714,7 @@ public partial class App : Application
                         foreach (var id in Modules.Order().ToList())
                         {
                             win.ShotPage(id);
+                            if (id == "home") { win.ShotEdit(false); win.ShotEditEnd(); win.CheckSoakState(id); }     // o painel de widgets também entra e sai
                             win.CheckSoakState(id);
                             win.UpdateLayout();
                             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);

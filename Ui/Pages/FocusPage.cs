@@ -276,7 +276,9 @@ public sealed class FocusPage : PollingPage
             _choices.Add(row);
             rows.Children.Add(row);
         }
-        var list = new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+        var list = K.Scroll(rows, edgeFade: false);     // com cinco opções rola na altura padrão; a escolhida já abre à vista
+        list.Focusable = false;
+        list.Loaded += (_, _) => { if (_trigger == button) _choices[_choice].BringIntoView(); };
         var panel = new Border
         {
             Background = K.CardStrong, BorderBrush = K.StrokeHi, BorderThickness = new Thickness(1),

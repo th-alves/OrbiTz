@@ -131,7 +131,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     // Halo PRÉ-RENDERIZADO (ApplyShadowBitmap): a janela em camadas só copia pixels prontos — o DropShadowEffect
     // vivo redesenhava a área inteira em software a cada tamanho novo da ilha (+22 ms por quadro na abertura).
     readonly Image _shadowImg = new() { IsHitTestVisible = false, Stretch = Stretch.None, SnapsToDevicePixels = true };
-    (int w, int h, int r, int rail, int railH, int cw, int ch, int banner)? _shadowKey;   // geometria do bitmap em cache
+    (int w, int h, int r, int rail, int railH, int cw, int ch, int banner, int tray)? _shadowKey;   // geometria do bitmap em cache
     // Palco dos portadores do matched geometry (Etapa 4).
     readonly Canvas _carry = new() { IsHitTestVisible = false };
 
@@ -632,6 +632,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _railHost.Children.Add(_railLight);
         _railHost.Children.Add(_navHost);
         _root.Children.Add(_railHost);
+        InitTray();
 
         // A barra usa a mesma lista arrastável de Configurações > Módulos: um gesto só no app inteiro. Os ícones só
         // são arrastáveis no modo de edição (o cartão arrastado também mora lá), então um clique continua trocando
@@ -880,7 +881,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
                 bool inside = Floating || Detached
                     ? InsideSilhouette(p.X - il - ear, p.Y - it, iw - 2 * ear, ih, rb)
                     : InsideNotch(p.X - il, p.Y - it, iw, ih, Math.Min(11, Math.Max(0, ih * 0.3)), rb);
-                if (!inside) inside = OnRail(p);      // a cápsula flutuante é área da ilha também
+                if (!inside) inside = OnRail(p) || OnTray(p);      // a cápsula e o painel dos widgets são área da ilha também
                 if (!inside)
                 {
                     handled = true;
@@ -1071,6 +1072,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         SetEdgeGap((y - sc.Bounds.Top) / dpi);
         UpdateRegion();
         SyncShadowWindow(true);
+        PlaceTray();             // com o painel aberto, a ilha volta a subir o que faltar para ele caber neste monitor
     }
 
     /// <param name="glued">A mola já levou a ilha à borda: vale onde ela está, não onde o ponteiro foi parar.</param>
@@ -1229,7 +1231,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     /// recolhida, só a pílula mais a folga do halo. A janela inteira é a superfície que o DWM compõe, então
     /// mantê-la na altura da expandida custava RAM e banda sem aparecer em nada — a altura é o que se encolhe.
     /// </summary>
-    (double w, double h) CanvasSize() => (CanvasWidth, Math.Max(S.ExpandedHeight, BannerHeight) + 12 + 76);
+    (double w, double h) CanvasSize() => (CanvasWidth, Math.Max(Math.Max(S.ExpandedHeight, BannerHeight) + 12 + 76, _trayRoom));
 
     /// <summary>
     /// Mantém a janela no tamanho do canvas. Na prática só muda quando o tamanho da expandida muda (ajustes):
@@ -1278,7 +1280,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         double railH = RailDip;
         var key = ((int)w, (int)h, (int)rb, rail: RailOn ? 1 : 0, railH: (int)Math.Round(railH),
-                   cw: (int)Math.Ceiling(Width * dpi), ch: (int)Math.Ceiling(Height * dpi), banner: banner ? 1 : 0);
+                   cw: (int)Math.Ceiling(Width * dpi), ch: (int)Math.Ceiling(Height * dpi), banner: banner ? 1 : 0,
+                   tray: _trayRested ? (int)Math.Round(_trayRect.Height) : 0);
         if (_shadowKey == key) return;
         _shadowKey = key;
         // Bitmap em pixels do monitor (96 * dpi): o raio do desfoque é em DIPs e o WPF converte — na tela sai igual.
@@ -1298,6 +1301,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             if (RailOn)
                 dc.DrawRoundedRectangle(Brushes.Black, null,
                     new Rect(Math.Round(BodyLeft(w) + w + RailGap), Math.Round(RailTop), RailW, railH), RailRadius, RailRadius);
+            if (_trayRested) dc.DrawRoundedRectangle(Brushes.Black, null, _trayRect, TrayRadius, TrayRadius);
         }
         // Meia densidade: o halo é um degradê de 22 DIP, metade dos pixels não muda o que se vê — e este render do
         // DropShadowEffect era o último pico nosso da abertura (medido: 35–43 ms num quadro). A DPI acompanha para o
@@ -1396,7 +1400,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             if (S.CollapsedWidth < IslandHealth.MinSide || S.CollapsedHeight < IslandHealth.MinSide)
                 { S.CollapsedWidth = 150; S.CollapsedHeight = 36; changed = true; }
             if (S.ExpandedWidth < IslandHealth.MinSide || S.ExpandedHeight < IslandHealth.MinSide)
-                { S.ExpandedWidth = AppSettings.DefaultExpandedWidth; S.ExpandedHeight = AppSettings.DefaultExpandedHeight; changed = true; }
+                { S.ScaleExpanded(1); changed = true; }
         }
         else if (v.Cause == IslandHealth.Cause.OffScreen)
         {
@@ -1438,6 +1442,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     int _rgnL = -1, _rgnT = -1, _rgnR = -1, _rgnB = -1, _rgnRad = -1;
     int _rgnRailH;                   // altura da cápsula na região: a barra encolhe com poucos módulos
     bool _rgnDetached, _rgnHop;               // região de cartão solto (sem os ombros do notch)
+    Rect _rgnTray;                   // painel dos widgets na região (vazio = fora dela)
     bool _rgnRailLoose, _rgnRail;                   // a região inclui a cápsula da barra?
     Window? _shadowWin;              // janela do halo (click-through), ver EnsureShadowWindow
     IntPtr _shadowHwnd;              // HWND dela, guardado: montar WindowInteropHelper por quadro alocava à toa
@@ -1460,8 +1465,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (r <= l || b <= t) return;                                     // região inválida (meio do overshoot): mantém a anterior
         bool rail = RailOn;
         int railH = rail ? (int)Math.Round(Math.Min(h, RailDip) * dpi) : 0;
-        if (l == _rgnL && t == _rgnT && r == _rgnR && b == _rgnB && rad == _rgnRad && rail == _rgnRail && railH == _rgnRailH && RailLoose == _rgnRailLoose && Detached == _rgnDetached && _hopping == _rgnHop) return;   // nada mudou: não recria a região
-        _rgnL = l; _rgnT = t; _rgnR = r; _rgnB = b; _rgnRad = rad; _rgnRail = rail; _rgnRailH = railH; _rgnRailLoose = RailLoose; _rgnDetached = Detached; _rgnHop = _hopping;
+        Rect tray = _trayOn ? _trayRect : default;
+        if (tray == _rgnTray && l == _rgnL && t == _rgnT && r == _rgnR && b == _rgnB && rad == _rgnRad && rail == _rgnRail && railH == _rgnRailH && RailLoose == _rgnRailLoose && Detached == _rgnDetached && _hopping == _rgnHop) return;   // nada mudou: não recria a região
+        _rgnTray = tray; _rgnL = l; _rgnT = t; _rgnR = r; _rgnB = b; _rgnRad = rad; _rgnRail = rail; _rgnRailH = railH; _rgnRailLoose = RailLoose; _rgnDetached = Detached; _rgnHop = _hopping;
         Native.SetWindowRgn(_hwnd, BuildHitRgn(dpi, w, h, left, top), true);   // o sistema passa a ser dono da região
         SuppressFrame();
         // O SetWindowRgn não apaga o que saiu da região: a área antiga continua com os pixels de antes até a
@@ -1544,6 +1550,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
             int ph = Math.Max(1, (int)Math.Round(railH * dpi));
             rects.AddRange(HitRegion.Grow(HitRegion.Rectangles(px, py, pw, ph, (int)Math.Round(RailRadius * dpi)), 2));
         }
+        if (_trayOn)
+            rects.AddRange(HitRegion.Grow(HitRegion.Rectangles((int)Math.Round(_trayRect.X * dpi), (int)Math.Round(_trayRect.Y * dpi),
+                Math.Max(1, (int)Math.Round(_trayRect.Width * dpi)), Math.Max(1, (int)Math.Round(_trayRect.Height * dpi)), (int)Math.Round(TrayRadius * dpi)), 2));
         // Uma chamada ao GDI para a região inteira. Antes era um CreateRectRgn+CombineRgn+DeleteObject por faixa —
         // até ~220 chamadas por quadro durante o morph (o caminho mais quente do app), sem nenhuma diferença na forma.
         IntPtr whole = rects.Count > 0 ? RegionFromRects(rects) : IntPtr.Zero;
@@ -1900,6 +1909,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _mini.Width = Math.Max(1, CollapsedWidthNow - 2 * MiniEar); _mini.Height = S.CollapsedHeight;
         _banner.Width = bannerW - 2 * Ear;
         FitPill();
+        PlaceTray();
         // A barra não mora mais dentro do corpo: o conteúdo usa a ilha inteira, com as duas margens iguais.
         // Margens iguais nos quatro lados (a grade do Início soma +4 no topo, ver CardBoard): os cartões ficam
         // quase encostados na borda, como na referência.
@@ -2087,6 +2097,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _sheen.Opacity = t.Sheen;
         _innerRim.Opacity = t.Rim;
         SyncRailMaterial();
+        SyncTrayMaterial();
     }
 
     /// <summary>
@@ -2306,6 +2317,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _exp.Height = h;
         SyncGlassFrame();
         PlaceRail();
+        PlaceTray();
         if (!RailOn) return;
         if (animate && S.Animations && !SystemMotion.Reduced)
         {
@@ -2707,6 +2719,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (exp) { _activity = DateTime.Now; _wasHovered = CursorOnIsland(); }
         else _bannerT.Stop();
         if (!anim) { _phase = Phase.Settled; ResizeCanvas(); Frame(); }
+        SyncTray();
         if (exp) ScheduleTick();
         else RefreshMini();   // a pílula ficou congelada enquanto a ilha estava aberta (ver RefreshMini)
     }
@@ -2840,6 +2853,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     /// <summary>Widgets do Início escolhidos para o PNG (modo --shot --tiles) e o modo de edição (--edit).</summary>
     internal void ShotTiles(int tab, string[] ids) { if (CurrentPage() is HomePage hp) { hp.ShotTiles(tab, ids); UpdateLayout(); } }
     internal void ShotEdit(bool gallery) { if (CurrentPage() is HomePage hp) { hp.ShotEdit(gallery); UpdateLayout(); } }
+    internal void ShotEditEnd() { if (CurrentPage() is HomePage hp) { hp.FinishEdit(); UpdateLayout(); } }
 
     /// <summary>Medida do cartão do relógio no PNG (modo --shot).</summary>
     public string ShotClockReport(FrameworkElement root) => CurrentPage() is HomePage hp ? hp.ShotClockReport(root) : "";
@@ -3636,7 +3650,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             if ((p - clicked).LengthSquared < 4) return true;
             _railClick = null;
         }
-        return inside || OnRail(p);            // a barra também é "ilha" para o ponteiro
+        return inside || OnRail(p) || OnTray(p);            // a barra e o painel também são "ilha" para o ponteiro
     }
 
     /// <summary>
@@ -4419,6 +4433,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _edge.Stop();
         _banner.Stop();
         _drop.Stop();
+        DropTray();
         MotionEngine.Jump(_railLight, RailLight.GlintProperty, 1);
         _neck?.Close(); _neck = null;
         // O encerramento dos serviços já aguarda a câmera.

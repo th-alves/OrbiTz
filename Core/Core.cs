@@ -62,14 +62,32 @@ public class AppSettings
     public IslandStyle Style { get; set; } = IslandStyle.Classic;
     public IslandLook Look { get; set; } = IslandLook.SolidBlack;
     public string AccentId { get; set; } = "lime";
-    public const double DefaultExpandedWidth = 620;
-    public const double DefaultExpandedHeight = 290;
+    // 660×240 ocupa a mesma área do Início (800×196): trocar de seção não faz a ilha crescer na tela.
+    public const double DefaultExpandedWidth = 660;
+    public const double DefaultExpandedHeight = 240;
+    /// <summary>Faixa do controle proporcional, sobre o tamanho padrão.</summary>
+    public const double MinScale = 0.86, MaxScale = 1.18;
     public double ExpandedWidth { get; set; } = DefaultExpandedWidth;
     public double ExpandedHeight { get; set; } = DefaultExpandedHeight;
     public double CollapsedWidth { get; set; } = 150;
     public double CollapsedHeight { get; set; } = 36;
     /// <summary>Configurações &gt; Aparência: largura e altura editadas separadamente (em vez do controle proporcional).</summary>
     public bool ManualSize { get; set; }
+
+    /// <summary>Escala da ilha aberta no controle proporcional. Quem manda é a largura.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public double ExpandedScale => Math.Clamp(ExpandedWidth / DefaultExpandedWidth, MinScale, MaxScale);
+
+    /// <summary>
+    /// Largura e altura voltam a andar juntas. Sem isto a altura de um ajuste antigo (ou das medidas separadas, já
+    /// desligadas) continuava valendo, com um controle que mostrava só a largura.
+    /// </summary>
+    public void ScaleExpanded(double scale)
+    {
+        scale = double.IsFinite(scale) ? Math.Clamp(scale, MinScale, MaxScale) : 1;
+        ExpandedWidth = DefaultExpandedWidth * scale;
+        ExpandedHeight = Math.Max(Placement.ManualMinHeight, DefaultExpandedHeight * scale);
+    }
     public double Opacity { get; set; } = 0.85;     // transparência do vidro (0.01 a 1)
     public double BlurAmount { get; set; } = 36;    // desfoque do vidro (0 desliga)
     public bool Animations { get; set; } = true;
@@ -405,7 +423,7 @@ public static class Settings
         if (RepairMedia(Current)) dirty = true;
         if (Current.SettingsVersion < 7)
         {
-            // Layout Aya: o padrão expandido ficou menor (620×290) para as páginas novas respirarem melhor.
+            // Layout Aya: o padrão expandido ficou menor para as páginas novas respirarem melhor.
             // Uma vez só, e só para quem usa o tamanho proporcional; quem escolheu pixels livres mantém os dele.
             if (!Current.ManualSize)
             {
@@ -425,13 +443,15 @@ public static class Settings
             Current.SettingsVersion = 8;
             dirty = true;
         }
-        // Piso do controle proporcional (86% do padrão). Quem já tinha um tamanho menor salvo abria a ilha com o
-        // conteúdo cortado e um slider marcando 86% enquanto a ilha continuava pequena.
-        if (!Current.ManualSize)
+        if (Current.SettingsVersion < 9)
         {
-            Current.ExpandedWidth = Math.Max(Current.ExpandedWidth, AppSettings.DefaultExpandedWidth * 0.86);
-            Current.ExpandedHeight = Math.Max(Current.ExpandedHeight, AppSettings.DefaultExpandedHeight * 0.86);
+            // As seções ficaram do tamanho do Início. Uma vez só; quem usa largura e altura separadas mantém as dele.
+            if (!Current.ManualSize) Current.ScaleExpanded(1);
+            Current.SettingsVersion = 9;
+            dirty = true;
         }
+        // Proporcional: altura e largura saem da mesma escala, dentro da faixa do controle.
+        if (!Current.ManualSize) Current.ScaleExpanded(Current.ExpandedScale);
         // Posição livre fora de todas as telas (monitor desconectado, coordenada antiga): a âncora NÃO é desfeita.
         // O Place já encaixa a ilha na área do monitor (FitIsland), então ela aparece na borda da tela mais próxima e
         // a coordenada original fica guardada. Desfazer a âncora aqui e gravar no próximo Save era o que apagava a

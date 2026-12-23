@@ -67,7 +67,7 @@ public sealed class MirrorPage : PageBase
         _status.TextAlignment = TextAlignment.Center; _status.TextWrapping = TextWrapping.Wrap;
         var start = _start = FK.PillButton("Ligar câmera", null, () => _ = ToggleAsync(), 30, 15);
         start.HorizontalAlignment = HorizontalAlignment.Center;
-        var priv = K.T("A câmera é liberada ao sair desta tela. Nada é gravado.", 11.5, K.Dim);
+        var priv = K.T("A câmera desliga ao sair. Nada é gravado.", 11.5, K.Dim);
         priv.TextWrapping = TextWrapping.Wrap; priv.TextAlignment = TextAlignment.Center;
         _offExtras.Children.Add(start.M(0, 8, 0, 0));
         _offExtras.Children.Add(priv.M(0, 8, 0, 0));

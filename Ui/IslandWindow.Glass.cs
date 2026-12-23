@@ -121,7 +121,7 @@ public sealed partial class IslandWindow
             double dpi = key.dpi;
             if (!Native.GetWindowRect(_hwnd, out var rc)) return;
             double padX = GlassPad, padY = S.BlurAmount;
-            int wpx = (int)((PageWidth + padX * 2) * dpi), hpx = (int)((PageHeight + padY) * dpi);
+            int wpx = (int)((PageWidth + padX * 2) * dpi), hpx = (int)((PageHeight + TraySpan + padY) * dpi);
             int x = rc.Left + (int)((rc.Right - rc.Left - wpx) / 2.0), y = rc.Top + (int)(_island.Margin.Top * dpi);
             // O fundo é borrado e fica a 48–82% de opacidade: meia resolução é indistinguível em tela (ver GrabHalf).
             int cw = Math.Max(1, wpx), ch = Math.Max(1, hpx);
@@ -166,9 +166,9 @@ public sealed partial class IslandWindow
     internal void ShotBehind(string kind)
     {
         if (S.Look == IslandLook.SolidBlack || S.BlurAmount <= 0) return;
-        _shotBehind = true; _blurGen++;
+        _shotBehind = true; _behindKind = kind; _photoTray = TraySpan; _blurGen++;
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX, k = dpi / 2;
-        double w = PageWidth + GlassPad * 2, h = PageHeight + S.BlurAmount;
+        double w = PageWidth + GlassPad * 2, h = PageHeight + TraySpan + S.BlurAmount;
         var art = new DrawingVisual();
         using (var dc = art.RenderOpen())
         {
@@ -218,8 +218,9 @@ public sealed partial class IslandWindow
     }
 
     (IslandLook look, double amount, double dpi, double width, double height) GlassKey =>
-        (S.Look, S.BlurAmount, VisualTreeHelper.GetDpi(this).DpiScaleX, PageWidth, PageHeight);
+        (S.Look, S.BlurAmount, VisualTreeHelper.GetDpi(this).DpiScaleX, PageWidth, PageHeight + TraySpan);
 
+    string _behindKind = "";
     bool _shotBehind;        // harness: a foto é a sintética, a tela de verdade não entra
     bool CanCaptureGlass => !_closed && !RenderOnly && !_shotBehind && IsVisible && !_asleep && _hwnd != IntPtr.Zero
         && S.Look != IslandLook.SolidBlack && S.BlurAmount > 0;
@@ -240,11 +241,12 @@ public sealed partial class IslandWindow
     void SyncGlassFrame()
     {
         double bw = PageWidth + GlassPad * 2;
-        _backdrop.Width = bw; _backdrop.Height = PageHeight + S.BlurAmount;
+        _backdrop.Width = bw; _backdrop.Height = PageHeight + _photoTray + S.BlurAmount;
         _backdrop.Margin = new Thickness(0, 0, 0, 0);
         _headerBlur.Width = bw;
         _headerBlur.Height = HeaderBand;
         SyncRailGlass();
+        SyncTrayGlass();
     }
 
     // A própria transição sinaliza o repouso. Evita polling e capturas de aberturas já canceladas.
@@ -318,6 +320,7 @@ public sealed partial class IslandWindow
         catch (Exception e) { Log.Write(e); return; }
         if (gen != _blurGen || !CanCaptureGlass || key != GlassKey) return;            // chegou uma captura ou um ajuste mais novo
         _backdrop.Source = bk; _headerBlur.Source = hd;
+        _photoTray = TraySpan;
         _glassKey = key;
         _glassStamp = stamp;
         // Vale a parte mais clara: a barra branca de um navegador escuro fica justo atrás do título e da pílula.

@@ -18,6 +18,9 @@ sealed class ConnTile : Border
     bool _on, _available = true;
     bool? _compact;
     double? _valueSize;
+    const double NarrowNumber = 154, NarrowWord = 190;     // largura do azulejo em que cabem o nome e "100%", ou uma palavra
+    readonly Grid? _valueHost;
+    string _subText = "";
 
     public Border Disc { get; } = new() { Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Background = K.Track, HorizontalAlignment = HorizontalAlignment.Left };
     /// <summary>Ignora cliques enquanto o rádio ainda está mudando de estado.</summary>
@@ -41,10 +44,13 @@ sealed class ConnTile : Border
         if (value != null)
         {
             value.HorizontalAlignment = HorizontalAlignment.Right;
-            _grid.Children.Add(value);
+            _valueHost = new Grid();
+            _valueHost.Children.Add(value);
+            _grid.Children.Add(_valueHost);
         }
         Child = _grid;
         SetCompact(false);
+        SizeChanged += (_, e) => { if (e.WidthChanged) SyncNarrow(); };
         AutomationProperties.SetName(this, name);
 
         if (!toggle) return;
@@ -95,7 +101,8 @@ sealed class ConnTile : Border
         bool changed = _on != lit;
         _on = lit; _available = available;
         if (changed) Announce();
-        _sub.Text = sub;
+        _subText = sub;
+        SyncNarrow();
         icon.HorizontalAlignment = HorizontalAlignment.Center; icon.VerticalAlignment = VerticalAlignment.Center;
         Disc.Child = icon;
         Disc.Background = lit ? ink : K.Track;
@@ -115,12 +122,25 @@ sealed class ConnTile : Border
         else AutomationProperties.SetName(this, $"{_name}: {sub}");
     }
 
+    /// <summary>Compacto e estreito, a porcentagem toma o lugar da legenda (que continua na dica): lado a lado os dois sairiam cortados.</summary>
+    void SyncNarrow()
+    {
+        // Quem liga e desliga o valor é a página: aqui só se esconde o lugar dele.
+        var text = _value is TextBlock { Visibility: Visibility.Visible, Text.Length: > 0 } t ? t.Text : "";
+        bool word = text.Length > 4;
+        bool narrow = _compact == true && ActualWidth > 0 && text.Length > 0 && ActualWidth < (word ? NarrowWord : NarrowNumber);
+        // "Em uso" só sai de cena: o disco aceso já diz isso, e a legenda traz o nome do app.
+        _sub.Text = narrow && !word ? text : _subText;
+        if (_valueHost != null) _valueHost.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     /// <summary>Normal: disco em cima, textos embaixo. Compacto (ilha baixa): disco à esquerda.</summary>
     public void SetCompact(bool compact)
     {
         if (_compact == compact) return;
         _compact = compact;
         MinHeight = compact ? 48 : 72;
+        Padding = compact ? new Thickness(10, 8, 10, 8) : new Thickness(12, 10, 12, 10);
         _grid.RowDefinitions.Clear();
         foreach (var h in compact ? new[] { "*", "auto", "auto", "*" } : new[] { "auto", "*", "auto", "auto" })
             _grid.RowDefinitions.Add(new RowDefinition { Height = K.GL(h) });
@@ -130,9 +150,11 @@ sealed class ConnTile : Border
         Place(_sub, compact ? 2 : 3, compact ? 1 : 0, 1, compact ? 1 : 3);
         _title.Margin = _sub.Margin = new Thickness(compact ? 8 : 0, 0, 0, 0);
         if (_value == null) return;
-        Place(_value, 0, compact ? 2 : 1, compact ? 4 : 1, compact ? 1 : 2);
+        Place(_valueHost!, 0, compact ? 2 : 1, compact ? 4 : 1, compact ? 1 : 2);
         _value.VerticalAlignment = VerticalAlignment.Center;
-        if (_value is TextBlock number) { _valueSize ??= number.FontSize; number.FontSize = compact ? 14 : _valueSize.Value; }
+        _value.Margin = new Thickness(compact ? 5 : 0, 0, 0, 0);
+        if (_value is TextBlock number) { _valueSize ??= number.FontSize; number.FontSize = compact ? 13 : _valueSize.Value; }
+        SyncNarrow();
     }
 
     static void Place(UIElement el, int row, int col, int rowSpan, int colSpan)

@@ -1424,6 +1424,28 @@ static class Program
         dictation.ShutdownAsync().GetAwaiter().GetResult();
         dictation.ToggleAsync().GetAwaiter().GetResult();
         Check("ditado encerrado rejeita atalho tardio sem ativar hardware", !dictation.Requested && !dictation.Listening);
+
+        Check("ditado usa o idioma pedido ou outra variante da mesma língua",
+            DictationHelp.Pick("pt-br", new[] { "en-US", "pt-PT", "pt-BR" }) == "pt-BR" && DictationHelp.Pick("pt-BR", new[] { "en-US", "pt-PT" }) == "pt-PT"
+            && DictationHelp.Pick("pt-BR", new[] { "en-US" }) == null);
+        Check("só código de idioma vira pacote do Windows", DictationHelp.Capability("pt-BR") == "Language.Speech~~~pt-BR~0.0.1.0"
+            && new[] { "", "pt", "pt-BR /Quiet", "pt-BR\n", "pt-BR&calc", "../pt-BR", "\"pt-BR" }.All(t => DictationHelp.Capability(t) == null));
+        var missing = DictationHelp.Explain(new System.Runtime.InteropServices.COMException("O texto associado a este código de erro não foi localizado.", unchecked((int)0x800455BC)), "pt-BR");
+        Check("falta do pacote de fala vira explicação com conserto", missing.Fix == DictationFix.InstallLanguage && missing.Message.Contains("ortugu") && !missing.Message.Contains("associado"));
+        Check("fala desligada e microfone bloqueado levam ao ajuste do Windows",
+            DictationHelp.Explain(new System.Runtime.InteropServices.COMException("", unchecked((int)0x80045509)), "pt-BR").Fix == DictationFix.SpeechPrivacy
+            && DictationHelp.Explain(new UnauthorizedAccessException(), "pt-BR").Fix == DictationFix.Microphone);
+        Check("erro sem tradução mostra o código, não o texto cru", DictationHelp.Explain(new System.Runtime.InteropServices.COMException("cru", unchecked((int)0x80004005)), "pt-BR") is { Fix: DictationFix.None } other
+            && other.Message.Contains("80004005") && !other.Message.Contains("cru"));
+        string spoken = Settings.Current.DictationLanguage;
+        try
+        {
+            Settings.Current.DictationLanguage = "zz-ZZ";      // nunca instalado: a sessão termina antes do microfone
+            var refused = new DictationService();
+            refused.StartAsync().GetAwaiter().GetResult();
+            Check("sem o pacote o ditado para com o conserto, sem abrir o microfone", refused is { Requested: false, Listening: false, Fix: DictationFix.InstallLanguage } && refused.Error != null);
+        }
+        finally { Settings.Current.DictationLanguage = spoken; }
     }
 
     static void WindowsNotificationDeduplication()
@@ -2367,7 +2389,7 @@ static class Program
     static void Silhouette()
     {
         Console.WriteLine("silhueta: alfa desenhado × região da janela");
-        // Padrão do app (recolhido 150×36, expandido 620×290) MAIS os extremos que o modo livre permite
+        // Padrão do app (recolhido 150×36, expandido 660×240) MAIS os extremos que o modo livre permite
         // (460×240 / 900×520 e 140×28 / 360×56): são os tamanhos que nenhum teste desenhava e onde raio, ombro do
         // notch e degraus de canto mudam de proporção.
         var states = new (string name, double w, double h, bool collapsed)[]
@@ -2375,7 +2397,7 @@ static class Program
             ("recolhido padrão", 150, 36, true),
             ("recolhido mínimo", 140, 28, true),
             ("recolhido máximo", 360, 56, true),
-            ("expandido padrão", 620, 290, false),
+            ("expandido padrão", 660, 240, false),
             ("expandido mínimo", 460, 240, false),
             ("expandido máximo", 900, 520, false),
         };
@@ -2955,8 +2977,8 @@ static class Program
 
             LoadSettings(new AppSettings { SettingsVersion = 0, ExpandOnClick = true, ExpandOnHover = true });
             Check("v0: ExpandOnClick desliga o hover", Settings.Current.ExpandOnClick && !Settings.Current.ExpandOnHover);
-            Check("v0: defaults novos aplicados (620×290, flutuante, mídia ligada, versão 7)",
-                Settings.Current.SettingsVersion == 8 && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290
+            Check("v0: defaults novos aplicados (660×240, flutuante, mídia ligada, versão 9)",
+                Settings.Current.SettingsVersion == 9 && Settings.Current.ExpandedWidth == 660 && Settings.Current.ExpandedHeight == 240
                 && Settings.Current.Style == IslandStyle.Floating && Settings.Current.IsOn("media"));
             LoadSettings(new AppSettings { SettingsVersion = 0, ExpandOnClick = false, ExpandOnHover = false });
             Check("v0: sem clique nem hover religa o clique", Settings.Current.ExpandOnClick && !Settings.Current.ExpandOnHover);
@@ -2967,20 +2989,20 @@ static class Program
                 Check($"v{version}: HomeOrder é resetada para a ordem padrão dos cartões",
                     Settings.Current.HomeOrder.SequenceEqual(HomeWidgets.All.Select(w => w.Id)));
                 Check($"v{version}: RepairMedia religa a mídia e a versão passa de 5",
-                    Settings.Current.SettingsVersion == 8 && Settings.Current.Modules.TryGetValue("media", out var mediaOn) && mediaOn);
+                    Settings.Current.SettingsVersion == 9 && Settings.Current.Modules.TryGetValue("media", out var mediaOn) && mediaOn);
             }
 
             LoadSettings(new AppSettings { SettingsVersion = 3, Style = IslandStyle.Classic, ExpandedWidth = 500, ExpandedHeight = 350 });
             Check("v3: sem tamanho manual adota o formato flutuante", Settings.Current.Style == IslandStyle.Floating);
-            // O passo v4 sobe a altura para 430, mas o passo v7 em seguida normaliza para 620×290 quando !ManualSize.
-            Check("v3: passo v4 é seguido pelo padrão 620×290 do v7",
-                Settings.Current.SettingsVersion == 8 && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290);
+            // O passo v4 sobe a altura para 430, mas os passos v7 e v9 em seguida normalizam para 660×240 quando !ManualSize.
+            Check("v3: passo v4 é seguido pelo padrão 660×240",
+                Settings.Current.SettingsVersion == 9 && Settings.Current.ExpandedWidth == 660 && Settings.Current.ExpandedHeight == 240);
 
             foreach (int version in new[] { 4, 5, 6 })
             {
                 LoadSettings(new AppSettings { SettingsVersion = version, ManualSize = false, ExpandedWidth = 700, ExpandedHeight = 450 });
-                Check($"v{version}: sem tamanho manual normaliza para 620×290 na v7",
-                    Settings.Current.SettingsVersion == 8 && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290);
+                Check($"v{version}: sem tamanho manual normaliza para 660×240",
+                    Settings.Current.SettingsVersion == 9 && Settings.Current.ExpandedWidth == 660 && Settings.Current.ExpandedHeight == 240);
             }
 
             foreach (int version in new[] { 3, 4, 5, 6 })
@@ -2988,18 +3010,27 @@ static class Program
                 LoadSettings(new AppSettings { SettingsVersion = version, ManualSize = true, Style = IslandStyle.Classic, ExpandedWidth = 500, ExpandedHeight = 200 });
                 Check($"v{version}: com ManualSize preserva tamanho e estilo escolhidos",
                     Settings.Current.ManualSize && Settings.Current.Style == IslandStyle.Classic
-                    && Settings.Current.ExpandedWidth == 500 && Settings.Current.ExpandedHeight == 200 && Settings.Current.SettingsVersion == 8);
+                    && Settings.Current.ExpandedWidth == 500 && Settings.Current.ExpandedHeight == 200 && Settings.Current.SettingsVersion == 9);
             }
 
-            LoadSettings(new AppSettings { SettingsVersion = 7, ManualSize = false, ExpandedWidth = 100, ExpandedHeight = 100 });
-            Check("v7: piso proporcional de 86% do tamanho padrão",
-                Math.Abs(Settings.Current.ExpandedWidth - AppSettings.DefaultExpandedWidth * 0.86) < 1e-6
-                && Math.Abs(Settings.Current.ExpandedHeight - AppSettings.DefaultExpandedHeight * 0.86) < 1e-6,
+            LoadSettings(new AppSettings { SettingsVersion = 8, ManualSize = false, ExpandedWidth = 738, ExpandedHeight = 440 });
+            Check("v9: quem usa o controle proporcional volta ao padrão compacto uma vez",
+                Settings.Current.SettingsVersion == 9 && Settings.Current.ExpandedWidth == 660 && Settings.Current.ExpandedHeight == 240);
+            LoadSettings(new AppSettings { SettingsVersion = 9, ManualSize = false, ExpandedWidth = 726, ExpandedHeight = 440 });
+            Check("proporcional: a altura fora da proporção não sobrevive à abertura",
+                Math.Abs(Settings.Current.ExpandedWidth - 726) < 1e-6 && Math.Abs(Settings.Current.ExpandedHeight - 264) < 1e-6,
                 $"{Settings.Current.ExpandedWidth}×{Settings.Current.ExpandedHeight}");
+            LoadSettings(new AppSettings { SettingsVersion = 9, ManualSize = false, ExpandedWidth = 100, ExpandedHeight = 100 });
+            Check("proporcional: piso de 86% da largura e 240 de altura",
+                Math.Abs(Settings.Current.ExpandedWidth - AppSettings.DefaultExpandedWidth * AppSettings.MinScale) < 1e-6
+                && Settings.Current.ExpandedHeight == Placement.ManualMinHeight,
+                $"{Settings.Current.ExpandedWidth}×{Settings.Current.ExpandedHeight}");
+            LoadSettings(new AppSettings { SettingsVersion = 9, ManualSize = false, ExpandedWidth = 900, ExpandedHeight = 520 });
+            Check("proporcional: teto de 118%", Math.Abs(Settings.Current.ExpandedWidth - AppSettings.DefaultExpandedWidth * AppSettings.MaxScale) < 1e-6);
 
             int screens = System.Windows.Forms.Screen.AllScreens.Length;
             LoadSettings(new AppSettings { SettingsVersion = 7, ToggleHotkey = "Ctrl+Alt+Space" });
-            Check("v8: o atalho padrão antigo vira Ctrl+Alt+E", Settings.Current.ToggleHotkey == "Ctrl+Alt+E" && Settings.Current.SettingsVersion == 8);
+            Check("v8: o atalho padrão antigo vira Ctrl+Alt+E", Settings.Current.ToggleHotkey == "Ctrl+Alt+E" && Settings.Current.SettingsVersion == 9);
             LoadSettings(new AppSettings { SettingsVersion = 7, ToggleHotkey = "Ctrl+Alt+J" });
             Check("v8: atalho escolhido pelo usuário fica", Settings.Current.ToggleHotkey == "Ctrl+Alt+J");
             LoadSettings(new AppSettings { SettingsVersion = 7, ToggleHotkey = "Ctrl+Alt+Space", DictationHotkey = "Ctrl+Alt+E" });
@@ -3012,7 +3043,7 @@ static class Program
             Check("monitor negativo é trazido para o primeiro", Settings.Current.Monitor == 0);
 
             LoadSettings(new AppSettings { SettingsVersion = 5, Modules = new() { ["media"] = false } });
-            Check("v5: escolha de mídia desligada é preservada", !Settings.Current.IsOn("media") && Settings.Current.SettingsVersion == 8);
+            Check("v5: escolha de mídia desligada é preservada", !Settings.Current.IsOn("media") && Settings.Current.SettingsVersion == 9);
 
             LoadSettings(new AppSettings
             {
@@ -3049,7 +3080,7 @@ static class Program
                 File.Exists(Path.Combine(dir, "settings.bad.json")) && File.ReadAllText(Path.Combine(dir, "settings.bad.json")) == corrupt);
             Check("modo seguro começa dos padrões",
                 Settings.Current.BannerSeconds == 4 && Settings.Current.City == "São Paulo" && !Settings.Current.ManualSize
-                && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290);
+                && Settings.Current.ExpandedWidth == 660 && Settings.Current.ExpandedHeight == 240);
 
             // Reset: apaga o arquivo e volta aos padrões.
             Settings.Ephemeral = false;
@@ -3068,8 +3099,8 @@ static class Program
             Check("Reset substitui a instância e restaura os padrões",
                 !ReferenceEquals(Settings.Current, beforeReset) && Settings.Current.BannerSeconds == 4
                 && Settings.Current.City == "São Paulo" && !Settings.Current.ManualSize
-                && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290
-                && Settings.Current.Style == IslandStyle.Floating && Settings.Current.SettingsVersion == 8);
+                && Settings.Current.ExpandedWidth == 660 && Settings.Current.ExpandedHeight == 240
+                && Settings.Current.Style == IslandStyle.Floating && Settings.Current.SettingsVersion == 9);
         }
         finally
         {
@@ -4954,11 +4985,11 @@ static class Program
         Check("DPI inválido vale 100%", w == 900 && h == 520, $"{w}x{h}");
 
         var s = new AppSettings { ManualSize = false, ExpandedWidth = 900, ExpandedHeight = 520 };
-        var layout = new AppSettings { ManualSize = false, ExpandedWidth = 620, ExpandedHeight = 290 };
+        var layout = new AppSettings { ManualSize = false, ExpandedWidth = 660, ExpandedHeight = 240 };
         Check("Início amplo no limite disponível", IslandWindow.PageSize(layout, "home", 800) == (800d, 196d));
-        Check("Início compacto sem espaço adicional", IslandWindow.PageSize(layout, "home", 799) == (620d, 290d));
+        Check("Início compacto sem espaço adicional", IslandWindow.PageSize(layout, "home", 799) == (660d, 240d));
         Check("Mídia automática compacta", IslandWindow.PageSize(layout, "media", 960) == (560d, 196d));
-        Check("Foco conserva o tamanho configurado", IslandWindow.PageSize(layout, "focus", 960) == (620d, 290d));
+        Check("Foco conserva o tamanho configurado", IslandWindow.PageSize(layout, "focus", 960) == (660d, 240d));
         layout.ManualSize = true;
         layout.ExpandedWidth = 700;
         layout.ExpandedHeight = 300;
@@ -5024,8 +5055,13 @@ static class Program
                 foreach (var child in LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>())
                     foreach (var inner in Walk(child)) yield return inner;
             }
+            // O painel fica fora da página: a janela o põe embaixo da ilha.
             List<System.Windows.Controls.Button> Named(string start) => Walk(page!.View).OfType<System.Windows.Controls.Button>()
                 .Where(b => System.Windows.Automation.AutomationProperties.GetName(b).StartsWith(start, StringComparison.Ordinal)).ToList();
+            List<System.Windows.Controls.Primitives.ButtonBase> Cards(string start) => page!.TrayView is not { } tray ? new()
+                : Walk(tray).OfType<System.Windows.Controls.Primitives.ButtonBase>()
+                    .Where(b => System.Windows.Automation.AutomationProperties.GetName(b).StartsWith(start, StringComparison.Ordinal)).ToList();
+            void Tap(string start) => Cards(start).Single().RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             void Click(string start) => Named(start).First().RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             string Board(int tab) => string.Join(",", HomeBoard.Get(tab));
 
@@ -5045,15 +5081,21 @@ static class Program
             Click("Remover Tempo");
             Check("remover grava e deixa uma vaga na mesma posição",
                 Board(0) == "media,calendar,water" && Named("Remover ").Count == 3 && Named("Adicionar widget na posição 3").Count == 1, Board(0));
-            Click("Adicionar widget na posição 3");
-            Check("a galeria não oferece o que já está no quadro",
-                Named("Mídia.").Count == 0 && Named("Água.").Count == 0 && Named("Tempo.").Count == 1 && Named("Sistema.").Count == 1);
-            page.StepBack();
-            Check("Esc fecha a galeria e continua editando", page.Editing && Named("Sistema.").Count == 0);
-            Click("Adicionar widget na posição 3");
-            Click("Sistema.");
+            Check("o painel mostra os 15 widgets: três para remover, o resto para adicionar",
+                Cards("Remover ").Count == 3 && Cards("Adicionar ").Count == HomeBoard.All.Length - 3
+                && Cards("Remover Mídia").Count == 1 && Cards("Adicionar Tempo").Count == 1, $"{Cards("Remover ").Count}+{Cards("Adicionar ").Count}");
+            Check("em 800 a grade tem três linhas e em 660 cresce para caber", page.TrayHeight(800) < 460 && page.TrayHeight(660) > page.TrayHeight(800));
+            Tap("Adicionar Sistema");
             Check("o escolhido entra no lugar do removido", Board(0) == "media,calendar,system,water", Board(0));
-            Check("com quatro não há onde adicionar", Named("Adicionar widget").Count == 0);
+            Check("com quatro não há onde adicionar", Named("Adicionar widget").Count == 0 && Cards("Adicionar ").Count == 0 && Cards("Tempo. Quadro cheio").Count == 1);
+            Tap("Tempo. Quadro cheio");
+            Check("quadro cheio: o toque não troca nada", Board(0) == "media,calendar,system,water", Board(0));
+            Tap("Remover Mídia"); Tap("Remover Água");
+            Click("Adicionar widget na posição 4");
+            Tap("Adicionar Notas");
+            Check("a vaga escolhida é a que recebe o widget", Board(0) == "calendar,system,notes" && Named("Adicionar widget na posição 1").Count == 1, Board(0));
+            Tap("Remover Notas"); Tap("Adicionar Mídia"); Tap("Adicionar Água");
+            Check("sem escolha, vale a primeira vaga", Board(0) == "media,calendar,system,water", Board(0));
 
             page.SelectTab(1);
             Click("Remover Tarefas");
@@ -5065,13 +5107,18 @@ static class Program
             foreach (var name in new[] { "Remover Calendário", "Remover Sistema", "Remover Água" }) Click(name);
             page.StepBack();
             page.SelectTab(1);
-            Check("Esc encerra a edição nas duas abas", !page.Editing && Named("Remover ").Count == 0);
+            Check("Esc encerra a edição nas duas abas", !page.Editing && Named("Remover ").Count == 0 && page.TrayView == null);
             page.SelectTab(0);
             Check("a aba pode ficar vazia e oferece a escolha", Board(0) == "" && Named("Escolher widgets").Count == 1);
             Click("Escolher widgets");
-            Check("a aba vazia abre a galeria", page.Editing && Named("Mídia.").Count == 1);
+            Check("a aba vazia abre a edição com o painel", page.Editing && Cards("Adicionar Mídia").Count == 1);
+            var trayView = page.TrayView!;
+            page.ReleaseTray();
+            Check("em edição as prévias não são soltas", Walk(trayView).OfType<System.Windows.Controls.Primitives.ButtonBase>().Count() == HomeBoard.All.Length);
             page.Hidden();
             Check("fechar a ilha encerra a edição", !page.Editing);
+            page.ReleaseTray();
+            Check("e depois da saída o painel fica vazio", !Walk(trayView).OfType<System.Windows.Controls.Primitives.ButtonBase>().Any());
             page.Shown();
             Settings.Current.HomeDaily = new() { "timer", "notes" };
             Settings.Apply(SettingsChange.Service);

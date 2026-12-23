@@ -60,13 +60,8 @@ sealed partial class SettingsPage
     {
         var size = Section("Tamanho");
         var d = new AppSettings();
-        var open = Slider(size, "Ilha aberta", "", 86, 118,
-            () => Math.Clamp(S.ExpandedWidth / AppSettings.DefaultExpandedWidth * 100, 86, 118),
-            pct =>
-            {
-                S.ExpandedWidth = Math.Clamp(AppSettings.DefaultExpandedWidth * pct / 100, Placement.ManualMinWidth, Placement.ManualMaxWidth);
-                S.ExpandedHeight = Math.Clamp(AppSettings.DefaultExpandedHeight * pct / 100, Placement.ManualMinHeight, Placement.ManualMaxHeight);
-            }, 100, "%", SettingsChange.Layout, preview: true, keys: "largura altura dimensões escala");
+        var open = Slider(size, "Ilha aberta", "", AppSettings.MinScale * 100, AppSettings.MaxScale * 100,
+            () => S.ExpandedScale * 100, pct => S.ScaleExpanded(pct / 100), 100, "%", SettingsChange.Layout, preview: true, keys: "largura altura dimensões escala");
         var closed = Slider(size, "Ilha recolhida", "", 60, 240,
             () => Math.Clamp(S.CollapsedWidth / d.CollapsedWidth * 100, 60, 240),
             pct =>
@@ -82,8 +77,8 @@ sealed partial class SettingsPage
             (w, h) => { S.CollapsedWidth = w; S.CollapsedHeight = h; }, preview: false,
             Placement.ManualMinCollapsedWidth, Placement.ManualMaxCollapsedWidth, Placement.ManualMinCollapsedHeight, Placement.ManualMaxCollapsedHeight);
 
-        Switch(size, "Largura e altura separadas", "Desligado, as duas mudam juntas e o conteúdo continua encaixado.",
-            () => S.ManualSize, v => S.ManualSize = v, SettingsChange.Layout, "livre manual pixels");
+        Switch(size, "Largura e altura separadas", "Desligado, um controle só cuida das duas e o conteúdo continua encaixado.",
+            () => S.ManualSize, v => { S.ManualSize = v; if (!v) S.ScaleExpanded(S.ExpandedScale); }, SettingsChange.Layout, "livre manual pixels");
 
         var warn = Row(size, "", index: false);
         var warnText = SettingsUi.Wrapped("", 12, K.Orange);
@@ -95,7 +90,7 @@ sealed partial class SettingsPage
             bool manual = S.ManualSize;
             open.Visibility = closed.Visibility = manual ? Visibility.Collapsed : Visibility.Visible;
             openFields.Visibility = closedFields.Visibility = manual ? Visibility.Visible : Visibility.Collapsed;
-            open.SetHelp($"Hoje: {S.ExpandedWidth:0} × {S.ExpandedHeight:0} px.");
+            open.SetHelp($"Hoje: {S.ExpandedWidth:0} × {S.ExpandedHeight:0} px. Início e Mídia têm tamanho próprio.");
             closed.SetHelp($"Hoje: {S.CollapsedWidth:0} × {S.CollapsedHeight:0} px.");
             string text = FitWarning();
             warnText.Text = text;

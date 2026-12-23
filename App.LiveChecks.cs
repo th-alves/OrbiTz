@@ -231,7 +231,9 @@ public partial class App
             {
                 var area = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(win).Handle).Bounds;
                 double dpi = Native.ScaleFor(area) ?? 1;
-                int cw = (int)(1000 * dpi), ch = (int)(300 * dpi);
+                int cw = (int)(1000 * dpi), ch = (int)(760 * dpi);
+                // Durante a foto do vidro a ilha fica fora de qualquer captura, esta inclusive.
+                for (int i = 0; i < 40 && win.GlassBusy; i++) await Task.Delay(15);
                 await Task.Run(() => Shot.CaptureRect(new System.Drawing.Rectangle(area.Left + (area.Width - cw) / 2, area.Top, cw, ch), dir, name));
             }
             bool Editing() => Named("Concluir edição") != null;
@@ -259,14 +261,25 @@ public partial class App
             Say(Editing() && win.CurrentPageId == "home", "as setas também não trocam de página");
             Named("Remover Tempo")!.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             await Task.Delay(400);
-            Named("Adicionar widget")!.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            var card = Named("Adicionar Tempo");
+            Say(card != null, "o painel de baixo passa a oferecer o widget removido");
+            // O Windows é quem diz de qual janela é cada ponto: o cartão é da ilha, o vão e a lateral são do app de baixo.
+            IntPtr At(Point p) => Native.WindowFromPoint(new Native.POINT { X = (int)p.X, Y = (int)p.Y });
+            if (card != null)
+            {
+                var box = win.TrayBox();
+                Say(At(card.PointToScreen(new Point(card.ActualWidth / 2, card.ActualHeight / 2))) == handle, "o cartão recebe o clique");
+                Say(At(win.PointToScreen(new Point(box.X + box.Width / 2, box.Y - 3))) != handle
+                    && At(win.PointToScreen(new Point(box.X - 12, box.Y + box.Height / 2))) != handle, "o vão e a lateral do painel deixam o clique passar");
+            }
+            await Photo("2-vaga");
+            card?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            await Task.Delay(400);
+            Say(Named("Adicionar Tempo") == null && Named("Remover Tempo") != null && Named("Adicionar widget") == null, "um toque no cartão devolve o widget à vaga");
+            await Press(Key.Escape);
+            Say(!Editing(), "Esc encerra a edição");
             await Task.Delay(500);
-            Say(Named("Voltar") != null, "a vaga abre a galeria");
-            await Photo("2-galeria");
-            await Press(Key.Escape);
-            Say(Named("Voltar") == null && Editing(), "Esc fecha só a galeria");
-            await Press(Key.Escape);
-            Say(!Editing(), "Esc de novo encerra a edição");
+            Say(win.TrayBox().IsEmpty, "e o painel sai da tela");
             Say(other.IsActive && !win.IsActive, "o teclado volta para a janela de antes");
             await Task.Delay(1800);
             Say(win.CycleCollapsed, "com o mouse longe, a ilha recolhe depois de concluir");
@@ -333,6 +346,48 @@ public partial class App
             s.PinIsland = true;
             win.OpenPage("home");
             await Task.Delay(1200);
+            // Abrir e fechar o painel muda a altura da janela: um ponto aceso da barra não pode apagar nem por um quadro.
+            var spot = win.NavSpot("home");
+            var seen = new List<System.Drawing.Color>();
+            bool watching = true;
+            var watcher = Task.Run(() =>
+            {
+                using var dot = new System.Drawing.Bitmap(1, 1);
+                using var g = System.Drawing.Graphics.FromImage(dot);
+                while (watching)
+                {
+                    g.CopyFromScreen((int)spot.X, (int)spot.Y, 0, 0, new System.Drawing.Size(1, 1));
+                    seen.Add(dot.GetPixel(0, 0));
+                }
+            });
+            await Task.Delay(200);
+            for (int i = 0; i < 3; i++) { win.ToggleHomeEdit(); await Task.Delay(700); }
+            win.ToggleHomeEdit();
+            await Task.Delay(700);
+            watching = false;
+            await watcher;
+            int lost = seen.Count(c => Math.Abs(c.G - seen[0].G) > 24);
+            Say(s.Look != IslandLook.SolidBlack || seen[0].G > 40 && lost == 0, $"abrir e fechar o painel não pisca a ilha: {lost} de {seen.Count} leituras (vale no preto sólido)");
+            // Ilha solta perto do pé da tela: ela sobe para o painel caber, continua assim depois de um ajuste e volta no fim.
+            var work = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+            s.Anchor = IslandAnchor.Custom; s.CustomX = desk.Left + desk.Width / 2; s.CustomY = work.Bottom - 330;
+            Settings.Apply(SettingsChange.Layout);
+            await Task.Delay(600);
+            double Top() { Native.GetWindowRect(handle, out var r); return r.Top; }
+            double Foot() { var b = win.TrayBox(); return b.IsEmpty ? double.MaxValue : win.PointToScreen(b.BottomLeft).Y; }
+            double rest = Top();
+            win.ToggleHomeEdit();
+            await Task.Delay(700);
+            double foot = Foot();
+            Settings.Apply(SettingsChange.Layout);
+            await Task.Delay(300);
+            Say(foot <= work.Bottom + 1 && Foot() <= work.Bottom + 1 && Top() < rest, $"no pé da tela a ilha sobe para o painel caber: {foot:0} e {Foot():0} de {work.Bottom}");
+            win.ToggleHomeEdit();
+            await Task.Delay(700);
+            Say(Math.Abs(Top() - rest) < 2, "e volta ao lugar ao concluir");
+            s.Anchor = IslandAnchor.TopCenter;
+            Settings.Apply(SettingsChange.Layout);
+            await Task.Delay(500);
             var brand = Named("Abrir configurações");
             Say(brand != null && brand.ToolTip is string, $"a marca do topo tem dica: {brand?.ToolTip}");
             // Ponteiro de verdade em cima do ícone (volta para onde estava): a ilha nunca é ativada, e a dica precisa sair assim mesmo.

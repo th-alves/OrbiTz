@@ -104,7 +104,8 @@ OrbiTz.exe --bench 10 --expanded --animate --gate                     # com anim
 OrbiTz.exe --shot shots --state expanded --page media --battery 15    # anel da bateria: 0 a 100, 80+ (carregando) ou none (PC sem bateria)
 OrbiTz.exe --shot shots --cycle shots --offscreen --cover --anim elastic --motion expressive --collapse smooth   # abrir, trocar de página e recolher, quadro a quadro
 OrbiTz.exe --shot shots --state expanded --page home --tiles diario:timer,sound   # widgets do Início escolhidos (ou trabalho:…), sem gravar
-OrbiTz.exe --shot shots --state expanded --page home --edit [galeria]  # Início em edição, ou com a galeria aberta
+OrbiTz.exe --shot shots --state expanded --page home --edit [galeria]  # Início em edição com o painel de widgets; galeria = com uma vaga
+OrbiTz.exe --shot shots --state expanded --page dictation --dictation-error idioma    # avisos do Ditado: idioma, fala, microfone ou outro
 OrbiTz.exe --shot shots --state expanded --look liquid --behind claro --opacity 85   # vidro sobre fundo claro, escuro ou foto
 OrbiTz.exe --shot shots --glass-live                                  # tela real: minimizar a janela de trás não a deixa no vidro
 OrbiTz.exe --shot shots --home-edit                                   # tela real: atalho de edição do Início, Esc e a marca que abre os ajustes
