@@ -794,3 +794,8 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Tempo do aviso:** a luz do contorno encolhe até o ícone; com o mouse em cima ela enche e o balão espera (até o teto de três vezes a duração).
 - ✅ **Ajustes → Notificações → Ver um exemplo**; harness `--banner [--live]`.
 - ⚠️ **Não verificado:** mouse de verdade segurando o balão.
+
+## Etapa 92 — Versão 4.3.0 (cometa, olhos, ajustes e avisos)
+
+- ✅ **Versão 4.3.0 no `TzIsland.csproj`**, com as Etapas 81 a 91.
+- ⚠️ **Falta antes de publicar:** atualizar uma instalação 4.2.0 de verdade e conferir se os ajustes continuam. Release ainda não gerado.
