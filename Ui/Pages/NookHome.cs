@@ -681,9 +681,7 @@ public sealed class HomePage : PollingPage
         _wxBody.Children.Add(hint);
         var pick = AyaKit.Pill("Escolher local", () =>
         {
-            var sw = SettingsWindow.ShowSingle();
-            sw.SelectTabForShot(5);
-            sw.Activate();
+            SettingsWindow.ShowSingle("integracoes").Activate();
         }, K.Sky, AyaKit.Soft(K.Sky), 28, 11, 12);
         pick.HorizontalAlignment = HorizontalAlignment.Center;
         _wxBody.Children.Add(pick.M(0, 10, 0, 0));

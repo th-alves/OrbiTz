@@ -93,7 +93,7 @@ public sealed partial class IslandWindow
         foreach (var r in Routine.Saved(Settings.Current.Routines)) _palCmds.Add(new("Rotina: " + r.Name, "Rotina", () => Hub.RunRoutine(r.Name)));
         _palCmds.Add(new("Editar cartões", "App", () => EnterEdit()));
         _palCmds.Add(new("Verificar atualizações", "App", () => _ = Svc.Updates.CheckAsync(true)));
-        _palCmds.Add(new("Abrir Configurações", "App", OpenSettings));
+        _palCmds.Add(new("Abrir Configurações", "App", () => OpenSettings()));
         _palCmds.Add(new("Recolher a ilha", "App", Collapse));
     }
 

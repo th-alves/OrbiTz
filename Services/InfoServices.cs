@@ -2,6 +2,8 @@ using System.Text.Json.Serialization;
 
 namespace TzIsland;
 
+public enum CityResult { Ok, NotFound, Offline }
+
 public sealed class WeatherService
 {
     public record Day(DateTime Date, int Code, double Max, double Min);
@@ -40,6 +42,7 @@ public sealed class WeatherService
     public void Resume() { if (_stopped || !_started) return; if (!_t.IsEnabled) _t.Start(); _ = RefreshAsync(); }
 
     double _lat, _lon;
+    int _request;    // a resposta de uma cidade antiga não pode cobrir a da cidade nova
     void OnSettings()
     {
         var s = Settings.Current;
@@ -51,6 +54,7 @@ public sealed class WeatherService
         if (_stopped || Settings.Ephemeral) return;
         var s = Settings.Current;
         _lat = s.Latitude; _lon = s.Longitude;
+        int request = ++_request;
         var url = string.Format(CultureInfo.InvariantCulture,
             "https://api.open-meteo.com/v1/forecast?latitude={0}&longitude={1}&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=4&timezone=auto",
             s.Latitude, s.Longitude);
@@ -58,26 +62,26 @@ public sealed class WeatherService
         {
             // Uma segunda tentativa cobre o blip de rede — DNS trocando, Wi-Fi religando ao acordar. Sem ela o
             // cartão ficava em "—" até o tique seguinte, vinte minutos depois.
-            try { await LoadAsync(url); }
+            try { await LoadAsync(url, request); }
             catch (Exception e) when (Transient(e))
             {
                 if (_stopped || Settings.Ephemeral) return;
                 await Task.Delay(TimeSpan.FromSeconds(4));   // tempo de a rede voltar
                 if (_stopped || Settings.Ephemeral) return;
-                await LoadAsync(url);                        // se falhar de novo, sobe para o catch abaixo
+                await LoadAsync(url, request);               // se falhar de novo, sobe para o catch abaixo
             }
-            if (_stopped) return;
+            if (_stopped || request != _request) return;
             Ok = true;
         }
         catch (Exception e) when (Transient(e))
         {
-            if (_stopped) return;
+            if (_stopped || request != _request) return;
             // Continuar sem rede é um estado normal do computador, não um defeito do app: o cartão mostra "—" e o
             // próximo tique tenta de novo. Registrar isso no diagnóstico fazia um blip de DNS contar como erro e,
             // na terceira vez da mesma assinatura, acender o aviso de erro recorrente na ilha.
             Ok = false;
         }
-        catch (Exception e) { if (_stopped) return; Log.Write(e); Ok = false; }
+        catch (Exception e) { if (_stopped || request != _request) return; Log.Write(e); Ok = false; }
         Changed?.Invoke();
     }
 
@@ -86,10 +90,10 @@ public sealed class WeatherService
     public static bool Transient(Exception e) =>
         e is HttpRequestException h ? h.StatusCode is null : e is TaskCanceledException;
 
-    async Task LoadAsync(string url)
+    async Task LoadAsync(string url, int request)
     {
         using var doc = JsonDocument.Parse(await Http.GetStringAsync(url));
-        if (_stopped) return;
+        if (_stopped || request != _request) return;
         var root = doc.RootElement;
         var cur = root.GetProperty("current");
         Temp = cur.GetProperty("temperature_2m").GetDouble();
@@ -102,17 +106,34 @@ public sealed class WeatherService
         Days = times.Select((t, i) => new Day(t, codes[i], max[i], min[i])).ToList();
     }
 
-    public static async Task<(string Name, double Lat, double Lon)?> GeocodeAsync(string q)
+    /// <summary>
+    /// Procura a cidade e grava nome e coordenadas. A nova consulta do clima sai do <see cref="Settings.Changed"/>.
+    /// Chame na thread da UI.
+    /// </summary>
+    public static async Task<CityResult> SetCityAsync(string name)
     {
+        name = name.Trim();
+        if (name.Length == 0) return CityResult.NotFound;
         try
         {
-            var url = "https://geocoding-api.open-meteo.com/v1/search?count=1&language=pt&name=" + Uri.EscapeDataString(q);
-            using var doc = JsonDocument.Parse(await Http.GetStringAsync(url));
-            if (!doc.RootElement.TryGetProperty("results", out var r) || r.GetArrayLength() == 0) return null;
-            var f = r[0];
-            return (f.GetProperty("name").GetString() ?? q, f.GetProperty("latitude").GetDouble(), f.GetProperty("longitude").GetDouble());
+            if (await SearchCityAsync(name) is not { } city) return CityResult.NotFound;
+            var s = Settings.Current;
+            (s.City, s.Latitude, s.Longitude) = city;
+            Settings.Apply(SettingsChange.Service);
+            return CityResult.Ok;
         }
-        catch (Exception e) { Log.Write(e); return null; }
+        catch (Exception e) when (Transient(e)) { return CityResult.Offline; }
+        // O servidor respondeu com erro: para o usuário é o mesmo "tente depois", mas fica no diagnóstico.
+        catch (Exception e) { Log.Write(e); return CityResult.Offline; }
+    }
+
+    static async Task<(string Name, double Lat, double Lon)?> SearchCityAsync(string q)
+    {
+        var url = "https://geocoding-api.open-meteo.com/v1/search?count=1&language=pt&name=" + Uri.EscapeDataString(q);
+        using var doc = JsonDocument.Parse(await Http.GetStringAsync(url));
+        if (!doc.RootElement.TryGetProperty("results", out var r) || r.GetArrayLength() == 0) return null;
+        var f = r[0];
+        return (f.GetProperty("name").GetString() ?? q, f.GetProperty("latitude").GetDouble(), f.GetProperty("longitude").GetDouble());
     }
 
     public static string Emoji(int c) => c switch

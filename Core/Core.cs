@@ -70,7 +70,7 @@ public class AppSettings
     public double CollapsedHeight { get; set; } = 36;
     /// <summary>Configurações &gt; Aparência: largura e altura editadas separadamente (em vez do controle proporcional).</summary>
     public bool ManualSize { get; set; }
-    public double Opacity { get; set; } = 0.85;     // transparência do vidro (0.3 a 1)
+    public double Opacity { get; set; } = 0.85;     // transparência do vidro (0.01 a 1)
     public double BlurAmount { get; set; } = 36;    // desfoque do vidro (0 desliga)
     public bool Animations { get; set; } = true;
     /// <summary>Cometa na abertura do app antes de a ilha aparecer (opção "Cometa ao abrir").</summary>
@@ -247,6 +247,7 @@ public enum SettingsChange
     Motion = 4,      // animações, estilo de animação, velocidade de recolher
     Modules = 8,     // módulos, ordem da barra, cartões do Início
     Behavior = 16,   // abrir ao clicar/passar, atalhos, tela cheia, bandeja
+    Service = 32,    // só os serviços leem (sons, foco, avisos, pastas): a ilha não se refaz
     All = ~0
 }
 
@@ -542,8 +543,14 @@ public static class Settings
         {
             SettingsWrite.Cancel();
             if (!Ephemeral) DeleteWithBackup(FilePath);
+            var old = Current;
             Current = new();
             LoadCore(Ephemeral);
+            // Histórico de versões não é preferência: sem ele, quem voltou de uma versão ruim a recebia de novo.
+            Current.LastRunVersion = old.LastRunVersion;
+            Current.PreviousVersion = old.PreviousVersion;
+            Current.UpdateHoldVersion = old.UpdateHoldVersion;
+            Current.UpdateNotifiedTag = old.UpdateNotifiedTag;
         }
         Apply();
     }

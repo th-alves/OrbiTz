@@ -123,13 +123,15 @@ public sealed class UpdateService
     }
 
     /// <summary>Modo jogo: nenhuma verificação de atualização em segundo plano enquanto durar.</summary>
-    public void SuspendBackground() { _first.Stop(); _t.Stop(); }
-    public void ResumeBackground() => ApplyInterval();
+    public void SuspendBackground() { _suspended = true; _first.Stop(); _t.Stop(); }
+    public void ResumeBackground() { _suspended = false; ApplyInterval(); }
+    bool _suspended;
 
     public void ApplyInterval()
     {
         _t.Stop();
-        if (_stopped || !Settings.Current.UpdateCheckEnabled) return;
+        // Os Ajustes chamam isto a qualquer hora: não pode religar o relógio em modo jogo nem sem instalação.
+        if (_stopped || _suspended || !IsInstalled || !Settings.Current.UpdateCheckEnabled) return;
         _t.Interval = TimeSpan.FromHours(Math.Clamp(Settings.Current.UpdateHours, 1, 72));
         _t.Start();
     }

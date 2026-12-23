@@ -23,26 +23,34 @@ public static class Backup
     /// <summary>Resultado da última operação de backup. A UI mostra isso ao usuário.</summary>
     public static string? LastMessage { get; private set; }
 
-    /// <summary>Exporta com diálogo. Devolve o caminho salvo ("" se cancelado ou falhou).</summary>
-    public static string Export(bool portable = false)
+    /// <summary>Exporta com diálogo, com o zip fora da UI. Devolve o caminho ("" se cancelado ou falhou). Chame na thread da UI.</summary>
+    public static async Task<string> ExportAsync(bool portable)
     {
         LastMessage = null;
+        if (AskExportPath(portable) is not { } file) return "";
+        try
+        {
+            Settings.FlushAll();
+            if (!portable) ClipboardService.WaitForImages();
+            await Task.Run(() => ExportTo(file, portable: portable));
+            LastMessage = Saved(file, portable);
+            return file;
+        }
+        catch (Exception e) { Log.Write(e); LastMessage = "Falha ao exportar: " + e.Message; return ""; }
+    }
+
+    static string Saved(string file, bool portable)
+        => $"Backup {(portable ? "portátil" : "local")} salvo ({Path.GetFileName(file)}).";
+
+    static string? AskExportPath(bool portable)
+    {
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
             Title = portable ? "Exportar backup portátil do TzIsland" : "Exportar backup local do TzIsland",
             Filter = "Backup do TzIsland (*.zip)|*.zip",
             FileName = $"TzIsland-{(portable ? "portatil" : "local")}-{DateTime.Now:yyyy-MM-dd}.zip"
         };
-        if (dlg.ShowDialog() != true) return "";
-        try
-        {
-            Settings.FlushAll();
-            if (!portable) ClipboardService.WaitForImages();
-            ExportTo(dlg.FileName, portable: portable);
-            LastMessage = $"Backup {(portable ? "portátil" : "local")} salvo ({Path.GetFileName(dlg.FileName)}).";
-            return dlg.FileName;
-        }
-        catch (Exception e) { Log.Write(e); LastMessage = "Falha ao exportar: " + e.Message; return ""; }
+        return dlg.ShowDialog() == true ? dlg.FileName : null;
     }
 
     /// <summary>Entradas com subpasta aceitas na importação: só PNGs soltos de clips\ (nada de outras pastas).</summary>
@@ -82,7 +90,7 @@ public static class Backup
         string temp = zipPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            lock (Settings.WriteGate) CreateArchive(temp, dir, portable);
+            CreateArchive(temp, dir, portable);
             using (var stream = File.Open(temp, FileMode.Open, FileAccess.ReadWrite))
             {
                 stream.Flush(true);
@@ -108,8 +116,13 @@ public static class Backup
 
         using var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
         WriteManifest(zip, files.ToArray());
-        foreach (var name in files)
-            zip.CreateEntryFromFile(Path.Combine(dir, name.Replace('/', Path.DirectorySeparatorChar)), name, CompressionLevel.Optimal);
+        void Add(string name) => zip.CreateEntryFromFile(
+            Path.Combine(dir, name.Replace('/', Path.DirectorySeparatorChar)), name, CompressionLevel.Optimal);
+        // A trava só cobre os dados, que são pequenos. Com as imagens dentro dela, mexer num ajuste durante a
+        // exportação travava a janela até o zip acabar.
+        lock (Settings.WriteGate)
+            foreach (var name in files.Where(n => !n.Contains('/'))) Add(name);
+        foreach (var name in files.Where(n => n.Contains('/'))) Add(name);
     }
 
     static void WriteManifest(ZipArchive zip, string[] names)

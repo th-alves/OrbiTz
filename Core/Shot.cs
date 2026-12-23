@@ -281,9 +281,9 @@ public static class Shot
         }
 
         static bool IsCard(Border b) =>
-            b.CornerRadius.TopLeft >= K.Radius - 0.5
-            && Math.Abs(b.Padding.Left - K.CardPad.Left) < 0.01 && Math.Abs(b.Padding.Top - K.CardPad.Top) < 0.01
-            && b.Child is StackPanel;
+            b.Child is StackPanel && (b.CornerRadius.TopLeft == SettingsUi.CardRadius
+            || b.CornerRadius.TopLeft >= K.Radius - 0.5
+            && Math.Abs(b.Padding.Left - K.CardPad.Left) < 0.01 && Math.Abs(b.Padding.Top - K.CardPad.Top) < 0.01);
 
         void Line(Border card)
         {
@@ -345,9 +345,9 @@ public static class Shot
         }
 
         static bool IsCard(Border b) =>
-            b.CornerRadius.TopLeft >= K.Radius - 0.5
-            && Math.Abs(b.Padding.Left - K.CardPad.Left) < 0.01 && Math.Abs(b.Padding.Top - K.CardPad.Top) < 0.01
-            && b.Child is StackPanel;
+            b.Child is StackPanel && (b.CornerRadius.TopLeft == SettingsUi.CardRadius
+            || b.CornerRadius.TopLeft >= K.Radius - 0.5
+            && Math.Abs(b.Padding.Left - K.CardPad.Left) < 0.01 && Math.Abs(b.Padding.Top - K.CardPad.Top) < 0.01);
 
         (double X, double Y) At(FrameworkElement fe)
         {

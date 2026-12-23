@@ -262,8 +262,9 @@ public sealed class MediaPage : PollingPage
 
     protected override void StartPolling()
     {
-        Settings.Changed += SyncSpin;
+        Settings.Changed += OnSettings;
         Game.Changed += SyncSpin;
+        _lyricsEnabled = Settings.Current.LyricsEnabled;
         _header.Start();
         Svc.Media.Changed += OnMedia;
         Svc.Lyrics.Changed += OnLyrics;
@@ -276,7 +277,7 @@ public sealed class MediaPage : PollingPage
     {
         if (_trackReady) TrackTransition.Reset(_cover, _title, _artist);
         _trackReady = false;
-        Settings.Changed -= SyncSpin;
+        Settings.Changed -= OnSettings;
         Game.Changed -= SyncSpin;
         SyncSpin();
         _options.IsOpen = false;
@@ -287,6 +288,28 @@ public sealed class MediaPage : PollingPage
         _t.Stop();
         _lt.Stop();
         ReleaseHiddenCover();
+    }
+
+    bool _lyricsEnabled;
+
+    // Opções de capa e letra valem na hora, sem esperar a próxima faixa.
+    void OnSettings()
+    {
+        SyncSpin();
+        Svc.Media.RefreshAccent();
+        SyncLook();
+        if (_lyricsEnabled == Settings.Current.LyricsEnabled) return;
+        _lyricsEnabled = Settings.Current.LyricsEnabled;
+        if (_lyricsOn) RequestLyrics();
+    }
+
+    void SyncLook()
+    {
+        var m = Svc.Media;
+        var s = Settings.Current;
+        _cover.Stretch = s.CoverContain ? Stretch.Uniform : Stretch.UniformToFill;
+        _bgBrush.ImageSource = s.MediaBlurBackground ? m.Cover : null;
+        _prog.Fill = s.DynamicCoverColor && m.Cover != null ? new SolidColorBrush(m.Accent) : K.Fg;
     }
 
     void ReleaseHiddenCover()
@@ -352,7 +375,7 @@ public sealed class MediaPage : PollingPage
         _pane.Visibility = plain ? Visibility.Collapsed : Visibility.Visible;
         if (!enabled)
         {
-            _pane.SetMessage(Settings.Ephemeral ? "Letras indisponíveis no modo temporário" : "Ative as letras em Configurações → Mídia");
+            _pane.SetMessage(Settings.Ephemeral ? "Letras indisponíveis no modo temporário" : "Ative as letras em Configurações → Mídia e som");
             return;
         }
         switch (l.State)
@@ -394,12 +417,10 @@ public sealed class MediaPage : PollingPage
     {
         if (!Polling) return;
         var m = Svc.Media;
-        _cover.Stretch = Settings.Current.CoverContain ? Stretch.Uniform : Stretch.UniformToFill;
+        SyncLook();
         TrackTransition.Update(_cover, _title, _artist, ref _trackReady, Polling && MotionOn);
         SyncLabelIcon(m);
         SyncSpin();
-        _bgBrush.ImageSource = Settings.Current.MediaBlurBackground ? m.Cover : null;
-        _prog.Fill = Settings.Current.DynamicCoverColor && m.Cover != null ? new SolidColorBrush(m.Accent) : K.Fg;
         bool playing = m.Playing;
         // O SMTC pode mudar a posição em pausa sem avisar o serviço.
         _t.IsEnabled = Polling && m.HasSession;

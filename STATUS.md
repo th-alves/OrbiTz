@@ -752,3 +752,18 @@ Com um relógio correndo, a pílula recolhida mostrava um anel pequeno à direit
 - ✅ **Harness:** `--shot <pasta> --edges` grava `folha-borda.png` e `folha-gota.png`; `--bench N --live-watch` e `--bench N --live-pomo` medem a borda na ilha recolhida.
 - ✅ **Medido:** Cronômetro na borda, 30 quadros/s, CPU 0,6%, trabalho p95 0,03 ms, 0,39 MB/s alocados. Pomodoro, 0 quadros entre um tique e outro.
 - ⚠️ **Não verificado:** clique e arraste com o mouse de verdade, fim real de um timer com o balão na tela, segundo monitor com outro DPI.
+
+## Etapa 88 — Ajustes refeitos: 14 páginas, busca e uma linha só
+
+As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror em dois lugares) e quase toda mudança refazia a ilha inteira. A janela foi reescrita em `Ui/Settings/*`.
+
+- ✅ **Organização:** três grupos na barra lateral. Ilha: Aparência, Movimento, Comportamento, Ilha recolhida. Conteúdo: Módulos, Foco e timers, Mídia e som, Notificações, Integrações. Aplicativo: Geral, Atalhos e rotinas, Jogos e energia, Privacidade e dados, Diagnóstico.
+- ✅ **Busca (`Core/SettingsSearch.cs`):** Ctrl+F procura em todas as páginas, sem acento. Enter leva à opção e pisca a linha.
+- ✅ **Visual:** toda opção é a mesma linha (título, ajuda, controle à direita). O que depende de outra opção fica apagado e diz por quê. A Aparência abre com uma prévia da ilha que muda junto com as escolhas.
+- ✅ **Atalhos (`Core/Hotkeys.cs`):** grava-se apertando a combinação. A tela diz se está ativo, inválido ou em uso por outro programa; antes a falha era silenciosa.
+- ✅ **Ilha recolhida:** música, vídeo e timers ficam sempre à vista. Um compromisso chegando escondia os dois por até 10 minutos; agora vira aviso e só ocupa a ilha quando ela está livre (`IslandWindow.PickLive`).
+- ✅ **Corrigido:** a cidade do clima não era salva; `Ctrl+5` registrava Tab; redefinir fazia voltar a oferta de uma versão recusada; cada ajuste regravava "iniciar com o Windows" no registro; opções de capa e letra só valiam na faixa seguinte; textos que diziam coisas falsas sobre internet, alfinete e atalhos.
+- ✅ **`SettingsChange.Service`:** opção que só um serviço lê não refaz mais a ilha.
+- ✅ **Harness:** `--tab <id>|all`, `--search`, `--win LxA`, `--live-media` e `repouso.txt`.
+- ✅ **Medido:** 0 animações vivas com a janela parada nas 14 páginas; fotos a 100%, 125% e 200% e na janela mínima (940×560) sem corte.
+- ⚠️ **Não verificado:** com mouse e teclado de verdade: arrastar módulos, gravar um atalho, F11, exportar e importar backup, busca de cidade pela rede. Também o aviso de compromisso com música tocando e a troca de monitor.

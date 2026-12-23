@@ -574,18 +574,31 @@ public partial class App : Application
             return;
         }
 
-        // --settings: fotografa a janela de Configurações (útil para conferir abas novas).
+        // --settings: fotografa a janela de Configurações. --tab id|número|all (uma foto por página) · --search "texto".
         if (args.Contains("--settings"))
         {
             int ti = Array.IndexOf(args, "--tab");
-            int tab = ti >= 0 && ti + 1 < args.Length && int.TryParse(args[ti + 1], out var t) ? t : 0;
+            string tab = ti >= 0 && ti + 1 < args.Length ? args[ti + 1] : "0";
+            int qi = Array.IndexOf(args, "--search");
+            string? search = qi >= 0 && qi + 1 < args.Length ? args[qi + 1] : null;
             var sw = SettingsWindow.ShowSingle();
+            // --win 940x560: tamanho da janela de Ajustes (o mínimo é o caso apertado).
+            int wi = Array.IndexOf(args, "--win");
+            if (wi >= 0 && wi + 1 < args.Length && args[wi + 1].Split('x') is { Length: 2 } area
+                && double.TryParse(area[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var winW)
+                && double.TryParse(area[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var winH))
+            { sw.Width = winW; sw.Height = winH; }
             Dispatcher.InvokeAsync(async () =>
             {
+                bool all = tab == "all";
+                foreach (var page in all ? SettingsWindow.PageIds : new[] { tab })
                 try
                 {
-                    sw.SelectTabForShot(tab);
+                    sw.SelectPageForShot(page);
+                    if (search != null) sw.SearchForShot(search);
                     sw.UpdateLayout();
+                    // Espera a entrada da página assentar (e o índice da busca, montado em fatias).
+                    await Task.Delay(search != null ? 900 : 450);
                     // --scroll: rola a aba até uma seção antes do PNG (as abas longas passam da altura da janela).
                     int sc = Array.IndexOf(args, "--scroll");
                     if (sc >= 0 && sc + 1 < args.Length && double.TryParse(args[sc + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var offset))
@@ -608,24 +621,28 @@ public partial class App : Application
                               $"formatting={TextOptions.GetTextFormattingMode(sw)} rendering={TextOptions.GetTextRenderingMode(sw)} " +
                               $"opacity={sw.Opacity:0.##} w={sw.ActualWidth:0.#} h={sw.ActualHeight:0.#}");
                     if (shot.Dump)
-                        Log.Write("dump: " + Shot.DumpTree(root, System.IO.Path.Combine(shot.Dir, "tree-settings-" + tab + ".txt")));
+                        Log.Write("dump: " + Shot.DumpTree(root, System.IO.Path.Combine(shot.Dir, "tree-settings-" + page + ".txt")));
                     // --measure: retângulos dos controles com rótulo, para o script medir a tinta do texto no PNG.
                     if (args.Contains("--measure"))
                     {
                         // O véu de fim de rolagem escurece o pé da aba e falsearia a tinta do texto ali.
                         sw.HideVeilForShot();
                         sw.UpdateLayout();
-                        Log.Write("labels: " + Shot.DumpLabels(root, System.IO.Path.Combine(shot.Dir, "labels-" + tab + ".txt"), shot.EffectiveScale));
+                        Log.Write("labels: " + Shot.DumpLabels(root, System.IO.Path.Combine(shot.Dir, "labels-" + page + ".txt"), shot.EffectiveScale));
                         // Sobra de cada cartão: altura real × altura do conteúdo × folga no fim e nas laterais.
-                        Log.Write("cards: " + Shot.DumpCards(root, System.IO.Path.Combine(shot.Dir, "cards-" + tab + ".txt"), shot.EffectiveScale));
+                        Log.Write("cards: " + Shot.DumpCards(root, System.IO.Path.Combine(shot.Dir, "cards-" + page + ".txt"), shot.EffectiveScale));
                         // Ocupação horizontal de cada linha: faixa vazia à direita é o defeito que o print mostrava.
-                        Log.Write("rows: " + Shot.DumpRows(root, System.IO.Path.Combine(shot.Dir, "rows-" + tab + ".txt"), shot.EffectiveScale));
+                        Log.Write("rows: " + Shot.DumpRows(root, System.IO.Path.Combine(shot.Dir, "rows-" + page + ".txt"), shot.EffectiveScale));
                         // Faces registradas da família embutida: prova de que o peso vem de arquivo estático.
                         Log.Write("faces: " + K.Faces());
                     }
+                    // Janela parada não pode manter animação viva (o log da ferramenta some com a sessão; este fica).
+                    Directory.CreateDirectory(shot.Dir);
+                    File.AppendAllText(System.IO.Path.Combine(shot.Dir, "repouso.txt"),
+                        $"{page}: sinks={MotionHost.SinksCount} assinaturas={MotionHost.RenderSubscriptions} {MotionHost.Active}\n");
                     // --as nome: muda o nome-base do PNG (o mesmo aba fotografada em estados diferentes).
                     int ai = Array.IndexOf(args, "--as");
-                    string baseName = ai >= 0 && ai + 1 < args.Length ? args[ai + 1] : "settings-" + tab;
+                    string baseName = ai >= 0 && ai + 1 < args.Length ? args[ai + 1] + (all ? "-" + page : "") : "settings-" + page;
                     string png = Shot.Save(root, root.ActualWidth, root.ActualHeight, shot.Dir, baseName, shot.EffectiveScale);
                     Log.Write("shot: " + png);
                     // --crop nome:l,t,w,h  (em DIP) → recorte na mesma escala do PNG (diff por painel).
@@ -645,6 +662,7 @@ public partial class App : Application
                             double k = shot.EffectiveScale;
                             var rect = new System.Windows.Int32Rect((int)Math.Round(cx * k), (int)Math.Round(cy * k),
                                 (int)Math.Round(cw * k), (int)Math.Round(ch * k));
+                            if (all) cname += "-" + page;
                             Log.Write("crop: " + Shot.Crop(png, System.IO.Path.Combine(shot.Dir, cname + "@" + shot.Scale.ToString("0.##", CultureInfo.InvariantCulture) + "x.png"), rect));
                         }
                     }
@@ -681,6 +699,14 @@ public partial class App : Application
         {
             Settings.Current.Modules["focus"] = true;
             Svc.Focus.Watch.Start();
+        }
+        // --live-media: uma faixa de mentira tocando, para fotografar a capa e o espectro na pílula.
+        if (args.Contains("--live-media"))
+        {
+            var m = Svc.Media;
+            m.HasSession = m.Playing = true;
+            m.Title = "Faixa de teste"; m.Artist = "TzIsland";
+            m.Cover = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/TzIsland;component/Assets/icon-256.png"));
         }
         // --elapsed N: o relógio de --live-* já nasce com N minutos corridos.
         int el = Array.IndexOf(args, "--elapsed");

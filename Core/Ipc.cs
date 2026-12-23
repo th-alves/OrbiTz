@@ -216,9 +216,17 @@ public static class Autostart
     {
         try
         {
+            var value = $"\"{Environment.ProcessPath}\"";
+            // Chamado a cada ajuste: sem diferença, não escreve no registro.
+            using (var read = Registry.CurrentUser.OpenSubKey(Key))
+            {
+                if (read == null) return;
+                var current = read.GetValue(ValueName);
+                if (on ? Equals(current, value) : current == null) return;
+            }
             using var k = Registry.CurrentUser.OpenSubKey(Key, true);
             if (k == null) return;
-            if (on) k.SetValue(ValueName, $"\"{Environment.ProcessPath}\"");
+            if (on) k.SetValue(ValueName, value);
             else k.DeleteValue(ValueName, false);
         }
         catch (Exception e) { Log.Write(e); }

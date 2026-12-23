@@ -164,6 +164,7 @@ internal static class Native
     public static bool TryParseHotkey(string s, out uint mod, out uint vk)
     {
         mod = 0; vk = 0;
+        if (s == null) return false;
         foreach (var part in s.Split('+', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
         {
             switch (part.ToLowerInvariant())
@@ -173,8 +174,13 @@ internal static class Native
                 case "shift": mod |= 4; break;
                 case "win": mod |= 8; break;
                 default:
-                    if (Enum.TryParse<Key>(part, true, out var k)) vk = (uint)KeyInterop.VirtualKeyFromKey(k);
-                    else return false;
+                    // Só uma tecla. Dígito vira D0–D9: Enum.TryParse<Key>("5") devolveria o VALOR 5 do enum (Tab).
+                    if (vk != 0) return false;
+                    Key k;
+                    if (part.Length == 1 && char.IsAsciiDigit(part[0])) k = Key.D0 + (part[0] - '0');
+                    else if (!char.IsAsciiLetter(part[0]) || part.Contains(',') || !Enum.TryParse(part, true, out k)) return false;
+                    if (!Hotkeys.IsUsableKey(k)) return false;
+                    vk = (uint)KeyInterop.VirtualKeyFromKey(k);
                     break;
             }
         }

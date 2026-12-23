@@ -107,15 +107,7 @@ public static class K
     public const double Gap = 16;         // vão entre cartões (20 px a 125%)
     public static readonly Thickness CardPad = new(Pad, 18.4, Pad, 15.2);
 
-    // ---- Ritmo vertical único das Configurações: um só conjunto de vãos para todos os cartões.
-    // Nenhum cartão escreve o próprio número: quem monta usa estes três e o cartão fecha logo depois do
-    // conteúdo (sobra no fim = CardPad.Bottom, nunca espaço para "preencher" a janela).
     public const double GapLabel = 9.6;   // rótulo → controle, controle → texto de ajuda (12 px)
-    public const double GapRow = 9.6;     // entre linhas do mesmo grupo
-    public const double GapGroup = 16;    // entre grupos do cartão (2× o passo)
-    // Linha que carrega uma chave ou um controle segmentado: o controle tem 30 DIP de altura e o rótulo é centrado
-    // nele, então o respiro das outras linhas (9,6) deixava o texto encostado no controle e na linha de baixo.
-    public const double GapToggle = 16;   // acima de uma linha com chave/segmentos (20 px a 125%)
 
     public static readonly Brush Surface = Elevation(), Stroke = Mk("#12FFFFFF"), StrokeHi = Mk("#1FFFFFFF"),
         // Bordas dos painéis: branco a 15% (medido na referência: a borda do cartão sai #363636 sobre #171717).
@@ -275,32 +267,6 @@ public static class K
 """);
 
     public static TextBox SlimBox(string hint = "") => MakeBox(SlimBoxStyle, hint);
-
-    // Campo numérico compacto (usado ao lado dos sliders das Configurações): o texto fica centralizado na vertical,
-    // sem depender de padding, para nunca ser cortado nem desalinhado.
-    static readonly Style NumBoxStyle = (Style)XamlReader.Parse($$"""
-<Style {{Ns}} TargetType="TextBox">
-  <Setter Property="Foreground" Value="White"/>
-  <Setter Property="CaretBrush" Value="White"/>
-  <Setter Property="SelectionBrush" Value="#55FFFFFF"/>
-  <Setter Property="Background" Value="#FF0E0E10"/>
-  <Setter Property="Template">
-    <Setter.Value>
-      <ControlTemplate TargetType="TextBox">
-        <Border x:Name="bd" Background="{TemplateBinding Background}" CornerRadius="10" BorderBrush="#FF1D1D20" BorderThickness="1" Padding="8,0">
-          <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center" Focusable="False" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Hidden"/>
-        </Border>
-        <ControlTemplate.Triggers>
-          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="bd" Property="BorderBrush" Value="#FF4A4A50"/></Trigger>
-        </ControlTemplate.Triggers>
-      </ControlTemplate>
-    </Setter.Value>
-  </Setter>
-</Style>
-""");
-
-    public static TextBox NumBox(string text = "")
-        => new() { Style = NumBoxStyle, Text = text, Width = 72, Height = 30, FontFamily = Mono, FontSize = 12, TextAlignment = TextAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
 
     // ---------- constructors ----------
 
@@ -735,7 +701,8 @@ public static class SmoothScroll
 public sealed class PillSlider : FrameworkElement, IFrameSink
 {
     /// <summary>Passo das setas; `Jump` é o passo com Shift e o de PageUp/PageDown.</summary>
-    const double Step = 0.02, Jump = 0.10;
+    const double Jump = 0.10;
+    public double KeyStep { get; init; } = 0.02;
 
     double _v;
     bool _drag;
@@ -982,13 +949,13 @@ public sealed class PillSlider : FrameworkElement, IFrameSink
     protected override void OnKeyDown(KeyEventArgs e)
     {
         if (ReadOnly) { base.OnKeyDown(e); return; }
-        double step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? Jump : Step;
+        double step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? Math.Max(Jump, KeyStep) : KeyStep;
         double? to = e.Key switch
         {
             Key.Left or Key.Down => _v - step,
             Key.Right or Key.Up => _v + step,
-            Key.PageDown => _v - Jump,
-            Key.PageUp => _v + Jump,
+            Key.PageDown => _v - Math.Max(Jump, KeyStep),
+            Key.PageUp => _v + Math.Max(Jump, KeyStep),
             Key.Home => 0,
             Key.End => 1,
             _ => null,
@@ -1013,8 +980,8 @@ public sealed class PillSlider : FrameworkElement, IFrameSink
         public bool IsReadOnly => Sl.ReadOnly;
         public double Minimum => 0;
         public double Maximum => 1;
-        public double SmallChange => Step;
-        public double LargeChange => Jump;
+        public double SmallChange => Sl.KeyStep;
+        public double LargeChange => Math.Max(Jump, Sl.KeyStep);
         public void SetValue(double value) => Sl.Apply(value);
     }
 

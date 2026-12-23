@@ -1148,6 +1148,11 @@ static class Program
         SettingsMigrationTests();
         SettingsSubscriberTests();
         LoadToolSessionTests();
+        SettingsSearchTests();
+        HotkeyTests();
+        ResetKeepsVersionsTests();
+        CityNameTests();
+        SettingsWindowTests();
         SoakTests();
         return Report();
     }
@@ -1319,6 +1324,14 @@ static class Program
     static void MediaPillTests()
     {
         Console.WriteLine("mídia: pílula e supressão");
+        Check("música e timer ficam na pílula com compromisso e download chegando",
+            IslandWindow.PickLive(true, true, true, true) == IslandWindow.Live.Both
+            && IslandWindow.PickLive(true, true, false, true) == IslandWindow.Live.Media
+            && IslandWindow.PickLive(true, false, true, true) == IslandWindow.Live.Timer);
+        Check("compromisso e download usam a pílula quando ela está livre",
+            IslandWindow.PickLive(true, false, false, true) == IslandWindow.Live.Agenda
+            && IslandWindow.PickLive(false, false, false, true) == IslandWindow.Live.Download
+            && IslandWindow.PickLive(false, false, false, false) == IslandWindow.Live.None);
         Check("timeline sem sessão retorna posição e duração zero", MediaService.ReadTimeline(null, true) == (0.0, 0.0, false));
         var now = DateTime.Now;
         var timeout = TimeSpan.FromSeconds(30);
@@ -2598,6 +2611,183 @@ static class Program
             Settings.Ephemeral = previousEphemeral;
             AtomicFile.Reset();
             try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    static void SettingsSearchTests()
+    {
+        Console.WriteLine("ajustes: busca");
+        var all = new[]
+        {
+            new SettingEntry("aparencia", "Aparência", "Vidro", "Opacidade", "Peso do vidro", "transparência"),
+            new SettingEntry("movimento", "Movimento", "Animações", "Animações", "Liga as molas", "mola"),
+            new SettingEntry("midia", "Mídia e som", "Sons", "Sons das notificações", "", "volume áudio"),
+            new SettingEntry("midia", "Mídia e som", "Sons", "Volume", "Volume do som das notificações"),
+            new SettingEntry("geral", "Geral", "Inicialização", "Ícone na bandeja", "Perto do relógio", "")
+        };
+        string Titles(string q, int max = 12) => string.Join("|", SettingsSearch.Find(q, all, max).Select(e => e.Title));
+        Check("busca ignora acento e maiúsculas", Titles("ANIMACOES") == "Animações" && Titles("ícone") == "Ícone na bandeja" && Titles("icone") == "Ícone na bandeja");
+        Check("busca exige todas as palavras", Titles("sons notificacoes") == "Sons das notificações|Volume" && Titles("sons bandeja") == "", Titles("sons notificacoes"));
+        Check("título vem antes de palavras-chave", Titles("volume") == "Volume|Sons das notificações", Titles("volume"));
+        Check("palavras-chave vêm antes da ajuda", Titles("mola") == "Animações" && Titles("transparencia") == "Opacidade");
+        Check("começo de palavra vem antes do meio", string.Join("|", SettingsSearch.Find("ban", new[]
+            { new SettingEntry("p", "P", "S", "Urbano"), new SettingEntry("p", "P", "S", "Banner") }).Select(e => e.Title)) == "Banner|Urbano");
+        Check("palavra inteira na palavra-chave vem antes de começo no título", string.Join("|", SettingsSearch.Find("som", new[]
+            { new SettingEntry("p", "P", "S", "Sombra externa"), new SettingEntry("p", "P", "S", "Volume", "", "som áudio") }).Select(e => e.Title)) == "Volume|Sombra externa");
+        Check("empate fica na ordem original e max corta", Titles("sons") == "Sons das notificações|Volume" && Titles("sons", 1) == "Sons das notificações", Titles("sons"));
+        Check("consulta vazia não devolve nada", Titles("") == "" && Titles("   ") == "" && Titles("—") == "");
+    }
+
+    static void HotkeyTests()
+    {
+        Console.WriteLine("ajustes: atalhos");
+        var mods = System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Alt;
+        var keys = new List<System.Windows.Input.Key>
+        {
+            System.Windows.Input.Key.Space, System.Windows.Input.Key.Left, System.Windows.Input.Key.Right, System.Windows.Input.Key.Up,
+            System.Windows.Input.Key.Down, System.Windows.Input.Key.OemComma, System.Windows.Input.Key.OemPlus, System.Windows.Input.Key.OemQuestion,
+            System.Windows.Input.Key.Oem1, System.Windows.Input.Key.Return, System.Windows.Input.Key.PageDown
+        };
+        void Range(System.Windows.Input.Key from, System.Windows.Input.Key to) { for (var k = from; k <= to; k++) keys.Add(k); }
+        Range(System.Windows.Input.Key.D0, System.Windows.Input.Key.D9);
+        Range(System.Windows.Input.Key.A, System.Windows.Input.Key.Z);
+        Range(System.Windows.Input.Key.F1, System.Windows.Input.Key.F24);
+        Range(System.Windows.Input.Key.NumPad0, System.Windows.Input.Key.NumPad9);
+        var broken = keys.Where(k => !Native.TryParseHotkey(Hotkeys.Format(mods, k), out var m, out var vk) || m != 3
+            || vk != (uint)System.Windows.Input.KeyInterop.VirtualKeyFromKey(k)).ToList();
+        Check("Format volta igual pelo TryParseHotkey", broken.Count == 0, string.Join(",", broken));
+        Check("Format escreve os modificadores em ordem e o dígito solto",
+            Hotkeys.Format(mods, System.Windows.Input.Key.Space) == "Ctrl+Alt+Space"
+            && Hotkeys.Format(System.Windows.Input.ModifierKeys.Windows | System.Windows.Input.ModifierKeys.Shift, System.Windows.Input.Key.D5) == "Shift+Win+5");
+        Check("Format recusa sem modificador ou sem tecla",
+            Hotkeys.Format(System.Windows.Input.ModifierKeys.None, System.Windows.Input.Key.A) == ""
+            && Hotkeys.Format(mods, System.Windows.Input.Key.LeftCtrl) == "" && Hotkeys.Format(mods, System.Windows.Input.Key.System) == ""
+            && Hotkeys.Format(mods, System.Windows.Input.Key.None) == "");
+        Check("Ctrl+5 é a tecla 5, não o valor 5 do enum", Native.TryParseHotkey("Ctrl+5", out _, out var five) && five == 0x35, five.ToString());
+        foreach (var text in new[] { null, "", "5", "A", "Ctrl", "Ctrl+53", "Ctrl+A+B", "Ctrl+LeftShift", "Ctrl+None", "Ctrl+Foo", "Ctrl+A,B", "Ctrl+-1" })
+            Check($"atalho inválido recusado: {text ?? "null"}", !Native.TryParseHotkey(text!, out _, out _));
+
+        var calls = 0;
+        bool Ok(uint m, uint vk) { calls++; return true; }
+        Hotkeys.Clear();
+        Check("sem ilha o estado é desconhecido", Hotkeys.StateOf(Hotkeys.Toggle) == HotkeyState.Unknown);
+        Hotkeys.Register(Hotkeys.Toggle, "Ctrl+Alt+Space", true, Ok);
+        Hotkeys.Register(Hotkeys.Capture, "Alt+Ctrl+Space", true, Ok);
+        Check("o segundo atalho igual fica repetido", Hotkeys.StateOf(Hotkeys.Toggle) == HotkeyState.Active
+            && Hotkeys.StateOf(Hotkeys.Capture) == HotkeyState.Repeated && calls == 1);
+        Hotkeys.Clear();
+        Hotkeys.Keep(3, 0x24);
+        Hotkeys.Register(Hotkeys.Toggle, "Ctrl+Alt+Home", true, Ok);
+        Check("atalho igual a um fixo da ilha fica repetido", Hotkeys.StateOf(Hotkeys.Toggle) == HotkeyState.Repeated);
+        Check("combinações do sistema e Shift com letra não viram atalho",
+            Hotkeys.Format(System.Windows.Input.ModifierKeys.Alt, System.Windows.Input.Key.F4) == ""
+            && Hotkeys.Format(System.Windows.Input.ModifierKeys.Alt, System.Windows.Input.Key.Space) == ""
+            && Hotkeys.Format(System.Windows.Input.ModifierKeys.Shift, System.Windows.Input.Key.D) == ""
+            && Hotkeys.Format(System.Windows.Input.ModifierKeys.Shift, System.Windows.Input.Key.F9) == "Shift+F9");
+        Hotkeys.Clear();
+        Hotkeys.Register(Hotkeys.Toggle, "", true, Ok);
+        Hotkeys.Register(Hotkeys.Dictation, "Ctrl+Alt+D", false, Ok);
+        Hotkeys.Register(Hotkeys.Capture, "Ctrl+Alt+N", true, (_, _) => false);
+        Check("vazio, módulo desligado e recusa do Windows", Hotkeys.StateOf(Hotkeys.Toggle) == HotkeyState.Off
+            && Hotkeys.StateOf(Hotkeys.Dictation) == HotkeyState.ModuleOff && Hotkeys.StateOf(Hotkeys.Capture) == HotkeyState.Busy);
+        Hotkeys.Register(Hotkeys.Toggle, "Ctrl+", true, Ok);
+        Check("texto sem tecla fica inválido", Hotkeys.StateOf(Hotkeys.Toggle) == HotkeyState.Invalid);
+        Hotkeys.Clear();
+    }
+
+    static void ResetKeepsVersionsTests()
+    {
+        Console.WriteLine("ajustes: Reset mantém o histórico de versões");
+        bool previousEphemeral = Settings.Ephemeral;
+        try
+        {
+            Settings.Ephemeral = true;
+            Settings.Reset();
+            var s = Settings.Current;
+            (s.LastRunVersion, s.PreviousVersion, s.UpdateHoldVersion, s.UpdateNotifiedTag, s.BannerSeconds) = ("4.1.0", "4.2.0", "4.2.0", "4.2.0", 17);
+            Settings.Reset();
+            var after = Settings.Current;
+            Check("Reset volta as preferências e preserva as versões", after.BannerSeconds == 4 && after.LastRunVersion == "4.1.0"
+                && after.PreviousVersion == "4.2.0" && after.UpdateHoldVersion == "4.2.0" && after.UpdateNotifiedTag == "4.2.0");
+            Settings.Reset();
+        }
+        finally { Settings.Ephemeral = previousEphemeral; }
+    }
+
+    static void CityNameTests()
+    {
+        Console.WriteLine("ajustes: cidade");
+        string city = Settings.Current.City;
+        Check("nome de cidade vazio é não encontrado, sem rede e sem gravar",
+            WeatherService.SetCityAsync("   ") is { IsCompletedSuccessfully: true, Result: CityResult.NotFound } && Settings.Current.City == city);
+    }
+
+    static void SettingsWindowTests()
+    {
+        Console.WriteLine("ajustes: janela (páginas, busca, nomes e inscrições)");
+        if (Application.Current == null) _ = new Application();
+        bool previousEphemeral = Settings.Ephemeral;
+        var shutdown = Application.Current!.ShutdownMode;
+        Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        Settings.Ephemeral = true;
+        SettingsWindow? window = null;
+        try
+        {
+            static Delegate[] Subscribers(string name) => ((Delegate?)typeof(Settings)
+                .GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null))
+                ?.GetInvocationList() ?? Array.Empty<Delegate>();
+            static void Pump() => System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
+                () => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            var kindBefore = Subscribers("ChangedKind");
+
+            window = new SettingsWindow
+            {
+                WindowStartupLocation = WindowStartupLocation.Manual, Left = -30000, Top = -30000,
+                ShowInTaskbar = false, ShowActivated = false
+            };
+            window.Show();
+            var unnamed = new List<string>();
+            void Walk(DependencyObject node, string page)
+            {
+                if (node is System.Windows.UIElement { IsVisible: true, Focusable: true } element
+                    && element is not (ScrollViewer or Window) && System.Windows.Input.KeyboardNavigation.GetIsTabStop(element)
+                    && (element as FrameworkElement)?.TemplatedParent is not Control)
+                {
+                    var peer = System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(element);
+                    if (string.IsNullOrWhiteSpace(System.Windows.Automation.AutomationProperties.GetName(element))
+                        && string.IsNullOrWhiteSpace(peer?.GetName())
+                        && System.Windows.Automation.AutomationProperties.GetLabeledBy(element) == null)
+                        unnamed.Add(page + ":" + element.GetType().Name);
+                }
+                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++) Walk(VisualTreeHelper.GetChild(node, i), page);
+            }
+            foreach (var page in SettingsWindow.PageIds)
+            {
+                window.SelectPageForShot(page);
+                window.UpdateLayout();
+                Pump();
+                Walk(window, page);
+            }
+            var index = window.IndexForTest();
+            Check("há páginas e o índice da busca", SettingsWindow.PageIds.Length > 0 && index.Count > 0);
+            Check("todo item do índice tem página válida e título",
+                index.All(e => SettingsWindow.PageIds.Contains(e.Page) && !string.IsNullOrWhiteSpace(e.PageTitle) && !string.IsNullOrWhiteSpace(e.Title)));
+            var repeated = index.GroupBy(e => (e.Page, e.Section, e.Title)).Where(g => g.Count() > 1).Select(g => $"{g.Key.Page}/{g.Key.Title}").ToList();
+            Check("índice sem duplicata", repeated.Count == 0, string.Join(", ", repeated));
+            Check("todo controle focável tem nome acessível", unnamed.Count == 0, string.Join(", ", unnamed.Distinct()));
+
+            window.Close();
+            window = null;
+            Pump();
+            var left = Subscribers("ChangedKind").Except(kindBefore).Select(d => d.Target?.GetType().Name + "." + d.Method.Name).ToList();
+            Check("fechar os Ajustes solta as inscrições", left.Count == 0, string.Join(", ", left));
+        }
+        catch (Exception ex) { Check("janela de Ajustes abre e percorre as páginas", false, ex.ToString()); }
+        finally
+        {
+            window?.Close();
+            Application.Current.ShutdownMode = shutdown;
+            Settings.Ephemeral = previousEphemeral;
         }
     }
 

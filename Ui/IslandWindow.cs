@@ -137,7 +137,15 @@ public sealed partial class IslandWindow : Window, IFrameSink
 
     // Mini (collapsed pill): horário ao centro e, nas bordas, a faixa ao vivo — mídia (capa + espectro) e/ou
     // timer em andamento (tempo pequeno à esquerda; o andamento é a borda laranja, ver _edge).
-    enum Live { None, Media, Timer, Both, Download, Agenda }
+    internal enum Live { None, Media, Timer, Both, Download, Agenda }
+
+    /// <summary>
+    /// O que a pílula mostra. Música e timer ficam sempre à vista: um compromisso chegando só ocupa a faixa quando ela
+    /// está livre (senão vira aviso, ver TellAgenda) e o download vira a linha fina embaixo.
+    /// </summary>
+    internal static Live PickLive(bool agenda, bool media, bool timer, bool download)
+        => media && timer ? Live.Both : media ? Live.Media : timer ? Live.Timer
+         : agenda ? Live.Agenda : download ? Live.Download : Live.None;
     readonly Grid _miniLive = new() { Opacity = 0, IsHitTestVisible = false };
     readonly StackPanel _liveL = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18, 0, 0, 0) };
     readonly StackPanel _liveR = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
@@ -179,7 +187,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     MotionHandle? _dlSweep;
     readonly TextBlock _aTitle = K.T("", 12.5, Brushes.White, true), _aTime = K.Num("", 12.5, K.Orange);
     readonly Border _aIcon = new() { VerticalAlignment = VerticalAlignment.Center };
-    string _agendaKey = ""; bool _agendaSoon;
+    string _agendaKey = "", _agendaTold = ""; bool _agendaSoon;
 
     // HUD de gestos (volume / play / faixa) dentro da pílula recolhida
     readonly Grid _hud = new() { Opacity = 0, IsHitTestVisible = false, Background = new SolidColorBrush(Color.FromArgb(244, 15, 15, 17)) };
@@ -922,18 +930,36 @@ public sealed partial class IslandWindow : Window, IFrameSink
 
     void RegisterHotkeys()
     {
-        if (_hwnd == IntPtr.Zero || Settings.Ephemeral || RenderOnly) return;
+        if (_hwnd == IntPtr.Zero || Settings.Ephemeral || RenderOnly || _hotkeysPaused) return;
         Native.UnregisterHotKey(_hwnd, 1); Native.UnregisterHotKey(_hwnd, 2); Native.UnregisterHotKey(_hwnd, 3);
         Native.UnregisterHotKey(_hwnd, 5); Native.UnregisterHotKey(_hwnd, 6);
+        var before = (Toggle: Hotkeys.StateOf(Hotkeys.Toggle), Dictation: Hotkeys.StateOf(Hotkeys.Dictation), Capture: Hotkeys.StateOf(Hotkeys.Capture));
+        Hotkeys.Clear();
+        Hotkeys.Keep(0x0002 | 0x0004, 0x4D);
+        Hotkeys.Keep(0x0002 | 0x0001, 0x24);
         Native.RegisterHotKey(_hwnd, 3, 0x0002 | 0x0004 | 0x4000, 0x4D);   // Ctrl+Shift+M: medidor de quadro
         // Ctrl+Alt+Home: traz a ilha de volta. Fixo de propósito — é a saída de emergência de quem arrastou a ilha
         // para um monitor que sumiu, e precisa existir mesmo com o ícone da bandeja oculto.
         Native.RegisterHotKey(_hwnd, 5, 0x0002 | 0x0004 | 0x4000, 0x24);
         SyncPaletteHotkey();
-        if (Native.TryParseHotkey(S.ToggleHotkey, out var m1, out var k1)) Native.RegisterHotKey(_hwnd, 1, m1 | 0x4000, k1);
-        if (S.IsOn("dictation") && Native.TryParseHotkey(S.DictationHotkey, out var m2, out var k2)) Native.RegisterHotKey(_hwnd, 2, m2 | 0x4000, k2);
-        // Captura rápida: não depende de módulo ligado; só falha (em silêncio) se o atalho estiver ocupado.
-        if (Native.TryParseHotkey(S.CaptureHotkey, out var m3, out var k3)) Native.RegisterHotKey(_hwnd, 6, m3 | 0x4000, k3);
+        Hotkeys.Register(Hotkeys.Toggle, S.ToggleHotkey, true,
+            (mod, vk) => Native.RegisterHotKey(_hwnd, 1, mod | 0x4000, vk), before.Toggle);
+        Hotkeys.Register(Hotkeys.Dictation, S.DictationHotkey, S.IsOn("dictation"),
+            (mod, vk) => Native.RegisterHotKey(_hwnd, 2, mod | 0x4000, vk), before.Dictation);
+        // Captura rápida: não depende de módulo ligado.
+        Hotkeys.Register(Hotkeys.Capture, S.CaptureHotkey, true,
+            (mod, vk) => Native.RegisterHotKey(_hwnd, 6, mod | 0x4000, vk), before.Capture);
+    }
+
+    bool _hotkeysPaused;
+
+    /// <summary>Ver <see cref="Hotkeys.Record"/>. Os fixos (medidor e resgate) continuam valendo.</summary>
+    internal void PauseHotkeys(bool on)
+    {
+        if (_hotkeysPaused == on || _hwnd == IntPtr.Zero) return;
+        _hotkeysPaused = on;
+        if (!on) { RegisterHotkeys(); return; }
+        Native.UnregisterHotKey(_hwnd, 1); Native.UnregisterHotKey(_hwnd, 2); Native.UnregisterHotKey(_hwnd, 6);
     }
 
     /// <summary>
@@ -1745,6 +1771,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         ScheduleTick();
     }
 
+    bool _coverColorOn = Settings.Current.DynamicCoverColor;
+
     void OnSettingsChanged(SettingsChange kind)
     {
         // Granular: arrastar um slider de tamanho não reconstrói a barra nem mata animações.
@@ -1754,6 +1782,15 @@ public sealed partial class IslandWindow : Window, IFrameSink
             _lastIntensity = S.MotionIntensity;
             Dispatcher.InvokeAsync(PreviewAnim, DispatcherPriority.Background);
         }
+        if (S.DynamicCoverColor != _coverColorOn)
+        {
+            // A cor da capa só era recalculada na faixa seguinte.
+            _coverColorOn = S.DynamicCoverColor;
+            Svc.Media.RefreshAccent();
+            ApplyAccent();
+        }
+        // Só serviços leem: a ilha não se refaz. A faixa recolhida ainda lê agenda e download.
+        if ((kind & ~SettingsChange.Service) == 0) { RefreshMini(); return; }
         if ((kind & (SettingsChange.Layout | SettingsChange.Look | SettingsChange.Behavior)) != 0) ApplySettings();
         if ((kind & (SettingsChange.Layout | SettingsChange.Behavior)) != 0) Place();
         if ((kind & SettingsChange.Behavior) != 0) { CheckFullscreen(); ResetEyesSchedule(); }
@@ -1927,7 +1964,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     const double LiquidSaturation = 1.35;
 
     /// <summary>Borda do Liquid Glass: realce especular no canto superior esquerdo, fraco no meio e suave na base direita.</summary>
-    static Brush SpecularRim(byte alpha) => new LinearGradientBrush(
+    internal static Brush SpecularRim(byte alpha) => new LinearGradientBrush(
         new GradientStopCollection
         {
             new GradientStop(Color.FromArgb(alpha, 255, 255, 255), 0),
@@ -2107,7 +2144,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
         }
     }
 
-    void OpenSettings() { var w = SettingsWindow.ShowSingle(); w.Activate(); }
+    void OpenSettings() => OpenSettings(null);
+    /// <summary>Abre os Ajustes, opcionalmente numa página (ids de <c>SettingsWindow.PageIds</c>).</summary>
+    internal void OpenSettings(string? page) => SettingsWindow.ShowSingle(page).Activate();
 
     internal static string NavId(string id) => id == "files" ? "clipboard" : id;
 
@@ -3600,14 +3639,13 @@ public sealed partial class IslandWindow : Window, IFrameSink
         var ag = AgendaNow();
         var dm = Svc.Downloads;
         bool dl = S.ShowDownloadProgress && S.WatchDownloads && (dm.Active || dm.JustFinished);
-        // prioridade: compromisso chegando > mídia/timer > download (que ainda aparece como linha fina embaixo quando há mídia/timer)
-        var mode = ag != null ? Live.Agenda : media && timer ? Live.Both : media ? Live.Media : timer ? Live.Timer : dl ? Live.Download : Live.None;
+        var mode = PickLive(ag != null, media, timer, dl);
         UpdateAgenda(ag);
+        if (ag != null) TellAgenda(ag.Value.ev, mode);
         UpdateDownload(dl);
 
         if (mode is Live.Media or Live.Both) UpdateLiveArt();
         _miniEq.Playing = media;
-        // A borda depende só de haver timer, não da faixa: com compromisso na pílula ela continua.
         bool animateEdge = S.Animate && !RenderOnly;
         if (info == null) _edge.Clear(animateEdge);
         else
@@ -3694,6 +3732,20 @@ public sealed partial class IslandWindow : Window, IFrameSink
             _aTime.Foreground = soon ? K.Orange : K.Dim;
         }
         _aTime.Text = left.TotalSeconds <= 0 ? "agora" : left.TotalMinutes > 5 ? $"em {Math.Ceiling(left.TotalMinutes)} min" : "em " + K.Fmt(TimeSpan.FromSeconds(Math.Ceiling(left.TotalSeconds)));
+    }
+
+    /// <summary>
+    /// Com a pílula ocupada por música ou timer, o compromisso é avisado uma vez por banner. Vale mesmo no Não perturbar:
+    /// é o alerta que o próprio usuário configurou, como o alarme do Timer.
+    /// </summary>
+    void TellAgenda(CalEvent ev, Live mode)
+    {
+        // À vista na própria pílula não conta como avisado: a música pode começar e tomar o lugar.
+        if (mode == Live.Agenda || RenderOnly || _agendaTold == _agendaKey) return;
+        _agendaTold = _agendaKey;
+        string title = _aTitle.Text, text = $"Começa às {ev.Start:HH:mm}.";
+        // Fora desta passada: o banner muda o estado da ilha, e aqui a faixa ainda está sendo montada.
+        Dispatcher.InvokeAsync(() => Hub.Notify("Agenda", title, text, important: true, bypassDnd: true), DispatcherPriority.Background);
     }
 
     // ---------------- Download ao vivo ----------------
@@ -3941,7 +3993,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         try
         {
             var h = Native.GetForegroundWindow();
-            if (h == IntPtr.Zero || h == _hwnd) return false;
+            if (h == IntPtr.Zero || h == _hwnd || SettingsWindow.IsWindow(h)) return false;   // F11 nos Ajustes não é um jogo
             var sb = new System.Text.StringBuilder(64);
             Native.GetClassName(h, sb, 64);
             if (ShellClasses.Contains(sb.ToString())) return false;      // área de trabalho e barra de tarefas não contam
@@ -4175,6 +4227,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         {
             for (int id = 1; id <= 6; id++) Native.UnregisterHotKey(_hwnd, id);   // 1/2 atalhos, 3 medidor, 4 paleta, 5 centralizar, 6 captura
             try { Native.RemoveClipboardFormatListener(_hwnd); } catch { }
+            if (!RenderOnly) Hotkeys.Clear();
         }
         try { _shadowWin?.Close(); } catch { }
         _shadowWin = null;

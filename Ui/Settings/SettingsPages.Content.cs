@@ -1,0 +1,426 @@
+using System.Windows.Automation;
+
+namespace TzIsland;
+
+/// <summary>Grupo CONTEÚDO: módulos, foco, mídia, notificações e integrações.</summary>
+sealed partial class SettingsPage
+{
+    // ---------------- Módulos ----------------
+
+    static readonly DragGroup ModuleDrag = new("TzIsland.Module", Modules.Order, Modules.Commit, Modules.MoveTo, Modules.Move,
+        "cima", "baixo", "o topo");
+
+    public void ModulesPage()
+    {
+        var section = Section("Ordem e módulos");
+        var preview = new WrapPanel();
+        var caption = K.T("Prévia da barra", 12, K.Label, true);
+        caption.Margin = new Thickness(0, 0, 0, 8);
+        var bar = new StackPanel();
+        bar.Children.Add(caption);
+        bar.Children.Add(preview);
+        string names = string.Join(" ", Modules.All.Select(m => Modules.Title(m.Id)));
+        Row(section, "", keys: "barra ícones prévia " + names, searchTitle: "Prévia da barra").Below(bar);
+
+        var tiles = new Grid { Margin = new Thickness(-4, 0, -4, 0) };
+        var list = Row(section, "Módulos na barra",
+            "Arraste para ordenar, ou use o botão direito e as setas do teclado. Desligados não gastam CPU nem memória.",
+            null, "arrastar ordem câmera espelho ditado " + names);
+        list.Below(tiles);
+
+        // "Desfazer": o gesto já terminou, então a volta precisa de um botão.
+        Action? undo = null;
+        var message = K.T("", 12, K.Label);
+        message.VerticalAlignment = VerticalAlignment.Center;
+        message.Margin = new Thickness(0, 0, 12, 0);
+        AutomationProperties.SetLiveSetting(message, AutomationLiveSetting.Polite);
+        var undoRow = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed };
+        undoRow.Children.Add(message);
+        undoRow.Children.Add(SettingsUi.MakeButton("Desfazer", () =>
+        {
+            undoRow.Visibility = Visibility.Collapsed;
+            if (!Dead) undo?.Invoke();
+        }));
+        list.Below(undoRow);
+        void ShowUndo(string text, Action back)
+        {
+            message.Text = text;
+            undo = back;
+            undoRow.Visibility = Visibility.Visible;
+        }
+
+        string drawn = "";
+        string Signature() => string.Join(",", Modules.Order().Select(id => id + (S.IsOn(id) ? "+" : "-")));
+        void Preview()
+        {
+            preview.Children.Clear();
+            var on = Modules.Order().Where(S.IsOn).ToList();
+            if (on.Count == 0) preview.Children.Add(K.T("Nenhum módulo ligado: a barra da ilha fica só com a engrenagem.", 12, K.Label));
+            foreach (var id in on) preview.Children.Add(ModuleChip(id));
+        }
+        void Fill()
+        {
+            if (Dead) return;
+            string now = Signature();
+            if (now == drawn) return;
+            drawn = now;
+            // Mover pelo teclado mantém o foco no cartão movido.
+            string? focused = tiles.IsKeyboardFocusWithin ? FocusedModule() : null;
+            Preview();
+            FillTwoColumns(tiles, Modules.Order().ToList(), id => ModuleTile(id, Fill, () => { drawn = Signature(); Preview(); }));
+            if (focused == null) return;
+            tiles.UpdateLayout();
+            tiles.Children.OfType<FrameworkElement>().FirstOrDefault(c => (string)c.Tag == focused)?.Focus();
+        }
+        static string? FocusedModule()
+        {
+            for (var d = Keyboard.FocusedElement as DependencyObject; d != null; d = VisualTreeHelper.GetParent(d))
+                if (d is Border { Tag: string id }) return id;
+            return null;
+        }
+        _syncs.Add(Fill);
+
+        // Só com a página na árvore: o DragList procura o ScrollViewer no momento em que é ligado.
+        bool attached = false;
+        tiles.Loaded += (_, _) =>
+        {
+            if (attached) return;
+            attached = true;
+            DragList.Attach(tiles, ModuleDrag, false, DragList.Tint, Fill,
+                before => ShowUndo("Ordem da barra alterada.", () => { ModuleDrag.Commit(before); Fill(); }));
+        };
+
+        Row(section, "Restaurar ordem padrão", "Os módulos ligados continuam ligados.", SettingsUi.MakeButton("Restaurar", () =>
+        {
+            var before = Modules.Order().ToList();
+            S.NavOrder = Modules.All.Select(m => m.Id).ToList();
+            Changed(SettingsChange.Modules);
+            ShowUndo("Ordem padrão restaurada.", () => { ModuleDrag.Commit(before); Fill(); });
+        }), "barra voltar");
+    }
+
+    static FrameworkElement ModuleGlyph(string id, double size, Brush tone)
+        => id == "ai" ? Brand.Sparkle(size, tone) : Ico.Module(id, size, tone, 1.7);
+
+    static Border ModuleChip(string id)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        row.Children.Add(ModuleGlyph(id, 12, K.Label).Vc());
+        var name = K.Lbl(Modules.Title(id), 12, K.Label, true);
+        name.Margin = new Thickness(6, 0, 0, 0);
+        row.Children.Add(name);
+        return new Border
+        {
+            Height = 26, Background = K.Raised, BorderBrush = K.Stroke, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(8), Padding = new Thickness(9, 0, 10, 0), Margin = new Thickness(0, 0, 6, 6), Child = row
+        };
+    }
+
+    /// <summary>Duas colunas iguais; a célula sozinha na última linha ocupa as duas.</summary>
+    static void FillTwoColumns(Grid g, IReadOnlyList<string> ids, Func<string, FrameworkElement> make)
+    {
+        g.Children.Clear();
+        g.ColumnDefinitions.Clear();
+        g.RowDefinitions.Clear();
+        for (int c = 0; c < 2; c++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        for (int r = 0; r < (ids.Count + 1) / 2; r++) g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        for (int i = 0; i < ids.Count; i++)
+        {
+            var el = make(ids[i]);
+            Grid.SetRow(el, i / 2);
+            Grid.SetColumn(el, i % 2);
+            if (i == ids.Count - 1 && ids.Count % 2 == 1) Grid.SetColumnSpan(el, 2);
+            g.Children.Add(el);
+        }
+    }
+
+    /// <summary>
+    /// Cartão arrastável de um módulo: alça, ícone, nome e interruptor. Quem aceita o drop é a lista
+    /// (<see cref="DragList"/>), não o cartão. Desligado, continua no lugar para não pular ao ser religado.
+    /// </summary>
+    Border ModuleTile(string id, Action refresh, Action toggled)
+    {
+        string title = Modules.Title(id);
+        var g = K.Cols("auto", "auto", "*", "auto");
+        var grip = Ico.Make("grip", 14, K.Faint, 2).M(0, 0, 8, 0).Vc();
+        grip.Cursor = Cursors.SizeAll;
+        grip.ToolTip = "Arraste para mudar a ordem";
+        var badge = new Border
+        {
+            Width = 24, Height = 24, CornerRadius = new CornerRadius(8), Background = K.CardStrong,
+            Margin = new Thickness(0, 0, 10, 0), Child = ModuleGlyph(id, 15, K.Fg)
+        };
+        var name = K.T(title, 12.8, K.Fg, true);
+        name.TextTrimming = TextTrimming.CharacterEllipsis;
+        name.VerticalAlignment = VerticalAlignment.Center;
+        name.ToolTip = title;
+        var sw = new SwitchToggle { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }.Named(title);
+        sw.SnapTo(S.IsOn(id));
+        var tile = new Border
+        {
+            Height = 40, CornerRadius = new CornerRadius(12), BorderBrush = K.Stroke, BorderThickness = new Thickness(1),
+            Padding = new Thickness(10, 0, 10, 0), Margin = new Thickness(4), Cursor = Cursors.Hand, Tag = id
+        };
+        g.Children.Add(grip);
+        g.Children.Add(badge.At(col: 1));
+        g.Children.Add(name.At(col: 2));
+        g.Children.Add(sw.At(col: 3));
+        tile.Child = g;
+
+        void Paint()
+        {
+            tile.Background = sw.IsOn ? K.Raised : K.Bg;
+            name.Foreground = sw.IsOn ? K.Fg : K.Muted;
+        }
+        Paint();
+        sw.Toggled += on =>
+        {
+            S.Modules[id] = on;
+            Paint();
+            toggled();
+            Changed(SettingsChange.Modules);
+        };
+
+        DragList.DragSource(tile, ModuleDrag, id, src => Inside<SwitchToggle>(src));
+        tile.Focusable = true;
+        tile.FocusVisualStyle = K.Ring;
+        AutomationProperties.SetName(tile, title);
+        tile.IsKeyboardFocusedChanged += (_, _) => DragList.Tint(tile, tile.IsKeyboardFocused);
+        tile.KeyDown += (_, e) =>
+        {
+            int step = e.Key is Key.Up or Key.Left ? -1 : e.Key is Key.Down or Key.Right ? +1 : 0;
+            if (step == 0) return;
+            e.Handled = true;
+            ModuleDrag.Move(id, step);
+            tile.Dispatcher.BeginInvoke(() => refresh());
+        };
+
+        var menu = new ContextMenu();
+        menu.Items.Add(Item("Mover para " + ModuleDrag.Up, () => { ModuleDrag.Move(id, -1); refresh(); }));
+        menu.Items.Add(Item("Mover para " + ModuleDrag.Down, () => { ModuleDrag.Move(id, +1); refresh(); }));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Mover para " + ModuleDrag.First, () => { ModuleDrag.MoveTo(id, 0); refresh(); }));
+        tile.ContextMenu = menu;
+        return tile;
+    }
+
+    static MenuItem Item(string text, Action click)
+    {
+        var m = new MenuItem { Header = text };
+        m.Click += (_, _) => click();
+        return m;
+    }
+
+    /// <summary>O clique começou dentro de um controle com comportamento próprio?</summary>
+    static bool Inside<T>(object? source) where T : DependencyObject
+    {
+        for (var d = source as DependencyObject; d != null;
+             d = d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+            if (d is T) return true;
+        return false;
+    }
+
+    // ---------------- Foco e timers ----------------
+
+    public void FocusPage()
+    {
+        var pomodoro = Section("Pomodoro");
+        var d = new AppSettings();
+        Slider(pomodoro, "Foco", "", 5, 90, () => S.FocusMinutes, v => S.FocusMinutes = (int)v, d.FocusMinutes, "min",
+            SettingsChange.Service, keys: "duração pomodoro");
+        Slider(pomodoro, "Pausa curta", "", 1, 30, () => S.ShortBreakMinutes, v => S.ShortBreakMinutes = (int)v, d.ShortBreakMinutes, "min",
+            SettingsChange.Service, keys: "duração pomodoro");
+        Slider(pomodoro, "Pausa longa", "", 5, 60, () => S.LongBreakMinutes, v => S.LongBreakMinutes = (int)v, d.LongBreakMinutes, "min",
+            SettingsChange.Service, keys: "duração pomodoro");
+        Slider(pomodoro, "Ciclos até a pausa longa", "", 2, 8, () => S.SessionsBeforeLongBreak, v => S.SessionsBeforeLongBreak = (int)v,
+            d.SessionsBeforeLongBreak, "", SettingsChange.Service, keys: "sessões pomodoro");
+        Switch(pomodoro, "Avançar fase automaticamente", "A pausa e o próximo foco começam sozinhos.",
+            () => S.AutoStartNextPhase, v => S.AutoStartNextPhase = v, SettingsChange.Service, "pomodoro");
+
+        var quiet = Section("Durante o foco");
+        Switch(quiet, "Não perturbar durante o foco",
+            "Os avisos ficam no Inbox e você recebe um resumo no fim. Alarmes do Timer e o fim do foco aparecem normalmente.",
+            () => S.FocusDnd, v => { S.FocusDnd = v; Hub.EvaluateDnd(); }, SettingsChange.Service, "silêncio dnd notificações");
+    }
+
+    // ---------------- Mídia e som ----------------
+
+    public void MediaAndSound()
+    {
+        var media = Section("Mídia");
+        Switch(media, "Fundo com a arte do álbum", "A capa, desfocada, vira o fundo da página de Mídia.",
+            () => S.MediaBlurBackground, v => S.MediaBlurBackground = v, SettingsChange.Service, "capa desfoque vidro");
+        Switch(media, "Capa inteira", "Mostra a capa sem cortar; imagens altas ou muito largas ficam com faixas.",
+            () => S.CoverContain, v => S.CoverContain = v, SettingsChange.Service, "arte thumbnail");
+        Switch(media, "Cor da capa no espectro", "O espectro e a barra de progresso usam a cor da capa.",
+            () => S.DynamicCoverColor, v => S.DynamicCoverColor = v, SettingsChange.Service, "cor dinâmica");
+        Switch(media, "Letras sincronizadas",
+            "Busca no LRCLIB com a página de Mídia aberta. São enviados título, artista, álbum e duração da faixa.",
+            () => S.LyricsEnabled, v => S.LyricsEnabled = v, SettingsChange.Service, "música lrclib internet");
+
+        var sound = Section("Sons");
+        Switch(sound, "Sons das notificações", "", () => S.SoundsEnabled, v => S.SoundsEnabled = v, SettingsChange.Service, "som áudio");
+        Slider(sound, "Volume", "", 5, 100, () => Math.Round(S.SoundVolume * 100), v => S.SoundVolume = v / 100,
+            Math.Round(new AppSettings().SoundVolume * 100), "%", SettingsChange.Service, keys: "som áudio", when: () => S.SoundsEnabled);
+        var test = Row(sound, "Testar som", "Toca o alarme no volume escolhido.",
+            SettingsUi.MakeButton("Tocar", () => { _win.Flush(); SoundFx.Alarm(); }), "som alarme volume");
+        _syncs.Add(() => test.SetActive(S.SoundsEnabled));
+    }
+
+    // ---------------- Notificações ----------------
+
+    public void Notifications()
+    {
+        var alerts = Section("Avisos");
+        Switch(alerts, "Mostrar avisos na ilha", "A ilha se abre um pouco quando algo chega.",
+            () => S.BannerEnabled, v => S.BannerEnabled = v, SettingsChange.Service, "banner notificação");
+        Slider(alerts, "Duração do aviso", "", 2, 12, () => S.BannerSeconds, v => S.BannerSeconds = v, new AppSettings().BannerSeconds, "s",
+            SettingsChange.Service, keys: "banner tempo", when: () => S.BannerEnabled, decimals: 1);
+        Switch(alerts, "Mostrar o conteúdo do aviso", "Desligado, o texto da mensagem não aparece na tela.",
+            () => S.NotificationPreview, v => S.NotificationPreview = v, SettingsChange.Service, "privacidade prévia");
+
+        var windows = Section("Windows");
+        var listen = Switch(windows, "Receber avisos do Windows", "", () => S.ListenWindowsNotifications, v => S.ListenWindowsNotifications = v,
+            SettingsChange.Service, "central de notificações");
+        void Status() => listen.SetHelp("Estado: " + Svc.WinNotifs.Status);
+        void Later() => listen.Dispatcher.BeginInvoke(() => Status());
+        _syncs.Add(Status);
+        _show.Add(() => { Svc.WinNotifs.StatusChanged += Later; Status(); });
+        _hide.Add(() => Svc.WinNotifs.StatusChanged -= Later);
+
+        var quiet = Section("Não perturbar");
+        Switch(quiet, "Enquanto o microfone estiver em uso",
+            "Em chamadas, os avisos ficam retidos e chegam num resumo. Depende de monitorar o microfone, em Privacidade e dados.",
+            () => S.MicDnd, v => { S.MicDnd = v; Hub.EvaluateDnd(); }, SettingsChange.Service, "reunião silêncio", () => S.MonitorMicrophone);
+        Row(quiet, "Durante o foco", "A opção fica junto do Pomodoro.",
+            SettingsUi.MakeButton("Abrir Foco e timers", () => _win.OpenPage("foco")), "pomodoro silêncio");
+    }
+
+    // ---------------- Integrações ----------------
+
+    public void Integrations()
+    {
+        CitySection();
+
+        var calendars = Section("Calendários");
+        var ics = Field("Endereços de calendários, um por linha", () => string.Join("\n", S.IcsUrls),
+            v => S.IcsUrls = v.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList(), multiline: true);
+        Row(calendars, "Endereços .ics", "Um endereço iCalendar por linha. Grava ao sair do campo.", keys: "agenda ical google outlook").Below(ics);
+
+        var agents = Section("Agentes de IA");
+        var endpoints = Field("Agentes de IA, um por linha no formato Nome|URL", () => string.Join("\n", S.Endpoints.Select(e => e.Name + "|" + e.Url)),
+            v => S.Endpoints = v.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                .Select(l => l.Split('|', 2))
+                .Select(a => new EndpointItem { Name = a[0], Url = a.Length > 1 ? a[1] : a[0] }).ToList(), multiline: true);
+        Row(agents, "Endereços de agentes", "Um por linha, no formato Nome|URL. Exemplo: Ollama Local|http://localhost:11434/v1/models",
+            keys: "ollama endpoint ia").Below(endpoints);
+
+        var folders = Section("Pastas monitoradas");
+        var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var pictures = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        Folder(folders, "Downloads", "Monitorar a pasta Downloads", () => S.WatchDownloads, v => S.WatchDownloads = v,
+            () => S.DownloadsPath, v => S.DownloadsPath = v, Path.Combine(profile, "Downloads"));
+        Folder(folders, "Capturas", "Monitorar capturas de tela", () => S.WatchScreenshots, v => S.WatchScreenshots = v,
+            () => S.ScreenshotsPath, v => S.ScreenshotsPath = v, Path.Combine(pictures, "Screenshots"));
+
+        var speech = Section("Ditado");
+        var language = Field("Idioma do ditado", () => S.DictationLanguage, v => S.DictationLanguage = v.Trim());
+        language.Width = 140;
+        Row(speech, "Idioma do ditado", "Código do idioma, por exemplo pt-BR ou en-US.", language, "idioma voz fala");
+    }
+
+    void CitySection()
+    {
+        var weather = Section("Clima");
+        var city = K.Box("Nome da cidade");
+        city.Width = 220;
+        city.Height = 34;
+        city.Padding = new Thickness(12, 0, 12, 0);
+        city.FontSize = K.Snap(13);
+        AutomationProperties.SetName(city, "Cidade");
+        Button save = null!;
+        Action<string> status = _ => { };
+        async void Save()
+        {
+            string name = city.Text.Trim();
+            if (name.Length == 0 || !save.IsEnabled) return;
+            try
+            {
+                save.IsEnabled = false;
+                status("Procurando…");
+                var result = await WeatherService.SetCityAsync(name);
+                if (Dead) return;
+                if (result == CityResult.Ok) city.Text = S.City;
+                status(result switch
+                {
+                    CityResult.Ok => $"Cidade salva: {S.City}.",
+                    CityResult.NotFound => "Cidade não encontrada. Confira a grafia.",
+                    _ => "Sem conexão agora. Tente de novo."
+                });
+            }
+            catch (Exception e)
+            {
+                Log.Write(e);
+                if (!Dead) status("Não foi possível salvar a cidade.");
+            }
+            finally
+            {
+                if (!Dead) save.IsEnabled = true;
+            }
+        }
+        save = SettingsUi.MakeButton("Salvar", Save);
+        save.Margin = new Thickness(8, 0, 0, 0);
+        city.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Save(); } };
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        panel.Children.Add(city);
+        panel.Children.Add(save);
+        Row(weather, "Cidade", "Usada na previsão do tempo. Enter também salva.", panel, "clima tempo localidade");
+        status = weather.Status();
+        _syncs.Add(() => { if (!city.IsKeyboardFocused && city.Text.Length == 0) city.Text = S.City; });
+    }
+
+    void Folder(SettingsSection section, string name, string title, Func<bool> watching, Action<bool> setWatching,
+        Func<string> get, Action<string> set, string standard)
+    {
+        Switch(section, title, "", watching, setWatching, SettingsChange.Service, "pasta arquivos");
+
+        var warn = SettingsUi.Wrapped("Essa pasta não existe neste computador.", 12, K.Orange);
+        warn.Margin = new Thickness(0, 6, 0, 0);
+        warn.Visibility = Visibility.Collapsed;
+        // Vazio volta ao padrão: gravar vazio desligaria a vigilância.
+        var path = Field("Caminho da pasta de " + name, get, v => set(string.IsNullOrWhiteSpace(v) ? standard : v.Trim()));
+        var choose = SettingsUi.MakeButton("Escolher…", () =>
+        {
+            var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Pasta de " + name };
+            if (warn.Visibility != Visibility.Visible) dialog.InitialDirectory = get();
+            if (dialog.ShowDialog(_win) != true || Dead) return;
+            set(dialog.FolderName);
+            Changed(SettingsChange.Service);
+        });
+        AutomationProperties.SetName(choose, "Escolher a pasta de " + name);
+        choose.Margin = new Thickness(8, 0, 0, 0);
+        var line = K.Cols("*", "auto");
+        line.Children.Add(path);
+        line.Children.Add(choose.At(col: 1));
+        var box = new StackPanel();
+        box.Children.Add(line);
+        box.Children.Add(warn);
+        var row = Row(section, "Pasta de " + name, "", null, "caminho pasta");
+        row.Below(box);
+        // Fora da UI e só quando o caminho muda: uma pasta de rede fora do ar demora a responder.
+        string? asked = null;
+        async void Verify()
+        {
+            string now = get();
+            if (now == asked) return;
+            asked = now;
+            try
+            {
+                bool exists = await Task.Run(() => Directory.Exists(now));
+                if (!Dead && now == asked) warn.Visibility = exists ? Visibility.Collapsed : Visibility.Visible;
+            }
+            catch (Exception e) { Log.Write(e); }
+        }
+        _syncs.Add(Verify);
+    }
+}

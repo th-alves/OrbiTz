@@ -367,8 +367,7 @@ public sealed class MediaService
             AppId = s.SourceAppUserModelId ?? "";
             Platform = platform;
             Cover = cover;
-            if (!Settings.Current.DynamicCoverColor || cover == null) Accent = Colors.White;
-            else { _dom ??= CoverColor.Dominant(cover); Accent = _dom.Value; }
+            RefreshAccent();
             ReadPlayback(s);
             _refreshFailed = _playbackFailed = false;
             MarkOk();
@@ -383,6 +382,13 @@ public sealed class MediaService
             }
         }
         Emit();
+    }
+
+    /// <summary>Cor do espectro segundo a capa atual e a opção "Cor da capa".</summary>
+    public void RefreshAccent()
+    {
+        if (!Settings.Current.DynamicCoverColor || Cover is not { } cover) Accent = Colors.White;
+        else { _dom ??= CoverColor.Dominant(cover); Accent = _dom.Value; }
     }
 
     static string Friendly(string? id)
