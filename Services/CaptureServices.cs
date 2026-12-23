@@ -365,7 +365,12 @@ public sealed class DictationService
     public string Text { get; private set; } = "";
     public string Hypothesis { get; private set; } = "";
     public string? Error { get; private set; }
+    public DictationFix Fix { get; private set; }
+    /// <summary>O Windows está baixando o pacote de fala pedido em <see cref="InstallLanguageAsync"/>.</summary>
+    public bool Installing { get; private set; }
     public event Action? Changed;
+    /// <summary>Harness (--dictation-error): a página com o aviso, sem tocar no microfone.</summary>
+    internal void Fixture((string Message, DictationFix Fix) problem) { (Error, Fix) = problem; Changed?.Invoke(); }
     /// <summary>Harness (--demo): texto de mentira, sem microfone.</summary>
     internal void Fixture(string text, string hypothesis) { Text = text; Hypothesis = hypothesis; Listening = true; _ = _requests.Request(true); }
     public Task StartAsync() => Requested ? Task.CompletedTask : StartRequestedAsync();
@@ -374,7 +379,7 @@ public sealed class DictationService
     {
         var token = _requests.Request(true);
         string language = Settings.Current.DictationLanguage;
-        Error = null;
+        Error = null; Fix = DictationFix.None;
         NotifyChanged();
         try { await _requests.Gate.WaitAsync(token).ConfigureAwait(false); }
         catch (OperationCanceledException) { return; }
@@ -383,9 +388,12 @@ public sealed class DictationService
             token.ThrowIfCancellationRequested();
             await StopCoreAsync().ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
+            // Perguntar antes evita a exceção do construtor, e outra variante da mesma língua já serve.
+            string? spoken = DictationHelp.Pick(language, SpeechRecognizer.SupportedTopicLanguages.Select(l => l.LanguageTag));
+            if (spoken == null) { Fail(token, DictationHelp.MissingLanguage(language)); return; }
             var compiling = await CaptureRequests.OnUiAsync(() =>
             {
-                var rec = new SpeechRecognizer(new Windows.Globalization.Language(language));
+                var rec = new SpeechRecognizer(new Windows.Globalization.Language(spoken));
                 _recognition = new Recognition(rec, token);
                 rec.Constraints.Add(new SpeechRecognitionTopicConstraint(SpeechRecognitionScenario.Dictation, "dictation"));
                 return rec.CompileConstraintsAsync().AsTask(token);
@@ -393,7 +401,12 @@ public sealed class DictationService
             var comp = await compiling.ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (comp.Status != SpeechRecognitionResultStatus.Success)
-                throw new InvalidOperationException("Falha ao preparar o reconhecimento: " + comp.Status);
+            {
+                Log.Write("ditado: preparação terminou em " + comp.Status);
+                Fail(token, DictationHelp.Explain(comp.Status, language) ?? ("O reconhecimento de voz não pôde ser preparado. Tente de novo.", DictationFix.None));
+                await StopCoreAsync().ConfigureAwait(false);
+                return;
+            }
             var active = _recognition!;
             active.Session = active.Recognizer.ContinuousRecognitionSession;
             active.Recognizer.HypothesisGenerated += OnHypothesis;
@@ -412,14 +425,51 @@ public sealed class DictationService
         catch (Exception e)
         {
             Log.Write(e);
-            _requests.Failed(token);
+            Fail(token, DictationHelp.Explain(e, language));
             await StopCoreAsync().ConfigureAwait(false);
-            if (_requests.Current(token))
-                Error = (uint)e.HResult == 0x80045509
-                    ? "Ative o reconhecimento de voz online em Configurações do Windows > Privacidade > Fala."
-                    : e.Message;
         }
         finally { _requests.Gate.Release(); NotifyChanged(); }
+    }
+
+    void Fail(CancellationToken token, (string Message, DictationFix Fix) problem)
+    {
+        if (_requests.Current(token)) (Error, Fix) = problem;
+        _requests.Failed(token);
+    }
+
+    /// <summary>
+    /// Pede ao Windows o pacote de fala do idioma escolhido. O download é do próprio Windows (DISM), numa janela que
+    /// mostra o andamento, depois que o usuário aceita o pedido de administrador.
+    /// </summary>
+    public async Task InstallLanguageAsync()
+    {
+        string language = Settings.Current.DictationLanguage;
+        if (Installing || DictationHelp.Capability(language) is not { } capability) return;
+        Installing = true;
+        NotifyChanged();
+        try
+        {
+            string dism = Path.Combine(Environment.SystemDirectory, "dism.exe");
+            var ask = new System.Diagnostics.ProcessStartInfo(dism, $"/Online /Add-Capability /CapabilityName:{capability}") { UseShellExecute = true, Verb = "runas" };
+            // Fora da thread da ilha: a chamada só volta quando o usuário responde ao pedido de administrador.
+            using var setup = await Task.Run(() => System.Diagnostics.Process.Start(ask)).ConfigureAwait(false);
+            if (setup == null) return;
+            await setup.WaitForExitAsync().ConfigureAwait(false);
+            Log.Write($"ditado: instalação de {capability} terminou com {setup.ExitCode}");
+            (Error, Fix) = setup.ExitCode switch
+            {
+                0 => ((string?)null, DictationFix.None),
+                3010 => ("Pacote de fala instalado. Reinicie o computador para usar o ditado.", DictationFix.None),
+                _ => ("O Windows não conseguiu baixar o pacote de fala. Confira a internet e tente de novo.", DictationFix.InstallLanguage)
+            };
+        }
+        catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223) { }     // recusou o pedido de administrador
+        catch (Exception e)
+        {
+            Log.Write(e);
+            (Error, Fix) = ("Não foi possível iniciar a instalação do pacote de fala.", DictationFix.InstallLanguage);
+        }
+        finally { Installing = false; NotifyChanged(); }
     }
 
     bool IsCurrent(Recognition active) => ReferenceEquals(active, _recognition) && _requests.Current(active.Token);
@@ -467,7 +517,16 @@ public sealed class DictationService
             Hypothesis = "";
             // Um timeout só retoma se o pedido vigente ainda for ouvir.
             if (Requested && status == SpeechRecognitionResultStatus.TimeoutExceeded) _ = StartRequestedAsync();
-            else _ = StopAsync();
+            else
+            {
+                // Antes o ditado só parava, sem dizer que a rede caiu ou que o microfone saiu.
+                if (Requested && DictationHelp.Explain(status, Settings.Current.DictationLanguage) is { } problem)
+                {
+                    Log.Write("ditado: a sessão terminou em " + status);
+                    (Error, Fix) = problem;
+                }
+                _ = StopAsync();
+            }
         });
     }
 
