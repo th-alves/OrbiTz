@@ -64,6 +64,16 @@ internal abstract class HomeTile
         return t;
     }
 
+    /// <summary>Título à esquerda e a seta que abre a seção do widget.</summary>
+    protected static Grid SectionHead(string title, string tip, string page, out Button open)
+    {
+        var head = K.Cols("*", "auto");
+        head.Children.Add(K.T(title, 11.5, K.Fg, true).Vc());
+        open = AyaKit.Circle("chevron-right", tip, () => HomePage.Open(page), 20, Brushes.Transparent, K.Dim, 12);
+        head.Children.Add(open.At(col: 1));
+        return head;
+    }
+
     /// <summary>O estilo Ghost centraliza o conteúdo: a linha precisa da largura do botão.</summary>
     protected static void Span(Button button, FrameworkElement content, double inset)
     {
@@ -79,13 +89,12 @@ internal abstract class HomeTile
         "pomodoro" => new PomodoroTile(),
         "tasks" => new TasksTile(),
         "shelf" => new ShelfTile(),
-        "worldclock" => new WorldClockTile(),
+        "files" => new FilesTile(),
+        "agents" => new AgentsTile(),
         "system" => new SystemTile(),
-        "timer" => new QuickTimerTile(),
         "notes" => new NotesTile(),
         "shortcuts" => new ShortcutsTile(),
         "sound" => new SoundTile(),
-        "ambience" => new AmbienceTile(),
         "devices" => new DevicesTile(),
         _ => null
     };
@@ -236,6 +245,10 @@ internal sealed class CalendarTile : HomeTile
     readonly TextBlock _next = K.T("Sem agenda hoje", 11, K.Dim), _sub = K.T("", 10, K.Muted);
     readonly (TextBlock Weekday, TextBlock Number)[] _days = new (TextBlock, TextBlock)[5];
     DateTime _displayedDate;
+    readonly FrameworkElement _add;
+    readonly Button _join;
+    readonly DispatcherTimer _t = new();
+    string _link = "";
 
     public override string Id => "calendar";
 
@@ -263,8 +276,14 @@ internal sealed class CalendarTile : HomeTile
         FK.Focusable(add, "Adicionar tarefa");
         add.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { e.Handled = true; HomePage.OpenTasks(); } };
         bottom.Children.Add(add);
+        _add = add;
+        _join = AyaKit.Pill("Entrar", Join, K.Accent, AyaKit.Soft(K.Accent), 26, 11, 14);
+        _join.HorizontalAlignment = HorizontalAlignment.Left;
+        _join.Visibility = Visibility.Collapsed;
+        bottom.Children.Add(_join.M(0, 6, 0, 0));
         g.Children.Add(bottom.At(row: 2));
         View = g;
+        _t.Tick += (_, _) => Update();
     }
 
     void CreateDays()
@@ -286,8 +305,24 @@ internal sealed class CalendarTile : HomeTile
         }
     }
 
-    protected override void OnStart() => Svc.Calendar.Changed += Update;
-    protected override void OnStop() => Svc.Calendar.Changed -= Update;
+    protected override void OnStart()
+    {
+        Svc.Calendar.Changed += Update;
+        _t.Start();
+    }
+
+    protected override void OnStop()
+    {
+        Svc.Calendar.Changed -= Update;
+        _t.Stop();
+    }
+
+    void Join()
+    {
+        if (!MeetingLink.Allowed(_link)) return;
+        try { Process.Start(new ProcessStartInfo(_link) { UseShellExecute = true }); }
+        catch (Exception e) { Log.Write(e); Hub.Notify("Agenda", "Não foi possível abrir a reunião", _next.Text, false); }
+    }
 
     public override void Preview()
     {
@@ -299,7 +334,9 @@ internal sealed class CalendarTile : HomeTile
 
     public override void Refresh()
     {
-        var today = DateTime.Today;
+        var now = DateTime.Now;
+        var today = now.Date;
+        _t.Interval = AyaHeader.NextMinuteDelay(now);      // "em 5 min" e o botão de entrar mudam com o relógio
         if (_displayedDate != today)
         {
             var month = today.ToString("MMM", AyaKit.Pt).Replace(".", "");
@@ -312,17 +349,34 @@ internal sealed class CalendarTile : HomeTile
             }
             _displayedDate = today;
         }
-        var e = Svc.Calendar.Next();
+        var meeting = MeetingLink.Joinable(Svc.Calendar.Between(now, now + MeetingLink.Early + TimeSpan.FromMinutes(1)), now);
+        Show(meeting ?? Svc.Calendar.Next(), meeting != null, now);
+    }
+
+    internal void Show(CalEvent? e, bool join, DateTime now)
+    {
+        bool leave = _join.IsKeyboardFocused && !join, arrive = _add.IsKeyboardFocused && join;
+        _link = join && e != null ? MeetingLink.Of(e) : "";
+        _join.Visibility = join ? Visibility.Visible : Visibility.Collapsed;
+        _add.Visibility = join ? Visibility.Collapsed : Visibility.Visible;
+        if (leave) _add.Focus();
+        else if (arrive) _join.Focus();
         if (e == null)
         {
             _next.Text = "Sem agenda hoje";
             _sub.Text = "";
+            return;
         }
-        else
-        {
-            _next.Text = e.Title;
-            _sub.Text = (e.Start.Date == today ? "hoje" : e.Start.ToString("dd/MM", AyaKit.Pt)) + (e.AllDay ? "" : " · " + e.Start.ToString("HH:mm", AyaKit.Pt));
-        }
+        _next.Text = e.Title;
+        if (join) AutomationProperties.SetName(_join, "Entrar em " + e.Title);
+        _sub.Text = join ? Countdown(e, now)
+            : (e.Start.Date == now.Date ? "hoje" : e.Start.ToString("dd/MM", AyaKit.Pt)) + (e.AllDay ? "" : " · " + e.Start.ToString("HH:mm", AyaKit.Pt));
+    }
+
+    internal static string Countdown(CalEvent e, DateTime now)
+    {
+        if (now >= e.Start) return "agora · até " + e.End.ToString("HH:mm", AyaKit.Pt);
+        return $"em {Math.Max(1, (int)Math.Ceiling((e.Start - now).TotalMinutes))} min · " + e.Start.ToString("HH:mm", AyaKit.Pt);
     }
 }
 
@@ -471,6 +525,14 @@ internal sealed class PomodoroTile : HomeTile
     readonly Slider _minutes = new() { SmallChange = 1, LargeChange = 5, TickFrequency = 1, IsSnapToTickEnabled = true, Opacity = 0, Cursor = Cursors.Hand };
     bool _syncMinutes;
     FocusPhase? _previewPhase;
+    // Timer rápido: a outra face do mesmo widget.
+    readonly TextBlock _quick = K.Num("00:00", 20, K.Orange);
+    readonly Grid _presets = K.Cols("*", "*", "*");
+    readonly PillSlider _elapsed = new PillSlider { ReadOnly = true, Fill = K.Orange, Height = 12, TrackHeight = 4 }.Named("Progresso do timer");
+    readonly TimerAction _quickAction = new(Svc.Focus.TimerToggle, Svc.Focus.TimerReset);
+    readonly FrameworkElement _pomoFace, _quickFace;
+    readonly Button _toQuick, _toPomo;
+    bool _quickMode;
 
     public override string Id => "pomodoro";
     public override bool WideWhenFirst => true;
@@ -490,7 +552,8 @@ internal sealed class PomodoroTile : HomeTile
         head.Children.Add(countdown.At(col: 1));
         var ctl = K.Cols("*", "auto", "auto");
         ctl.Children.Add(_action);
-        ctl.Children.Add(AyaKit.Circle("clock", "Abrir temporizador", () => IslandWindow.Instance?.OpenFocus(0), 28, K.CardStrong, K.Fg, 15).M(6, 0, 0, 0).At(col: 1));
+        _toQuick = AyaKit.Circle("clock", "Timer rápido", () => Flip(true), 28, K.CardStrong, K.Fg, 15);
+        ctl.Children.Add(_toQuick.M(6, 0, 0, 0).At(col: 1));
         ctl.Children.Add(AyaKit.Circle("timer", "Abrir cronômetro", () => IslandWindow.Instance?.OpenFocus(2), 28, K.CardStrong, K.Fg, 15).M(6, 0, 0, 0).At(col: 2));
         var pomo = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         pomo.Children.Add(head);
@@ -575,7 +638,80 @@ internal sealed class PomodoroTile : HomeTile
             ctl.Children[2].Visibility = e.NewSize.Width < 144 ? Visibility.Collapsed : Visibility.Visible;
             ctl.Children[1].Visibility = e.NewSize.Width < 116 ? Visibility.Collapsed : Visibility.Visible;
         };
-        View = pomo;
+        _toPomo = AyaKit.Pill("‹ Pomodoro", () => Flip(false), K.Dim, K.CardStrong, 22, 10.5, 8);
+        AutomationProperties.SetName(_toPomo, "Voltar ao Pomodoro");
+        _pomoFace = pomo;
+        _quickFace = QuickFace();
+        _quickFace.Visibility = Visibility.Collapsed;
+        View = new Grid { Children = { _pomoFace, _quickFace } };
+    }
+
+    FrameworkElement QuickFace()
+    {
+        var head = K.Cols("*", "auto");
+        _toPomo.HorizontalAlignment = HorizontalAlignment.Left;
+        head.Children.Add(_toPomo.Vc());
+        head.Children.Add(_quick.At(col: 1).Vc());
+        int[] minutes = { 5, 10, 25 };
+        for (int i = 0; i < minutes.Length; i++)
+        {
+            int m = minutes[i];
+            var pill = AyaKit.Pill($"{m}m", () => Begin(m), K.Orange, AyaKit.Soft(K.Orange), 26, 11, 0);
+            pill.Margin = new Thickness(i == 0 ? 0 : 3, 0, i == 2 ? 0 : 3, 0);
+            pill.ToolTip = $"Iniciar timer de {m} minutos";
+            AutomationProperties.SetName(pill, $"Iniciar timer de {m} minutos");
+            _presets.Children.Add(pill.At(col: i));
+        }
+        // Mesma altura da régua do Pomodoro: trocar de face não mexe no que está em volta.
+        var middle = new Grid { Height = 26 };
+        middle.Children.Add(_presets);
+        middle.Children.Add(_elapsed.Vc());
+        var foot = K.Cols("*", "auto");
+        _quickAction.HorizontalAlignment = HorizontalAlignment.Left;
+        foot.Children.Add(_quickAction);
+        foot.Children.Add(AyaKit.Circle("sliders", "Ajustar no temporizador", () => IslandWindow.Instance?.OpenFocus(0), 28, K.CardStrong, K.Fg, 14).At(col: 1));
+        var face = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        face.Children.Add(head);
+        face.Children.Add(middle.M(0, 6, 0, 6));
+        face.Children.Add(foot);
+        return face;
+    }
+
+    void Flip(bool quick, bool focus = true)
+    {
+        if (_quickMode == quick) return;
+        _quickMode = quick;
+        _pomoFace.Visibility = quick ? Visibility.Collapsed : Visibility.Visible;
+        _quickFace.Visibility = quick ? Visibility.Visible : Visibility.Collapsed;
+        bool keys = focus && InputManager.Current.MostRecentInputDevice is KeyboardDevice;
+        Update();
+        if (keys) (quick ? _toPomo : _toQuick).Focus();
+    }
+
+    void Begin(int minutes)
+    {
+        bool keys = _presets.IsKeyboardFocusWithin;
+        Svc.Focus.TimerSet(minutes);
+        Svc.Focus.TimerStart();
+        Update();
+        // As pílulas saem de cena: o foco do teclado passa para o botão de pausar.
+        if (keys && _quickAction.Children.Count > 1) _quickAction.Children[1].Focus();
+    }
+
+    void RefreshQuick()
+    {
+        var timer = Svc.Focus.Timer;
+        bool touched = timer.Touched;
+        string text = FocusService.FormatRemaining(touched ? timer.Remaining : timer.Total);
+        if (_quick.Text != text)
+        {
+            _quick.Text = text;
+            AutomationProperties.SetName(_quick, $"Timer, {text}");
+        }
+        _presets.Visibility = touched ? Visibility.Collapsed : Visibility.Visible;
+        _elapsed.Visibility = touched ? Visibility.Visible : Visibility.Collapsed;
+        _elapsed.Value = 1 - timer.Progress;
+        _quickAction.Set(timer.Running, touched, Active && MotionOn);
     }
 
     static Button Chip(string text, bool focus)
@@ -586,12 +722,18 @@ internal sealed class PomodoroTile : HomeTile
         return button;
     }
 
-    protected override void OnStart() => Svc.Focus.Tick += Update;
+    protected override void OnStart()
+    {
+        Svc.Focus.Tick += Update;
+        // Volta já mostrando o que está correndo; sem nada em curso, fica na face em que o usuário deixou.
+        if (Svc.Focus.Pomo.Running != Svc.Focus.Timer.Running) Flip(Svc.Focus.Timer.Running, false);
+    }
 
     protected override void OnStop()
     {
         Svc.Focus.Tick -= Update;
         _action.Set(Svc.Focus.Pomo.Running, Svc.Focus.Pomo.Touched, false);
+        _quickAction.Set(Svc.Focus.Timer.Running, Svc.Focus.Timer.Touched, false);
     }
 
     void PreviewDuration()
@@ -603,6 +745,7 @@ internal sealed class PomodoroTile : HomeTile
 
     public override void Refresh()
     {
+        if (_quickMode) { RefreshQuick(); return; }
         var pm = Svc.Focus.Pomo;
         if (_previewPhase.HasValue) return;
         _time.Text = K.Fmt(TimeSpan.FromSeconds(Math.Ceiling(Math.Max(0, pm.Remaining.TotalSeconds))));
@@ -709,106 +852,359 @@ internal sealed class TasksTile : HomeTile
     }
 }
 
-internal sealed class ShelfTile : HomeTile
+/// <summary>Uma linha de lista num widget: ícone, texto e uma ação. As linhas são fixas e só trocam de conteúdo.</summary>
+internal sealed class TileRow
 {
-    readonly TextBlock _text = K.T("Nada copiado ainda", 9.5, K.Dim);
+    readonly Border _icon = new() { Width = 14, Height = 14, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock _text = K.T("", 11, K.Fg);
+    string? _mark;
 
-    public override string Id => "shelf";
+    public Button View { get; }
 
-    public ShelfTile()
+    public TileRow(Action click)
     {
-        var box = new Border { Width = 44, Height = 44, HorizontalAlignment = HorizontalAlignment.Center, Child = Ico.Make("clipboard", 24, K.Violet, 1.8) };
-        var label = Heading("Prateleira");
-        _text.HorizontalAlignment = HorizontalAlignment.Center; _text.TextAlignment = TextAlignment.Center;
-        _text.TextWrapping = TextWrapping.NoWrap; _text.TextTrimming = TextTrimming.CharacterEllipsis;
-        var content = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        content.Children.Add(box);
-        content.Children.Add(label.M(0, 8, 0, 0));
-        content.Children.Add(_text.M(0, 4, 0, 0));
-        var shelf = new Button
+        _text.TextTrimming = TextTrimming.CharacterEllipsis;
+        var line = K.Cols("auto", "*");
+        line.Children.Add(_icon);
+        line.Children.Add(_text.At(col: 1).M(8, 0, 0, 0).Vc());
+        View = new Button
         {
-            Style = K.Ghost, Background = K.CardStrong, Tag = new CornerRadius(K.Radius),
-            Cursor = Cursors.Hand, ToolTip = "Abrir Prateleira", Content = content
+            Style = K.Ghost, Height = 26, Padding = new Thickness(0), Margin = new Thickness(0, 0, 0, 2), Background = K.CardStrong,
+            Tag = new CornerRadius(9), Content = line, Cursor = Cursors.Hand
         };
-        FK.Accessible(shelf, "Abrir Prateleira");
-        Interaction.Press(shelf, 0.97);
-        shelf.Click += (_, _) => HomePage.Open("clipboard");
-        View = shelf;
+        // O estilo Ghost centraliza o conteúdo: a linha precisa da largura do botão.
+        View.SizeChanged += (_, e) => { if (e.WidthChanged) line.Width = Math.Max(0, e.NewSize.Width - 16); };
+        Interaction.Press(View, 0.97);
+        View.Click += (_, _) => click();
     }
 
-    protected override void OnStart() => Svc.Clipboard.Changed += Update;
-    protected override void OnStop() => Svc.Clipboard.Changed -= Update;
+    public void Set(string icon, Brush ink, string text, string name, string? tip)
+    {
+        View.Visibility = Visibility.Visible;
+        if (_mark != icon) { _mark = icon; _icon.Child = Ico.Make(icon, 14, ink, 1.8); }
+        if (_text.Text != text) _text.Text = text;
+        FK.Accessible(View, name);
+        View.ToolTip = tip;
+    }
+
+    public void Hide() => View.Visibility = Visibility.Collapsed;
+}
+
+/// <summary>Base dos widgets de lista: título que abre a seção, três linhas e um texto para quando não há nada.</summary>
+internal abstract class ListTile : HomeTile
+{
+    protected const int Rows = 3;
+    protected readonly TileRow[] Lines = new TileRow[Rows];
+    readonly TextBlock _empty = Caption("");
+    readonly StackPanel _none = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly StackPanel _list = new();
+    readonly Button _open;
+
+    protected ListTile(string title, string icon, string page, string tip)
+    {
+        var head = SectionHead(title, tip, page, out _open);
+        for (int i = 0; i < Rows; i++)
+        {
+            int at = i;
+            Lines[i] = new TileRow(() => Pick(at));
+            _list.Children.Add(Lines[i].View);
+        }
+        var mark = Ico.Make(icon, 22, K.Dim, 1.6);
+        mark.HorizontalAlignment = HorizontalAlignment.Center;
+        _empty.TextWrapping = TextWrapping.Wrap;
+        _none.Children.Add(mark);
+        _none.Children.Add(_empty.M(0, 6, 0, 0));
+        var body = new Grid { Height = Rows * 28 };
+        body.Children.Add(_list);
+        body.Children.Add(_none);
+        var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        panel.Children.Add(head);
+        panel.Children.Add(body.M(0, 4, 0, 0));
+        View = panel;
+    }
+
+    protected virtual void Pick(int index) { }
+
+    /// <summary>Com o módulo desligado a seção não abre: a seta e a lista saem de uso.</summary>
+    protected bool ModuleOn() => _open.IsEnabled = Settings.Current.IsOn("clipboard");
+
+    protected void Filled(int count, string empty)
+    {
+        for (int i = count; i < Rows; i++) Lines[i].Hide();
+        _empty.Text = empty;
+        _none.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _list.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
+}
+
+/// <summary>Bandeja de arquivos no Início: soltar em qualquer ponto da ilha guarda; daqui se abre ou se arrasta para fora.</summary>
+internal sealed class FilesTile : ListTile
+{
+    static readonly string[] Pictures = { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp", ".heic", ".svg" };
+    static readonly string[] Videos = { ".mp4", ".mkv", ".mov", ".avi", ".webm" };
+    static readonly string[] Songs = { ".mp3", ".wav", ".flac", ".m4a", ".ogg" };
+    readonly TrayFile?[] _shown = new TrayFile?[Rows];
+
+    public override string Id => "files";
+
+    public FilesTile() : base("Arquivos", "folder", "files", "Abrir Arquivos")
+    {
+        for (int i = 0; i < Rows; i++)
+        {
+            int at = i;
+            FileItem.Attach(Lines[i].View, () => _shown[at]);
+        }
+    }
+
+    protected override void OnStart()
+    {
+        Svc.Files.Items.CollectionChanged += OnItems;
+        Settings.Changed += Update;
+    }
+
+    protected override void OnStop()
+    {
+        Svc.Files.Items.CollectionChanged -= OnItems;
+        Settings.Changed -= Update;
+    }
+
+    void OnItems(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => Update();
 
     public override void Refresh()
     {
-        int n = Svc.Clipboard.Items.Count;
-        _text.Text = n == 0 ? "Nada copiado ainda" : n == 1 ? "1 texto na área de transferência" : $"{n} textos na área de transferência";
+        if (ModuleOn()) Show(Svc.Files.Items, "Solte arquivos na ilha\npara guardar aqui");
+        else Show(Array.Empty<TrayFile>(), "A Prateleira está desligada\nem Módulos");
     }
 
     public override void Preview()
     {
         Refresh();
-        if (Svc.Clipboard.Items.Count == 0) _text.Text = "3 textos na área de transferência";
+        if (Svc.Files.Items.Count > 0) return;
+        Show(new[] { new TrayFile { Path = "Contrato.pdf" }, new TrayFile { Path = "Captura.png" }, new TrayFile { Path = "Projeto" } }, "");
+    }
+
+    void Show(IReadOnlyList<TrayFile> items, string empty)
+    {
+        Array.Clear(_shown);
+        int n = Math.Min(Rows, items.Count);
+        for (int i = 0; i < n; i++)
+        {
+            var file = _shown[i] = items[i];
+            var (icon, ink) = Kind(file.Path);
+            Lines[i].Set(icon, ink, file.Name, "Abrir " + file.Name, file.Path + "\nClique para abrir ou arraste para fora");
+        }
+        Filled(n, empty);
+    }
+
+    /// <summary>Só pelo nome: consultar o disco aqui travaria a ilha num HD em repouso ou numa pasta de rede.</summary>
+    static (string Icon, Brush Ink) Kind(string path)
+    {
+        string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+        return ext.Length == 0 ? ("folder", K.Orange) : Pictures.Contains(ext) ? ("image", K.Sky) : Videos.Contains(ext) ? ("video", K.Violet)
+            : Songs.Contains(ext) ? ("music", K.Accent) : ("file-text", K.Dim);
     }
 }
 
-internal sealed class WorldClockTile : HomeTile
+/// <summary>Últimos itens copiados: um clique devolve o item para a área de transferência.</summary>
+internal sealed class ShelfTile : ListTile
 {
-    readonly (Button Button, TextBlock City, TextBlock Day, TextBlock Time)[] _rows =
-        new (Button, TextBlock, TextBlock, TextBlock)[WorldClock.Count];
-    readonly DispatcherTimer _t = new();
+    readonly ClipItem?[] _shown = new ClipItem?[Rows];
+    readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMilliseconds(1400) };
+    ClipItem? _copied, _held;
 
-    public override string Id => "worldclock";
+    public override string Id => "shelf";
 
-    public WorldClockTile()
+    public ShelfTile() : base("Prateleira", "clipboard", "clipboard", "Abrir Prateleira")
     {
-        var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        for (int i = 0; i < _rows.Length; i++)
+        _t.Tick += (_, _) => Settle();
+        // O item apertado é o copiado, mesmo que uma cópia nova desça a lista antes de soltar.
+        for (int i = 0; i < Rows; i++)
         {
-            var city = K.T("", 11, K.Dim);
-            var day = K.T("", 9, K.Faint);
-            var time = K.Num("", 13, K.Fg);
-            var right = new StackPanel { Orientation = Orientation.Horizontal };
-            right.Children.Add(day.M(0, 0, K.Gap / 4, 0).Vc());
-            right.Children.Add(time.Vc());
-            var line = K.Cols("*", "auto");
-            line.Children.Add(city.Vc());
-            line.Children.Add(right.At(col: 1).M(K.Gap / 4, 0, 0, 0));
-            var button = new Button
-            {
-                Style = K.Ghost, Height = 32, Padding = new Thickness(0), Tag = new CornerRadius(10),
-                Content = line, Cursor = Cursors.Hand, ToolTip = "Trocar cidade"
-            };
-            FK.Accessible(button, "Trocar cidade");
-            Interaction.Press(button, 0.97);
-            Span(button, line, K.Gap / 2);
-            int index = i;
-            button.Click += (_, _) => { WorldClock.Next(index); Update(); };
-            _rows[i] = (button, city, day, time);
-            panel.Children.Add(button);
+            int at = i;
+            Lines[i].View.PreviewMouseLeftButtonDown += (_, _) => _held = _shown[at];
+            Lines[i].View.PreviewKeyDown += (_, _) => _held = null;
         }
-        View = panel;
-        _t.Tick += (_, _) => Update();
     }
 
-    protected override void OnStart() => _t.Start();
-    protected override void OnStop() => _t.Stop();
+    protected override void OnStart()
+    {
+        Svc.Clipboard.Changed += Update;
+        Settings.Changed += Update;
+    }
+
+    protected override void OnStop()
+    {
+        Svc.Clipboard.Changed -= Update;
+        Settings.Changed -= Update;
+        _t.Stop();
+        _copied = null;
+    }
+
+    void Settle()
+    {
+        _t.Stop();
+        _copied = null;
+        Update();
+    }
+
+    protected override void Pick(int index)
+    {
+        var item = _held ?? _shown[index];
+        _held = null;
+        if (!Active || item == null) return;
+        if (!Svc.Clipboard.Copy(item)) { Hub.Notify("Prateleira", "Não foi possível copiar", "O Windows não liberou a área de transferência. Tente de novo.", false); return; }
+        // O item copiado sobe para a primeira linha: a confirmação e o foco do teclado vão com ele.
+        bool keys = Lines[index].View.IsKeyboardFocused;
+        _copied = item;
+        _t.Stop();
+        _t.Start();
+        Update();
+        if (keys && Array.IndexOf(_shown, item) is >= 0 and var at) Lines[at].View.Focus();
+    }
 
     public override void Refresh()
     {
-        _t.Interval = AyaHeader.NextMinuteDelay(DateTime.Now);
-        var cities = WorldClock.Get();
-        var now = DateTime.UtcNow;
-        for (int i = 0; i < _rows.Length && i < cities.Count; i++)
+        if (!ModuleOn()) Show(Array.Empty<ClipItem>(), "A Prateleira está desligada\nem Módulos");
+        else Show(Svc.Clipboard.Items.OrderByDescending(i => i.Time).Take(Rows).ToList(),
+            Svc.Clipboard.Enabled ? "Nada copiado ainda" : "O histórico de cópias\nestá desligado");
+    }
+
+    public override void Preview()
+    {
+        Refresh();
+        if (Svc.Clipboard.Items.Count > 0) return;
+        Show(new[] { new ClipItem { Text = "Rua das Flores, 120" }, new ClipItem { Kind = ClipKind.Image }, new ClipItem { Text = "https://exemplo.com" } }, "");
+    }
+
+    void Show(IReadOnlyList<ClipItem> items, string empty)
+    {
+        Array.Clear(_shown);
+        for (int i = 0; i < items.Count; i++)
         {
-            var (time, offset) = WorldClock.At(cities[i], now);
-            var row = _rows[i];
-            row.City.Text = cities[i].Name;
-            row.Time.Text = time.ToString("HH:mm", CultureInfo.InvariantCulture);
-            row.Day.Text = offset > 0 ? "+1" : offset < 0 ? "−1" : "";
-            string when = offset > 0 ? ", amanhã" : offset < 0 ? ", ontem" : "";
-            AutomationProperties.SetName(row.Button, $"{cities[i].Name}, {row.Time.Text}{when}. Trocar cidade");
+            var item = _shown[i] = items[i];
+            string text = OneLine(item.Preview);
+            bool copied = ReferenceEquals(item, _copied);
+            var (icon, ink) = copied ? ("check", K.Accent) : item.Kind switch
+            {
+                ClipKind.Image => ("image", K.Sky), ClipKind.Files => ("folder", K.Orange), _ => ("copy", K.Dim)
+            };
+            Lines[i].Set(icon, ink, copied ? "Copiado" : text, (copied ? "Copiado: " : "Copiar ") + text, copied ? null : "Clique para copiar");
         }
+        Filled(items.Count, empty);
+    }
+
+    /// <summary>Uma cópia pode ter 50 mil caracteres: só o começo interessa, sem quebras de linha.</summary>
+    internal static string OneLine(string text)
+    {
+        string head = text.Length > 400 ? text[..400] : text;
+        string line = string.Join(' ', head.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return line.Length > 80 ? line[..80] : line;
+    }
+}
+
+/// <summary>O que os agentes de IA estão fazendo: primeiro quem espera por você, depois quem trabalha.</summary>
+internal sealed class AgentsTile : HomeTile
+{
+    const int Rows = 2;
+    readonly (Grid Line, Border Badge, TextBlock Name, TextBlock Text)[] _rows = new (Grid, Border, TextBlock, TextBlock)[Rows];
+    readonly string?[] _ids = new string?[Rows];
+    readonly StackPanel _none = new();
+    readonly TextBlock _empty = Caption("");
+    readonly Button _open, _more;
+
+    public override string Id => "agents";
+
+    public AgentsTile()
+    {
+        var panel = new Grid { VerticalAlignment = VerticalAlignment.Center };
+        var list = new StackPanel();
+        for (int i = 0; i < Rows; i++)
+        {
+            var badge = new Border { Width = 28, Height = 28, VerticalAlignment = VerticalAlignment.Center };
+            var name = K.T("", 11.5, K.Fg, true);
+            var text = K.T("", 10.5, K.Dim);
+            name.TextTrimming = text.TextTrimming = TextTrimming.CharacterEllipsis;
+            var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            words.Children.Add(name);
+            words.Children.Add(text.M(0, 1, 0, 0));
+            var line = K.Cols("auto", "*");
+            line.Height = 36;
+            line.Children.Add(badge);
+            line.Children.Add(words.At(col: 1).M(8, 0, 0, 0));
+            _rows[i] = (line, badge, name, text);
+            list.Children.Add(line);
+        }
+        var mark = Brand.Sparkle(22, K.Dim);
+        mark.HorizontalAlignment = HorizontalAlignment.Center;
+        _none.Children.Add(mark);
+        _none.Children.Add(_empty.M(0, 8, 0, 0));
+        panel.Children.Add(list);
+        panel.Children.Add(_none);
+        _open = new Button
+        {
+            Style = K.Ghost, Height = 82, Background = K.CardStrong, Tag = new CornerRadius(12), Padding = new Thickness(0),
+            Cursor = Cursors.Hand, ToolTip = "Abrir Agentes de IA", Content = panel
+        };
+        FK.Accessible(_open, "Abrir Agentes de IA");
+        Interaction.Press(_open, 0.97);
+        Span(_open, panel, 16);
+        _open.Click += (_, _) => HomePage.Open("ai");
+        var all = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        all.Children.Add(SectionHead("Agentes de IA", "Abrir Agentes de IA", "ai", out _more));
+        all.Children.Add(_open.M(0, 4, 0, 2));
+        View = all;
+    }
+
+    protected override void OnStart()
+    {
+        Svc.Agents.Changed += Update;
+        Settings.Changed += Update;
+    }
+
+    protected override void OnStop()
+    {
+        Svc.Agents.Changed -= Update;
+        Settings.Changed -= Update;
+    }
+
+    /// <summary>Quem está aberto, do mais urgente para o menos: esperando você, trabalhando, concluído e disponível.</summary>
+    internal static List<AgentStatus> Pick(IEnumerable<AgentStatus> all) => all
+        .Where(a => a.State is AgentState.NeedsInput or AgentState.Working or AgentState.Done or AgentState.Idle)
+        .OrderBy(a => a.State switch { AgentState.NeedsInput => 0, AgentState.Working => 1, AgentState.Done => 2, _ => 3 })
+        .Take(Rows).ToList();
+
+    public override void Refresh()
+    {
+        bool on = Settings.Current.IsOn("ai");
+        _open.IsEnabled = _more.IsEnabled = on;
+        Show(on ? Pick(Svc.Agents.Statuses) : new(), on ? "Nenhum agente aberto" : "Agentes desligados\nem Módulos");
+    }
+
+    public override void Preview()
+    {
+        Refresh();
+        if (_none.Visibility != Visibility.Visible) return;
+        Show(new() { new AgentStatus { Id = "claude", Name = "Claude Code", Letter = "C", ColorHex = "#D97757", State = AgentState.Working, Message = "Editando arquivo" } }, "");
+    }
+
+    void Show(List<AgentStatus> agents, string empty)
+    {
+        for (int i = 0; i < Rows; i++)
+        {
+            var row = _rows[i];
+            row.Line.Visibility = i < agents.Count ? Visibility.Visible : Visibility.Collapsed;
+            if (i >= agents.Count) { _ids[i] = null; continue; }
+            var a = agents[i];
+            if (_ids[i] != a.Id) { _ids[i] = a.Id; row.Badge.Child = Brand.BadgeFor(a.Name, a.Letter, a.ColorHex, 28); }
+            var (label, ink) = AiPage.Label(a.State);
+            row.Name.Text = a.Name;
+            row.Text.Text = a.State == AgentState.Idle || a.Message.Length == 0 ? label : a.Message;
+            row.Text.Foreground = a.State == AgentState.Idle ? K.Dim : ink;
+        }
+        _empty.Text = empty;
+        _none.Visibility = agents.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetItemStatus(_open, agents.Count == 0 ? empty.Replace('\n', ' ')
+            : string.Join(". ", agents.Select(a => $"{a.Name}: {AiPage.Label(a.State).Text}")));
     }
 }
 
@@ -883,74 +1279,6 @@ internal sealed class SystemTile : HomeTile
     {
         _rows[i].Value.Text = $"{Math.Round(percent):0}%";
         _rows[i].Bar.Value = percent / 100;
-    }
-}
-
-internal sealed class QuickTimerTile : HomeTile
-{
-    readonly TextBlock _time = K.Num("00:00", 26, K.Orange);
-    readonly Grid _presets = K.Cols("*", "*", "*");
-    readonly TimerAction _action = new(Svc.Focus.TimerToggle, Svc.Focus.TimerReset);
-
-    public override string Id => "timer";
-
-    public QuickTimerTile()
-    {
-        int[] minutes = { 5, 10, 25 };
-        for (int i = 0; i < minutes.Length; i++)
-        {
-            int m = minutes[i];
-            var pill = AyaKit.Pill($"{m}m", () => Begin(m), K.Orange, AyaKit.Soft(K.Orange), 30, 11, 0);
-            pill.Margin = new Thickness(2, 0, 2, 0);
-            pill.ToolTip = $"Iniciar timer de {m} minutos";
-            AutomationProperties.SetName(pill, $"Iniciar timer de {m} minutos");
-            _presets.Children.Add(pill.At(col: i));
-        }
-        _action.HorizontalAlignment = HorizontalAlignment.Center;
-        _action.Visibility = Visibility.Collapsed;
-        _time.HorizontalAlignment = HorizontalAlignment.Center;
-        var controls = new Grid { Height = 30 };
-        controls.Children.Add(_presets);
-        controls.Children.Add(_action);
-        var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        panel.Children.Add(Heading("Timer"));
-        panel.Children.Add(_time.M(0, 4, 0, 6));
-        panel.Children.Add(controls);
-        View = panel;
-    }
-
-    void Begin(int minutes)
-    {
-        bool keys = _presets.IsKeyboardFocusWithin;
-        Svc.Focus.TimerSet(minutes);
-        Svc.Focus.TimerStart();
-        Update();
-        // As pílulas saem de cena: o foco do teclado passa para o botão de pausar.
-        if (keys && _action.Children.Count > 1) _action.Children[1].Focus();
-    }
-
-    protected override void OnStart() => Svc.Focus.Tick += Update;
-
-    protected override void OnStop()
-    {
-        Svc.Focus.Tick -= Update;
-        var timer = Svc.Focus.Timer;
-        _action.Set(timer.Running, timer.Touched, false);
-    }
-
-    public override void Refresh()
-    {
-        var timer = Svc.Focus.Timer;
-        bool touched = timer.Touched;
-        string text = FocusService.FormatRemaining(touched ? timer.Remaining : timer.Total);
-        if (_time.Text != text)
-        {
-            _time.Text = text;
-            AutomationProperties.SetName(_time, $"Timer, {text}");
-        }
-        _presets.Visibility = touched ? Visibility.Collapsed : Visibility.Visible;
-        _action.Visibility = touched ? Visibility.Visible : Visibility.Collapsed;
-        _action.Set(timer.Running, touched, Active && MotionOn);
     }
 }
 
@@ -1142,72 +1470,6 @@ internal sealed class SoundTile : HomeTile
         string name = muted ? "Ativar som" : "Silenciar";
         _mute.ToolTip = name;
         AutomationProperties.SetName(_mute, name);
-    }
-}
-
-internal sealed class AmbienceTile : HomeTile
-{
-    /// <summary>O que tocava antes do último pausar (vale enquanto o app estiver aberto).</summary>
-    static string[] _last = Array.Empty<string>();
-
-    readonly TextBlock _status = Caption("Parado");
-    readonly PillSlider _volume = new PillSlider { Fill = K.Sky, Height = 18 }.Named("Volume dos sons");
-    readonly Button _play;
-    bool? _playing;
-
-    public override string Id => "ambience";
-
-    public AmbienceTile()
-    {
-        _play = AyaKit.Circle("play", "Tocar sons", Toggle, 28, K.CardStrong, K.Fg, 12);
-        _play.HorizontalAlignment = HorizontalAlignment.Center;
-        _volume.Changed += v => Svc.Ambience.Volume = v;
-        var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        panel.Children.Add(Heading("Ambientação"));
-        panel.Children.Add(_status.M(0, 4, 0, 0));
-        panel.Children.Add(_volume.M(0, 4, 0, 4));
-        panel.Children.Add(_play);
-        View = panel;
-    }
-
-    void Toggle()
-    {
-        var a = Svc.Ambience;
-        if (a.Playing.Count > 0)
-        {
-            _last = a.Playing.ToArray();
-            a.StopAll();
-            return;
-        }
-        if (_last.Length > 0)
-        {
-            foreach (var id in _last) if (!a.IsOn(id)) a.Toggle(id);
-            return;
-        }
-        foreach (var (id, _) in AmbienceMixer.Sounds)
-        {
-            a.Toggle(id);
-            break;
-        }
-    }
-
-    protected override void OnStart() => Svc.Ambience.Changed += Update;
-    protected override void OnStop() => Svc.Ambience.Changed -= Update;
-
-    public override void Refresh()
-    {
-        var a = Svc.Ambience;
-        _volume.Value = a.Volume;
-        bool playing = a.Playing.Count > 0;
-        string names = string.Join(", ", AmbienceMixer.Sounds.Where(s => a.IsOn(s.Id)).Select(s => s.Name));
-        _status.Text = playing ? names : "Parado";
-        _status.ToolTip = playing ? names : null;
-        if (_playing == playing) return;
-        _playing = playing;
-        _play.Content = Ico.Make(playing ? "pause" : "play", 12, K.Fg, 1.8);
-        string name = playing ? "Pausar sons" : "Tocar sons";
-        _play.ToolTip = name;
-        AutomationProperties.SetName(_play, name);
     }
 }
 

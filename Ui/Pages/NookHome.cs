@@ -34,6 +34,7 @@ public sealed class HomePage : PollingPage
     (double Temp, string Label, string Icon)? _shotWx;
     readonly Border _noSlot = new();
 
+    internal bool ShowsFiles => !_editing && Find<FilesTile>(_tab) != null;
     internal bool MediaTimerRunning => AnyTile<MediaTile>(m => m.TimerRunning);
     internal Border AlbumSlot => !_editing && Find<MediaTile>(_tab) is { } media ? media.CoverBox : _noSlot;
     internal bool HasCoverReferences => AnyTile<MediaTile>(m => m.HasCover);

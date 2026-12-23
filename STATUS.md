@@ -858,3 +858,11 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Espelho desligado:** sem imagem, o painel usa a coluna inteira (456×176, contra 313×176); com a câmera ligada volta à proporção do quadro.
 - ✅ **Conectar o Claude Code:** botão em Integrações (`Ai/ClaudeHooks.cs`) que grava os hooks de permissão e de conclusão sem mexer no resto do arquivo. Os dois avisos foram conferidos na ilha aberta, com o mesmo comando do hook.
 - ⚠️ **Não verificado:** um pedido de permissão de verdade disparando o hook.
+
+## Etapa 100 — Widgets do Início revistos
+
+- ✅ **Novos:** Arquivos (a bandeja no Início: abrir, arrastar para fora; com ele à vista, soltar na ilha não troca de tela) e Agentes de IA (quem espera por você e quem trabalha).
+- ✅ **Refeitos:** Prateleira mostra os três últimos itens e copia com um clique; Calendário ganha "Entrar" de 15 min antes até o fim da reunião. O link vem do convite e só vale https de serviços conhecidos (`Core/MeetingLink.cs`).
+- ✅ **Timer rápido** virou a outra face do Pomodoro; quem o tinha no quadro recebe o Pomodoro. **Saíram** Relógio mundial (com `Core/WorldClock.cs`) e o widget Ambientação; a seção Ambientação continua. A galeria tem 14.
+- ℹ️ **Privacidade:** a Prateleira, que está no padrão da aba Trabalho, passa a mostrar no Início o começo dos três últimos textos copiados; antes era só a contagem.
+- ⚠️ **Não verificado:** arrastar com o mouse de verdade e um calendário externo real com videochamada.

@@ -198,8 +198,6 @@ public class AppSettings
     /// <summary>Widgets do Início por aba (ids de HomeBoard). null = padrão; vazio = nenhum.</summary>
     public List<string>? HomeDaily { get; set; }
     public List<string>? HomeWork { get; set; }
-    /// <summary>Cidades do relógio mundial (ids de WorldClock). null = padrão.</summary>
-    public List<string>? WorldClocks { get; set; }
 
     // Ambientação
     public double AmbienceVolume { get; set; } = 0.7;

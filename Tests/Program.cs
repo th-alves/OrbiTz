@@ -1147,7 +1147,8 @@ static class Program
         CollapsedLimits();
         HomeBoardTests();
         HomeEditTests();
-        WorldClockTests();
+        MeetingLinkTests();
+        HomeListTests();
         HomeSettingsCompat();
         UpdatePlanTests();
         BootGuardTests();
@@ -5163,7 +5164,7 @@ static class Program
             Click("Remover Tempo");
             Check("remover grava e deixa uma vaga na mesma posição",
                 Board(0) == "media,calendar,water" && Named("Remover ").Count == 3 && Named("Adicionar widget na posição 3").Count == 1, Board(0));
-            Check("o painel mostra os 15 widgets: três para remover, o resto para adicionar",
+            Check("o painel mostra os 14 widgets: três para remover, o resto para adicionar",
                 Cards("Remover ").Count == 3 && Cards("Adicionar ").Count == HomeBoard.All.Length - 3
                 && Cards("Remover Mídia").Count == 1 && Cards("Adicionar Tempo").Count == 1, $"{Cards("Remover ").Count}+{Cards("Adicionar ").Count}");
             Check("em 800 a grade tem três linhas e em 660 cresce para caber", page.TrayHeight(800) < 460 && page.TrayHeight(660) > page.TrayHeight(800));
@@ -5204,7 +5205,8 @@ static class Program
             page.Shown();
             Settings.Current.HomeDaily = new() { "timer", "notes" };
             Settings.Apply(SettingsChange.Service);
-            Check("um backup restaurado remonta o quadro", Named("Iniciar timer de").Count == 3);
+            Check("um backup restaurado remonta o quadro, com o Timer rápido no Pomodoro", Board(0) == "pomodoro,notes"
+                && Named("Iniciar timer de").Count == 6, $"{Board(0)} {Named("Iniciar timer de").Count}");      // as duas abas têm Pomodoro
 
             // Todo widget do catálogo abre, atualiza e fecha sem erro.
             long before = Diagnostics.Errors;
@@ -5213,7 +5215,7 @@ static class Program
                 page.ShotTiles(0, chunk.Select(w => w.Id).ToArray());
                 page.Hidden(); page.Shown();
             }
-            Check("os 15 widgets abrem e fecham sem erro", Diagnostics.Errors == before, $"{Diagnostics.Errors - before} erro(s)");
+            Check("os 14 widgets abrem e fecham sem erro", Diagnostics.Errors == before, $"{Diagnostics.Errors - before} erro(s)");
         }
         finally
         {
@@ -5281,77 +5283,121 @@ static class Program
         }
     }
 
-    static void WorldClockTests()
+    static void MeetingLinkTests()
     {
-        Console.WriteLine("relógio mundial");
-        var previous = Settings.Current.WorldClocks;
-        bool previousEphemeral = Settings.Ephemeral;
+        Console.WriteLine("reunião no Calendário");
+        Check("acha o link no meio do convite", MeetingLink.Find("Pauta em https://exemplo.com/doc. Entrar: https://us02web.zoom.us/j/123?pwd=a, até já") == "https://us02web.zoom.us/j/123?pwd=a");
+        Check("só serviços conhecidos, só https", new[] { "http://meet.google.com/abc", "https://meet.google.com.golpe.com/abc", "https://golpe.com/meet.google.com",
+            "https://meet.google.com@golpe.com/x", "https://falsozoom.us/j/1", "https://zoom.us", "file:///c:/x.exe", "", null }.All(l => !MeetingLink.Allowed(l)));
+        Check("convite em HTML não estraga o link", MeetingLink.Find("<a href=\"https://zoom.us/j/1?a=1&amp;pwd=2\">Entrar</a>") == "https://zoom.us/j/1?a=1&pwd=2");
+        const string ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nSUMMARY:Semanal\r\nDTSTART:20260302T100000\r\nDTEND:20260302T110000\r\nRRULE:FREQ=WEEKLY\r\n"
+            + "DESCRIPTION:Pauta\\nhttps://teams.microsoft.com/l/meetup-join/19%3ameeting_\r\n abc/0\\nObrigado\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:b\r\nSUMMARY:Google\r\n"
+            + "DTSTART:20260303T100000\r\nDTEND:20260303T110000\r\nX-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij\r\nEND:VEVENT\r\nEND:VCALENDAR";
+        var events = CalendarService.ParseIcs(ics, "t", new DateTime(2026, 3, 1), new DateTime(2026, 3, 12));
+        Check("lê o link da descrição (com linha dobrada) e o do Google, também nas recorrências", events.Count == 3
+            && events[0].Link == "https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc/0" && events[2].Link == events[0].Link
+            && events[1].Link == "https://meet.google.com/abc-defg-hij", string.Join(" | ", events.Select(e => e.Link)));
+
+        var now = new DateTime(2026, 3, 2, 10, 0, 0);
+        CalEvent Ev(string title, double from, double to, bool link = true, bool allDay = false) => new()
+            { Title = title, Start = now.AddMinutes(from), End = now.AddMinutes(to), AllDay = allDay, Link = link ? "https://zoom.us/j/1" : "" };
+        string? Now(params CalEvent[] list) => MeetingLink.Joinable(list, now)?.Title;
+        Check("entrar aparece de 15 min antes até o fim", Now(Ev("a", 15, 45)) == "a" && Now(Ev("a", 16, 45)) == null
+            && Now(Ev("a", -30, 1)) == "a" && Now(Ev("a", -30, 0)) == null);
+        Check("dia inteiro e evento sem link não escondem a reunião", Now(Ev("feriado", -600, 800, allDay: true), Ev("almoço", -5, 50, link: false), Ev("a", 5, 30)) == "a");
+        Check("entre a que corre e a que vai começar, vale a próxima", Now(Ev("velha", -50, 10), Ev("nova", 8, 40)) == "nova");
+        Check("contagem da reunião", CalendarTile.Countdown(Ev("a", 9.2, 40), now) == "em 10 min · 10:09" && CalendarTile.Countdown(Ev("a", -5, 30), now) == "agora · até 10:30");
+    }
+
+    static void HomeListTests()
+    {
+        Console.WriteLine("widgets de lista");
+        Check("cópia vira uma linha curta", ShelfTile.OneLine("  linha 1\r\n\tlinha 2 ") == "linha 1 linha 2" && ShelfTile.OneLine(new string('x', 50_000)).Length == 80);
+        AgentStatus Agent(string id, AgentState state) => new() { Id = id, Name = id, State = state };
+        var picked = AgentsTile.Pick(new[] { Agent("off", AgentState.Offline), Agent("livre", AgentState.Idle), Agent("trabalha", AgentState.Working),
+            Agent("fora", AgentState.Unavailable), Agent("espera", AgentState.NeedsInput) });
+        Check("agentes: quem espera você vem primeiro, fechados não aparecem", picked.Select(a => a.Id).SequenceEqual(new[] { "espera", "trabalha" }));
+        Check("Timer rápido salvo vira Pomodoro; os que saíram deixam a vaga", HomeBoard.Resolve(new() { "worldclock", "timer", "ambience", "pomodoro", "notes" }, HomeBoard.Default(0))
+            .SequenceEqual(new[] { "pomodoro", "notes" }));
+
+        static IEnumerable<System.Windows.Controls.Button> Buttons(DependencyObject node) => LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>()
+            .SelectMany(c => c is System.Windows.Controls.Button b ? new[] { b } : Buttons(c));
+        static string Names(HomeTile tile) => string.Join("|", Buttons(tile.View).Where(b => b.Visibility == Visibility.Visible)
+            .Select(b => System.Windows.Automation.AutomationProperties.GetName(b)));
+        bool ephemeral = Settings.Ephemeral;
+        var kept = Svc.Files.Items.ToList();
+        var tile = new FilesTile();
         try
         {
             Settings.Ephemeral = true;
-            string Ids() => string.Join(",", WorldClock.Get().Select(c => c.Id));
-            Settings.Current.WorldClocks = null;
-            Check("padrão é Nova York, Londres e Tóquio", Ids() == "newyork,london,tokyo", Ids());
-            Settings.Current.WorldClocks = new() { "paris", "nao-existe", "paris", null! };
-            Check("sempre três cidades, sem repetir", Ids() == "paris,newyork,london", Ids());
-            Check("todos os fusos existem neste Windows",
-                WorldClock.All.All(c => TimeZoneInfo.TryFindSystemTimeZoneById(c.Zone, out _))
-                && WorldClock.All.Select(c => c.Id).Distinct().Count() == WorldClock.All.Length);
-
-            Settings.Current.WorldClocks = new() { "newyork", "london", "tokyo" };
-            WorldClock.Next(0);
-            Check("troca pula a cidade em uso", Ids() == "losangeles,london,tokyo", Ids());
-            WorldClock.Next(0);
-            Check("próxima posição livre depois de Londres", Ids() == "lisbon,london,tokyo", Ids());
-            bool unique = true;
-            for (int i = 0; i < WorldClock.All.Length * 3; i++)
-            {
-                WorldClock.Next(i % WorldClock.Count);
-                unique &= WorldClock.Get().Distinct().Count() == WorldClock.Count;
-            }
-            Check("trocas em volta completa nunca repetem", unique);
-            string before = Ids();
-            WorldClock.Next(-1); WorldClock.Next(WorldClock.Count);
-            Check("posição inválida não muda nada", Ids() == before);
-
-            var utc = new DateTime(2026, 6, 15, 12, 0, 0, DateTimeKind.Utc);
-            var today = utc.ToLocalTime().Date;
-            foreach (var city in WorldClock.All)
-            {
-                var (time, offset) = WorldClock.At(city, utc);
-                if (offset == (time.Date - today).Days && offset is >= -1 and <= 1) continue;
-                Check($"DayOffset de {city.Name}", false, $"{time:s} {offset}");
-            }
-            var tokyo = WorldClock.At(WorldClock.All.First(c => c.Id == "tokyo"), new DateTime(2026, 6, 15, 16, 0, 0, DateTimeKind.Utc));
-            Check("Tóquio está 9 h à frente do UTC", tokyo.Time == new DateTime(2026, 6, 16, 1, 0, 0), tokyo.Time.ToString("s"));
-            Check("DayOffset é relativo ao dia do PC",
-                tokyo.DayOffset == (tokyo.Time.Date - new DateTime(2026, 6, 15, 16, 0, 0, DateTimeKind.Utc).ToLocalTime().Date).Days);
-            var missing = WorldClock.At(new WorldClock.City("x", "X", "Fuso Que Não Existe"), utc);
-            var empty = WorldClock.At(default, utc);
-            Check("fuso ausente não lança e mostra UTC", missing.Time == utc && empty.Time == utc);
+            Svc.Files.Items.Clear();
+            tile.Start();
+            foreach (string name in new[] { "a.pdf", "b.png", "c", "d.txt" }) Svc.Files.Items.Insert(0, new TrayFile { Path = @"C:\x\" + name });
+            Check("Arquivos mostra os três mais recentes assim que chegam", Names(tile) == "Abrir Arquivos|Abrir d.txt|Abrir c|Abrir b.png", Names(tile));
+            var first = Buttons(tile.View).First(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Abrir d.txt");
+            var menu = first.ContextMenu!;
+            first.RaiseEvent((System.Windows.Controls.ContextMenuEventArgs)Activator.CreateInstance(typeof(System.Windows.Controls.ContextMenuEventArgs),
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, new object[] { first, true }, null)!);
+            Svc.Files.Items.Insert(0, new TrayFile { Path = @"C:\x\novo.zip" });
+            ((System.Windows.Controls.MenuItem)menu.Items[2]).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+            Check("o menu vale para o arquivo em que foi aberto", Svc.Files.Items.Select(f => f.Name).SequenceEqual(new[] { "novo.zip", "c", "b.png", "a.pdf" }),
+                string.Join(",", Svc.Files.Items.Select(f => f.Name)));
+            Settings.Current.Modules["clipboard"] = false;
+            Settings.Apply(SettingsChange.Service);
+            Check("com a Prateleira desligada o widget não lista nem abre nada", Names(tile) == "Abrir Arquivos" && !Buttons(tile.View).First().IsEnabled, Names(tile));
+            Settings.Current.Modules["clipboard"] = true;
+            Settings.Apply(SettingsChange.Service);
+            tile.Stop();
+            Svc.Files.Items.Clear();
+            Check("desligado ele não escuta mais a bandeja", Names(tile).Contains("novo.zip"));
         }
         finally
         {
-            Settings.Current.WorldClocks = previous;
-            Settings.Ephemeral = previousEphemeral;
+            tile.Stop();
+            Svc.Files.Items.Clear();
+            foreach (var f in kept) Svc.Files.Items.Add(f);
+            Settings.Ephemeral = ephemeral;
         }
+
+        var calendar = new CalendarTile();
+        var join = Buttons(calendar.View).Single(b => ((System.Windows.Controls.TextBlock)b.Content).Text == "Entrar");
+        var at = DateTime.Now;
+        var call = new CalEvent { Title = "Semanal", Start = at.AddMinutes(5), End = at.AddMinutes(30), Link = "https://zoom.us/j/1" };
+        calendar.Show(call, true, at);
+        bool shown = join.Visibility == Visibility.Visible && System.Windows.Automation.AutomationProperties.GetName(join) == "Entrar em Semanal";
+        calendar.Show(call, false, at);
+        Check("Entrar só aparece na hora da reunião", shown && join.Visibility == Visibility.Collapsed);
+
+        var pomodoro = new PomodoroTile();
+        try
+        {
+            Svc.Focus.TimerSet(10);
+            Svc.Focus.TimerStart();
+            pomodoro.Start();
+            var face = (System.Windows.Controls.Grid)pomodoro.View;
+            bool quick = face.Children[0].Visibility == Visibility.Collapsed && face.Children[1].Visibility == Visibility.Visible;
+            Buttons(face.Children[1]).Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Voltar ao Pomodoro")
+                .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Check("com o timer correndo o Pomodoro abre nele, e dá para voltar", quick && face.Children[0].Visibility == Visibility.Visible);
+        }
+        finally { pomodoro.Stop(); Svc.Focus.TimerReset(); }
     }
 
     static void HomeSettingsCompat()
     {
         Console.WriteLine("campos novos: JSON antigo e backup");
         var old = JsonSerializer.Deserialize<AppSettings>("{\"SettingsVersion\":7}", Settings.JsonOpt)!;
-        Check("JSON antigo sem os campos novos fica nulo", old.HomeDaily == null && old.HomeWork == null && old.WorldClocks == null);
+        Check("JSON antigo sem os campos novos fica nulo", old.HomeDaily == null && old.HomeWork == null);
 
         string root = TempDir(), dir = Path.Combine(root, "dados");
         Directory.CreateDirectory(dir);
         try
         {
             string nulls = Path.Combine(root, "nulos.zip");
-            CreateBackupZip(nulls, ("settings.json", "{\"HomeDaily\":null,\"HomeWork\":null,\"WorldClocks\":null}"));
+            CreateBackupZip(nulls, ("settings.json", "{\"HomeDaily\":null,\"HomeWork\":null}"));
             Check("backup aceita nulo nos campos novos", Backup.ImportFrom(nulls, dir) == 1);
             string dirty = Path.Combine(root, "sujos.zip");
-            CreateBackupZip(dirty, ("settings.json", "{\"HomeDaily\":[null,\"futuro\"],\"WorldClocks\":[null]}"));
+            CreateBackupZip(dirty, ("settings.json", "{\"HomeDaily\":[null,\"futuro\"]}"));
             Check("backup aceita itens que a leitura descarta", Backup.ImportFrom(dirty, dir) == 1);
             string wrong = Path.Combine(root, "tipo.zip");
             CreateBackupZip(wrong, ("settings.json", "{\"HomeDaily\":{}}"));

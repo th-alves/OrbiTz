@@ -829,6 +829,10 @@ public partial class App : Application
                     win.ShotDate(shotDay);
                 win.ApplyShotState(shot.State);
                 // --tiles diario|trabalho:id,id…  e  --edit [galeria]: widgets do Início e o modo de edição, sem gravar.
+                // --meeting: reunião em 10 min com link; --quick: timer rápido correndo. Para ver essas faces dos widgets.
+                if (args.Contains("--meeting"))
+                    Svc.Calendar.AddLocal(new CalEvent { Title = "Alinhamento semanal", Start = DateTime.Now.AddMinutes(10), End = DateTime.Now.AddMinutes(40), Link = "https://meet.google.com/abc-defg-hij" });
+                if (args.Contains("--quick")) { Svc.Focus.TimerSet(10); Svc.Focus.TimerStart(); }
                 int ti = Array.IndexOf(args, "--tiles");
                 if (ti >= 0 && ti + 1 < args.Length)
                 {

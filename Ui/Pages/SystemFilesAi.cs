@@ -605,6 +605,47 @@ public sealed class SystemPage : PollingPage, ICardPage
     }
 }
 
+/// <summary>Um arquivo da bandeja num botão qualquer: abrir, arrastar para fora e o menu de contexto.</summary>
+static class FileItem
+{
+    public static void Open(TrayFile file)
+    {
+        try { Process.Start(new ProcessStartInfo(file.Path) { UseShellExecute = true }); }
+        catch (Exception e) { Log.Write(e); Hub.Notify("Arquivos", "Não foi possível abrir", file.Name, false); }
+    }
+
+    /// <param name="file">Lido no começo do gesto e mantido até o fim: um download que chega no meio dele troca o
+    /// arquivo da linha, mas não o que o usuário apertou.</param>
+    public static void Attach(Button button, Func<TrayFile?> file)
+    {
+        Point? down = null;
+        TrayFile? held = null, target = null;
+        button.PreviewMouseLeftButtonDown += (_, e) => { down = e.GetPosition(button); held = file(); };
+        button.PreviewKeyDown += (_, _) => held = null;
+        button.Click += (_, _) => { if ((held ?? file()) is { } f) Open(f); held = null; };
+        button.ContextMenuOpening += (_, _) => target = file();
+        button.PreviewMouseMove += (_, e) =>
+        {
+            if (e.LeftButton != MouseButtonState.Pressed || down == null) return;
+            if ((e.GetPosition(button) - down.Value).Length < 8) return;
+            down = null;
+            if (held is { } f && (File.Exists(f.Path) || Directory.Exists(f.Path)))
+                DragDrop.DoDragDrop(button, new DataObject(DataFormats.FileDrop, new[] { f.Path }), DragDropEffects.Copy | DragDropEffects.Move);
+        };
+        var menu = new ContextMenu();
+        void Item(string text, Action<TrayFile> run)
+        {
+            var item = new MenuItem { Header = text };
+            item.Click += (_, _) => { if (target is { } f) run(f); };
+            menu.Items.Add(item);
+        }
+        Item("Abrir", Open);
+        Item("Mostrar no Explorador", f => Process.Start("explorer.exe", "/select,\"" + f.Path + "\""));
+        Item("Remover da lista (não apaga o arquivo)", f => Svc.Files.Remove(f));
+        button.ContextMenu = menu;
+    }
+}
+
 /// <summary>
 /// Painel Arquivos do ambiente unificado Prateleira/Arquivos: lista de arquivos arrastados,
 /// monitoramento de downloads e capturas de tela e acesso rápido ao Explorador.
@@ -744,23 +785,7 @@ sealed class FilesPanel : Grid
         btn.Style = K.Ghost;
         FK.Accessible(btn, f.Name);
         Interaction.Press(btn, 0.96);
-        btn.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(f.Path) { UseShellExecute = true }); } catch { } };
-        Point? down = null;
-        btn.PreviewMouseLeftButtonDown += (_, e) => down = e.GetPosition(btn);
-        btn.PreviewMouseMove += (_, e) =>
-        {
-            if (e.LeftButton != MouseButtonState.Pressed || down == null) return;
-            if ((e.GetPosition(btn) - down.Value).Length < 8) return;
-            down = null;
-            if (File.Exists(f.Path) || Directory.Exists(f.Path))
-                DragDrop.DoDragDrop(btn, new DataObject(DataFormats.FileDrop, new[] { f.Path }), DragDropEffects.Copy | DragDropEffects.Move);
-        };
-        var menu = new ContextMenu();
-        var open = new MenuItem { Header = "Abrir" }; open.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(f.Path) { UseShellExecute = true }); } catch { } };
-        var show = new MenuItem { Header = "Mostrar no Explorador" }; show.Click += (_, _) => Process.Start("explorer.exe", "/select,\"" + f.Path + "\"");
-        var rem = new MenuItem { Header = "Remover da lista (não apaga o arquivo)" }; rem.Click += (_, _) => Svc.Files.Remove(f);
-        menu.Items.Add(open); menu.Items.Add(show); menu.Items.Add(rem);
-        btn.ContextMenu = menu;
+        FileItem.Attach(btn, () => f);
         return btn;
     }
 }

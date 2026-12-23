@@ -11,19 +11,18 @@ public static class HomeBoard
     public static readonly Item[] All =
     {
         new("media", "Mídia", "music", "O que está tocando"),
-        new("calendar", "Calendário", "calendar", "Semana e próximo compromisso"),
-        new("weather", "Tempo", "cloud", "Clima de agora"),
-        new("water", "Água", "drop", "Copos do dia"),
-        new("pomodoro", "Pomodoro", "hourglass", "Foco e pausa"),
+        new("files", "Arquivos", "folder", "Soltar, guardar e arrastar"),
+        new("shelf", "Prateleira", "clipboard", "Últimos itens copiados"),
+        new("calendar", "Calendário", "calendar", "Semana e próxima reunião"),
+        new("agents", "Agentes de IA", "sparkle", "O que eles estão fazendo"),
+        new("pomodoro", "Pomodoro", "hourglass", "Foco, pausa e timer rápido"),
         new("tasks", "Tarefas", "check", "Próxima tarefa"),
-        new("shelf", "Prateleira", "clipboard", "Itens copiados"),
-        new("worldclock", "Relógio mundial", "globe", "Três cidades"),
-        new("system", "Sistema", "cpu", "CPU, memória e disco"),
-        new("timer", "Timer rápido", "timer", "5, 10 ou 25 minutos"),
         new("notes", "Notas", "pen", "Última anotação"),
         new("shortcuts", "Atalhos", "zap", "Abrir apps e pastas"),
+        new("weather", "Tempo", "cloud", "Clima de agora"),
+        new("water", "Água", "drop", "Copos do dia"),
         new("sound", "Som", "volume", "Volume do PC"),
-        new("ambience", "Ambientação", "waves", "Sons de fundo"),
+        new("system", "Sistema", "cpu", "CPU, memória e disco"),
         new("devices", "Bateria", "battery", "PC e Bluetooth"),
     };
 
@@ -56,7 +55,8 @@ public static class HomeBoard
     internal static List<string> Resolve(List<string>? saved, IReadOnlyList<string> fallback)
         => saved == null
             ? fallback.ToList()
-            : saved.Where(id => All.Any(w => w.Id == id)).Distinct().Take(Max).ToList();
+            : saved.Select(id => id == "timer" ? "pomodoro" : id)      // o Timer rápido passou a morar no Pomodoro
+                .Where(id => All.Any(w => w.Id == id)).Distinct().Take(Max).ToList();
 
     /// <summary>Id desconhecido devolve <c>default</c>.</summary>
     public static Item Find(string id) => All.FirstOrDefault(w => w.Id == id);

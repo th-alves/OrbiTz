@@ -685,7 +685,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
             if (e.Effects == DragDropEffects.None) return;
             _collapseT.Stop();
             Expand();
-            ShowPage("files");
+            // Com o widget Arquivos à vista, o arquivo cai ali mesmo, sem trocar de tela.
+            if (CurrentPage() is not HomePage { ShowsFiles: true }) ShowPage("files");
         };
         _island.DragOver += CheckDrop;
         _island.DragLeave += (_, _) => ArmCollapse();

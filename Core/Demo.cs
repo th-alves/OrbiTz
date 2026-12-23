@@ -64,6 +64,12 @@ static class Demo
         Svc.Calendar.AddLocal(new CalEvent { Title = "Reunião de equipe", Start = now.Date.AddHours(14.5), End = now.Date.AddHours(15.5), Location = "Sala 2" });
         Svc.Calendar.AddLocal(new CalEvent { Title = "Dentista", Start = now.Date.AddDays(1).AddHours(10), End = now.Date.AddDays(1).AddHours(11) });
 
+        foreach (string path in new[] { @"C:\Exemplos\Contrato de aluguel.pdf", @"C:\Exemplos\Captura de tela 2026-12-23.png", @"C:\Exemplos\Projeto OrbiTz" })
+            Svc.Files.Items.Add(new TrayFile { Path = path });
+        Svc.Clipboard.Items.Add(new ClipItem { Text = "Rua das Flores, 120, apto 34", Time = now.AddMinutes(-1) });
+        Svc.Clipboard.Items.Add(new ClipItem { Kind = ClipKind.Files, Text = @"C:\Exemplos\Orçamento.xlsx", Time = now.AddMinutes(-6) });
+        Svc.Clipboard.Items.Add(new ClipItem { Text = "https://github.com/th-alves/OrbiTz", Time = now.AddMinutes(-9) });
+
         Svc.Dictation.Fixture("Bom dia, segue o resumo da reunião de hoje com os próximos passos", "e as datas de entrega");
     }
 

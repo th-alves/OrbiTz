@@ -84,7 +84,7 @@ public sealed class AiPage : PollingPage, IFrameSink
 
     static int Rank(AgentStatus a) => a.State switch { AgentState.NeedsInput => 0, AgentState.Offline => 2, _ => 1 };
 
-    static (string Text, Brush Ink) Label(AgentState s) => s switch
+    internal static (string Text, Brush Ink) Label(AgentState s) => s switch
     {
         AgentState.Working => ("Em execução", K.Green),
         AgentState.NeedsInput => ("Aguardando você", K.Orange),
