@@ -852,3 +852,9 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **`--sections`:** tela real, com quadro sintético no lugar da câmera. Crescer e encolher sem piscar, e ritmo da rolagem com e sem as faixas.
 - ✅ **Resolução do Espelho:** a escolha não valia: no modo compartilhado o Windows recusa a troca (0x80070020), e ela era pedida ao canal de prévia, não ao que o Espelho lê. Agora um formato escolhido reserva a câmera; em "Automática" ela continua compartilhada. Se a câmera recusar, abre como estiver, explica e a lista volta a "Automática". `--camera` confere cada resolução sem iniciar o vídeo.
 - ⚠️ **Não verificado:** a imagem do Espelho ao vivo e o aviso com a câmera em uso por outro programa; monitores com DPIs diferentes.
+
+## Etapa 99 — Espelho desligado na coluna inteira e conexão com o Claude Code
+
+- ✅ **Espelho desligado:** sem imagem, o painel usa a coluna inteira (456×176, contra 313×176); com a câmera ligada volta à proporção do quadro.
+- ✅ **Conectar o Claude Code:** botão em Integrações (`Ai/ClaudeHooks.cs`) que grava os hooks de permissão e de conclusão sem mexer no resto do arquivo. Os dois avisos foram conferidos na ilha aberta, com o mesmo comando do hook.
+- ⚠️ **Não verificado:** um pedido de permissão de verdade disparando o hook.

@@ -1106,6 +1106,7 @@ static class Program
         CaptureRequestTests();
         MotionTests();
         LyricsParsingTests();
+        ClaudeHooksTests();
         AtomicFileTests();
         BackupRoundTrip();
         BackupRejectsTraversal();
@@ -3391,6 +3392,59 @@ static class Program
             Settings.Ephemeral = previousEphemeral;
             Directory.Delete(root, true);
         }
+    }
+
+    static void ClaudeHooksTests()
+    {
+        Console.WriteLine("conexão com o Claude Code");
+        const string exe = @"C:\Apps\OrbiTz.exe";
+        const string mine = """
+            {
+              "model": "opus",
+              "permissions": { "allow": ["Bash(git *)"] },
+              "hooks": {
+                "Stop": [ { "hooks": [ { "type": "command", "command": "meu-script.sh" } ] } ],
+                "PostToolUse": [ { "matcher": "Edit", "hooks": [ { "type": "command", "command": "formatar.sh" } ] } ]
+              }
+            }
+            """;
+        string on = ClaudeHooks.Merge(mine, exe), off = ClaudeHooks.Merge(on, null);
+        Check("conectar preserva o que já existe no settings.json", on.Contains("meu-script.sh") && on.Contains("formatar.sh")
+            && on.Contains("Bash(git *)") && on.Contains("opus") && on.Contains("permissão"));
+        Check("conectar duas vezes não duplica os hooks", ClaudeHooks.Merge(on, exe) == on);
+        Check("trocar de executável substitui o antigo", !ClaudeHooks.Merge(on, @"D:\Nova\OrbiTz.exe").Contains("Apps"));
+        Check("desconectar devolve o arquivo ao que era", System.Text.Json.Nodes.JsonNode.DeepEquals(
+            System.Text.Json.Nodes.JsonNode.Parse(off), System.Text.Json.Nodes.JsonNode.Parse(mine)) && ClaudeHooks.Merge(mine, null) == mine);
+        Check("sem arquivo cria só os hooks, e desconectar os tira", ClaudeHooks.IsConnected(ClaudeHooks.Merge("", exe), _ => true)
+            && ClaudeHooks.Merge(ClaudeHooks.Merge("", exe), null) == "{}");
+        Check("conectado só com os dois hooks e o executável no lugar", ClaudeHooks.IsConnected(on, _ => true) && !ClaudeHooks.IsConnected(on, _ => false)
+            && !ClaudeHooks.IsConnected(mine, _ => true) && !ClaudeHooks.IsConnected(off, _ => true));
+        const string byHand = """{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"\"C:\\x\\TzIsland.exe\" --agent claude --state done"}]}]}}""";
+        Check("hook feito à mão é trocado, não repetido", !ClaudeHooks.Merge(byHand, exe).Contains("TzIsland.exe"));
+
+        const string theirs = """{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"C:/x/OrbiTz.exe --agent claude --state working"}]}],"Stop":[{"hooks":[{"type":"command","command":"meu.sh && C:/x/OrbiTz.exe --agent claude --state done"}]}]}}""";
+        string kept = ClaudeHooks.Merge(theirs, exe);
+        Check("comando composto e outros eventos continuam com o dono", kept.Contains("meu.sh") && kept.Contains("--state working")
+            && ClaudeHooks.Merge(theirs, null) == theirs);
+
+        string dir = TempDir(), path = Path.Combine(dir, "settings.json");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            Check("arquivo: conecta, desconecta e guarda a cópia anterior", ClaudeHooks.Set(path, null) == null && !File.Exists(path)
+                && ClaudeHooks.Set(path, Environment.ProcessPath!.Replace(Path.GetFileName(Environment.ProcessPath!), "OrbiTz.exe")) == null
+                && File.ReadAllText(path).Contains("needs_input") && ClaudeHooks.Set(path, null) == null && !ClaudeHooks.Connected(path)
+                && File.ReadAllText(path + ".orbitz.bak").Contains("needs_input"));
+            File.WriteAllText(path, "{ quebrado");
+            string? why = ClaudeHooks.Set(path, exe);
+            File.WriteAllText(path + "2", "{\"hooks\": []}");
+            File.WriteAllText(path + "3", "{\"hooks\": {}, \"hooks\": {}}");
+            Check("chave repetida não derruba os Ajustes", !ClaudeHooks.Connected(path + "3") && ClaudeHooks.Set(path + "3", exe) != null);
+            Check("arquivo que a ilha não entende fica intacto", why != null && File.ReadAllText(path) == "{ quebrado"
+                && ClaudeHooks.Set(path + "2", exe) != null && File.ReadAllText(path + "2") == "{\"hooks\": []}"
+                && Directory.GetFiles(dir, "*.tmp").Length == 0);
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     static void AtomicFileTests()

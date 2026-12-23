@@ -51,6 +51,14 @@ public partial class App : Application
             || e.Args.Contains("--fault") || Shot.Parse(e.Args) != null;
         if (!tool) Velopack.VelopackApp.Build().SetAutoApplyOnStartup(true).Run();
         base.OnStartup(e);
+        if (e.Args.Contains("--connect-claude") || e.Args.Contains("--disconnect-claude"))
+        {
+            bool on = e.Args.Contains("--connect-claude");
+            var problem = ClaudeHooks.Set(on);
+            Console.WriteLine(problem ?? (on ? "Claude Code conectado: " + ClaudeHooks.Executable() : "Claude Code desconectado."));
+            Shutdown(problem == null ? 0 : 1);
+            return;
+        }
         if (tool)
         {
             _reportDir = Settings.DataDir;

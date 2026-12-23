@@ -58,10 +58,10 @@ O app mostra apenas o que consegue **de fato** saber:
   Com valores recebidos o app alerta em 80% e 95% e avisa quando o limite de sessão renova.
 
 ### Exemplos de hooks (confira o formato atual na documentação de cada ferramenta)
-Claude Code (`~/.claude/settings.json`, eventos `UserPromptSubmit`, `Notification` e `Stop`), comando de cada hook:
-    "%LocalAppData%\TzIsland\OrbiTz.exe" --agent claude --state working
-    "C:\...\OrbiTz.exe" --agent claude --state needs_input --message "Precisa da sua ação"
-    "C:\...\OrbiTz.exe" --agent claude --state done
+Claude Code: **Configurações → Integrações → Claude Code → Conectar** (ou `OrbiTz.exe --connect-claude`; desfaz com
+`--disconnect-claude`). Grava em `~/.claude/settings.json` os eventos `Notification` (pedido de permissão) e `Stop`, preserva o
+resto do arquivo e guarda a versão anterior em `settings.json.orbitz.bak`. `UserPromptSubmit` fica de fora: o texto genérico
+dele esconderia o andamento lido da sessão (`Ai/ClaudeHooks.cs`).
 Codex (`~/.codex/config.toml`):
     notify = ["C:\\...\\OrbiTz.exe", "--agent", "codex", "--state", "done"]
 
