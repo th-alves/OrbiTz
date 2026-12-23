@@ -509,6 +509,17 @@ public partial class App : Application
             return;
         }
 
+        // --bond: descolar/grudar na borda da tela, quadro a quadro, sem mexer no mouse.
+        if (args.Contains("--bond")) { RunBond(shot.Dir, args.Contains("--open")); return; }
+
+        // --comet: abertura com cometa, offscreen (folhas de contato) ou, com --live, na tela de verdade.
+        if (args.Contains("--comet"))
+        {
+            if (args.Contains("--live")) RunCometLive(shot.Dir, args);
+            else RunCometSheet(shot, args);
+            return;
+        }
+
         // --settings: fotografa a janela de Configurações (útil para conferir abas novas).
         if (args.Contains("--settings"))
         {
@@ -746,6 +757,280 @@ public partial class App : Application
     /// do preto que sobrou fora da silhueta. A captura de base é feita com a janela escondida: é o que devia estar
     /// atrás da ilha, e é com ela que a comparação não depende do papel de parede.
     /// </summary>
+    /// <summary>
+    /// Gesto de descolar e grudar com capturas da TELA (o pescoço é outra janela: o PNG offscreen não o vê). Um fundo
+    /// liso cobre a tela durante a corrida, para a captura não levar nada do que o usuário tem aberto.
+    /// </summary>
+    async void RunBond(string dir, bool open)
+    {
+        Directory.CreateDirectory(dir);
+        Settings.Current.Style = IslandStyle.Classic;
+        Settings.Current.Anchor = IslandAnchor.TopCenter;
+        var back = new Window
+        {
+            WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowActivated = false, ShowInTaskbar = false,
+            Topmost = true, Left = 0, Top = 0, Width = SystemParameters.PrimaryScreenWidth, Height = SystemParameters.PrimaryScreenHeight,
+            Background = new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Color.FromRgb(0x8F, 0xB4, 0xD9),
+                System.Windows.Media.Color.FromRgb(0xE9, 0xD9, 0xC4), 0)
+        };
+        back.Show();
+        var win = new IslandWindow();
+        win.Show();
+        await Task.Delay(1500);
+        if (open) { win.CycleToggle(); await Task.Delay(1200); }
+        var area = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(win).Handle).Bounds;
+        double dpi = Native.ScaleFor(area) ?? 1;
+        int cw = (int)((open ? 860 : 320) * dpi), ch = (int)((open ? 460 : 170) * dpi), n = 0;
+        var log = new System.Text.StringBuilder();
+        async Task Run(string name, params double[] path)
+        {
+            bool pulled = await win.BondHarness(path, async step =>
+            {
+                string png = $"{n++:000}-{name}-{step}";
+                await Task.Run(() => Shot.CaptureRect(new System.Drawing.Rectangle(area.Left + (area.Width - cw) / 2, area.Top, cw, ch), dir, png));
+            });
+            log.AppendLine($"{name}: puxada de volta={pulled}");
+        }
+        await Run("puxa", 2, 6, 12, 20, 28);                       // solta com o pescoço: volta
+        await Run("rompe", 4, 10, 18, 26, 34, 40, 43, 46, 52, 60, 70, 80);   // rompe e fica
+        await Run("gruda", 60, 40, 24, 14, 11, 10, 9, 8, 8, 8);    // volta e liga pelo centro
+        // Custo sem captura no meio: descer e subir continuamente, como um arraste.
+        MotionStats.Reset();
+        for (int k = 0; k < 3; k++)
+            await win.BondHarness(Enumerable.Range(0, 60).Select(i => 35 * (1 - Math.Cos(i * Math.PI / 30))), _ => Task.CompletedTask);
+        log.AppendLine(MotionStats.Line());
+        // Interrupções: esconder a ilha com o botão apertado e recentralizar no meio da volta.
+        bool neckGone = false;
+        await win.BondHarness(new double[] { 0, 12, 24 }, async step =>
+        {
+            if (!step.StartsWith("g024")) return;
+            win.Visibility = Visibility.Hidden;
+            await Task.Delay(100);
+            neckGone = !win.NeckVisible;
+        });
+        win.Visibility = Visibility.Visible;
+        await Task.Delay(200);
+        win.Recenter();
+        await Task.Delay(200);
+        await win.BondHarness(new double[] { 0, 14, 28 }, step => { if (step.StartsWith("fim02")) win.Recenter(); return Task.CompletedTask; });
+        bool recentered = Settings.Current.Anchor == IslandAnchor.TopCenter && !win.NeckVisible;
+        log.AppendLine($"{(neckGone ? "ok  " : "FALHOU")} esconder no meio do gesto some com o pescoço");
+        log.AppendLine($"{(recentered ? "ok  " : "FALHOU")} recentralizar durante a volta não é desfeito");
+        File.WriteAllText(Path.Combine(dir, "bond.txt"), log.ToString());
+        ExitHarness(neckGone && recentered ? 0 : 1);
+    }
+
+    /// <summary>
+    /// Abertura com cometa quadro a quadro, offscreen e determinística: PNG a cada 1/30 s e uma folha de contato por
+    /// fundo. A pílula é de mentira, mas nasce na batida com a escala da mola real, ligada ao palco.
+    /// </summary>
+    void RunCometSheet(Shot.Args shot, string[] args)
+    {
+        int code = 0;
+        try
+        {
+            var intensity = ApplyCometArgs(args);
+            double scale = args.Contains("--scale") || args.Contains("--dpi") ? shot.EffectiveScale : 1.25;
+            int si = Array.IndexOf(args, "--style");
+            bool classic = si >= 0 && si + 1 < args.Length && args[si + 1].Equals("classic", StringComparison.OrdinalIgnoreCase);
+            const double pw = 150, ph = 36, radius = 18;
+            // Como na janela real: o ponto de batida é o centro da ilha.
+            double top = classic ? 0 : 10, cy = top + ph / 2;
+            var (rx, ry) = CometIntro.Orbit(1920, 1080, 960, cy, intensity);
+            var (half, below) = CometIntro.Extent(rx, ry);
+            double w = Math.Ceiling(2 * half), h = Math.Ceiling(cy + below);
+            var shape = new CometShape(pw, ph, classic ? 0 : radius, radius);
+            Directory.CreateDirectory(shot.Dir);
+
+            foreach (var (name, from, to, ink) in new[] { ("escuro", "#0E1116", "#232A36", Colors.White), ("claro", "#DCE6F2", "#F4EADF", Colors.Black) })
+            {
+                var island = new ScaleTransform(1, 1);
+                var stage = new CometStage(w, h, new System.Windows.Point(w / 2, cy), rx, ry, shape, intensity, K.Accent.Color)
+                {
+                    Island = island
+                };
+                var pill = new System.Windows.Controls.Border
+                {
+                    Width = pw, Height = ph, Background = System.Windows.Media.Brushes.Black,
+                    CornerRadius = new CornerRadius(shape.TopRadius, shape.TopRadius, radius, radius),
+                    HorizontalAlignment = System.Windows.HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness((w - pw) / 2, top, 0, 0),
+                    RenderTransformOrigin = new System.Windows.Point(0.5, 0), RenderTransform = island
+                };
+                var root = new System.Windows.Controls.Grid
+                {
+                    Width = w, Height = h,
+                    Background = new System.Windows.Media.LinearGradientBrush(Hex(from), Hex(to), 90),
+                    Children = { stage, pill }   // a ilha fica por cima do palco, como no app
+                };
+                root.Measure(new System.Windows.Size(w, h));
+                root.Arrange(new Rect(0, 0, w, h));
+
+                System.Windows.Media.Imaging.BitmapSource Frame(double time)
+                {
+                    var (sx, sy, opacity) = CometIsland(time - stage.Flight, intensity);
+                    island.ScaleX = sx; island.ScaleY = sy;
+                    pill.Opacity = opacity;
+                    stage.Render(time);
+                    root.UpdateLayout();
+                    return Shot.Rasterize(root, w, h, scale);
+                }
+
+                int frames = (int)Math.Ceiling(stage.Total * 30);
+                for (int i = 0; i <= frames; i++)
+                    Shot.SavePng(Frame(Math.Min(i / 30.0, stage.Total)), Path.Combine(shot.Dir, $"{name}-{i:000}.png"));
+
+                // 12 instantes do voo (o último é a batida) e 12 depois dela, mais juntos no começo.
+                var cells = new List<(System.Windows.Media.Imaging.BitmapSource, string)>();
+                for (int i = 1; i <= 12; i++)
+                {
+                    double time = stage.Flight * i / 12;
+                    cells.Add((Frame(time), $"{time * 1000:0} ms"));
+                }
+                for (int i = 1; i <= 12; i++)
+                {
+                    double u = i / 12.5, s = (stage.Total - stage.Flight) * u * u;
+                    cells.Add((Frame(stage.Flight + s), $"{(stage.Flight + s) * 1000:0} ms · batida +{s * 1000:0}"));
+                }
+                Shot.ContactSheet(cells, Path.Combine(shot.Dir, $"folha-{name}.png"), 480, 4, ink);
+                Console.WriteLine($"comet {name}: voo {stage.Flight:0.00} s · total {stage.Total:0.00} s · {frames + 1} quadros · {w:0}x{h:0} DIP a {scale:0.##}x");
+            }
+        }
+        catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex); code = 1; }
+        ExitHarness(code);
+
+        static System.Windows.Media.Color Hex(string v) => (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(v);
+    }
+
+    /// <summary>--intensity e --accent só em memória; devolve a intensidade pedida (padrão Natural).</summary>
+    static MotionIntensity ApplyCometArgs(string[] args)
+    {
+        string? Val(string key) { int j = Array.IndexOf(args, key); return j >= 0 && j + 1 < args.Length ? args[j + 1] : null; }
+        var intensity = Enum.TryParse<MotionIntensity>(Val("--intensity"), true, out var parsed) ? parsed : MotionIntensity.Natural;
+        Settings.Current.MotionIntensity = intensity;
+        Settings.Current.Animations = true;
+        if (Val("--accent") is { } accent) Settings.Current.AccentId = K.SetAccent(accent);
+        else K.SetAccent(Settings.Current.AccentId);
+        return intensity;
+    }
+
+    /// <summary>Escala e opacidade da ilha <paramref name="since"/> segundos após a batida, pela mola real em passo fixo.</summary>
+    static (double X, double Y, double Opacity) CometIsland(double since, MotionIntensity intensity)
+    {
+        double fromX = CometIntro.IslandFrom(intensity), fromY = CometIntro.IslandFromY(intensity);
+        if (since < 0) return (fromX, fromY, 0);
+        var spring = CometIntro.IslandSpring(intensity);
+        var springY = CometIntro.IslandSpringY(intensity);
+        var fade = Tz.Springs.CometFade;
+        double x = fromX - 1, vx = 0, y = fromY - 1, vy = 0, o = -1, vo = 0;
+        const double step = 1.0 / 240;
+        for (double left = since; left > 1e-9; left -= step)
+        {
+            double dt = Math.Min(step, left);
+            (x, vx) = Spring.Solve(x, vx, spring.K, spring.C, dt);
+            (y, vy) = Spring.Solve(y, vy, springY.K, springY.C, dt);
+            (o, vo) = Spring.Solve(o, vo, fade.K, fade.C, dt);
+        }
+        return (1 + x, 1 + y, Math.Clamp(1 + o, 0, 1));
+    }
+
+    /// <summary>
+    /// Cometa de verdade na tela: uma volta com capturas, outra sem (custo) e as interrupções. Um fundo liso cobre a
+    /// tela da ilha durante a corrida, como no <see cref="RunBond"/>.
+    /// </summary>
+    async void RunCometLive(string dir, string[] args)
+    {
+        int code = 1;
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var intensity = ApplyCometArgs(args);
+            var back = new Window
+            {
+                WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, ShowActivated = false, ShowInTaskbar = false,
+                Topmost = true, Left = 0, Top = 0, Width = SystemParameters.PrimaryScreenWidth, Height = SystemParameters.PrimaryScreenHeight,
+                Background = new System.Windows.Media.LinearGradientBrush(System.Windows.Media.Color.FromRgb(0x0E, 0x11, 0x16),
+                    System.Windows.Media.Color.FromRgb(0x23, 0x2A, 0x36), 90)
+            };
+            back.Show();
+            var win = new IslandWindow();
+            win.Show();
+            await Task.Delay(1500);
+            var area = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(win).Handle).Bounds;
+            // A ilha pode estar fora do monitor principal: o fundo vai junto, sem mudar a ordem das janelas.
+            Native.SetWindowPos(new WindowInteropHelper(back).Handle, IntPtr.Zero, area.Left, area.Top, area.Width, area.Height,
+                Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+            double dpi = Native.ScaleFor(area) ?? 1;
+            int cw = Math.Min(area.Width, (int)(760 * dpi)), ch = Math.Min(area.Height, (int)(360 * dpi));
+            var rect = new System.Drawing.Rectangle(area.Left + (area.Width - cw) / 2, area.Top, cw, ch);
+            var log = new System.Text.StringBuilder();
+            bool ok = true;
+            void Verify(bool pass, string what) { ok &= pass; log.AppendLine($"{(pass ? "ok  " : "FALHOU")} {what}"); }
+            int Comets() => Windows.OfType<CometIntroWindow>().Count();
+            async Task<bool> Closed()
+            {
+                var limit = System.Diagnostics.Stopwatch.StartNew();
+                while (Comets() > 0 && limit.ElapsedMilliseconds < 8000) await Task.Delay(50);
+                await Task.Delay(800);   // a mola da ilha assenta depois de a janela fechar
+                return Comets() == 0;
+            }
+            int sinks = MotionHost.SinksCount;
+            int half = (int)(CometIntro.Duration(intensity) * 500);
+
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Settings.RequestCometPreview();
+            while (clock.ElapsedMilliseconds < 2800)
+            {
+                string name = $"live-{clock.ElapsedMilliseconds:0000}";
+                await Task.Run(() => Shot.CaptureRect(rect, dir, name));
+            }
+            Verify(await Closed(), "a janela do cometa fecha sozinha ao fim");
+
+            // Segunda volta sem captura: é a que mede o custo dos quadros.
+            MotionStats.Reset();
+            Settings.RequestCometPreview();
+            await Task.Delay(half);
+            Verify(Comets() == 1, "o cometa está tocando no meio do voo");
+            await Closed();
+            log.AppendLine(MotionStats.Line());
+
+            Settings.RequestCometPreview();
+            await Task.Delay(half);
+            Settings.RequestCometPreview();
+            await Task.Delay(200);
+            int during = Comets();
+            Verify(during == 1 && await Closed(), $"pedir duas vezes deixa uma única janela e depois nenhuma (durante: {during})");
+
+            Settings.RequestCometPreview();
+            await Task.Delay(half * 2 + 250);
+            int glowing = Comets();
+            win.CycleToggle();
+            await Task.Delay(100);
+            int opened = Comets();
+            Verify(glowing == 1 && opened == 0, $"abrir a ilha logo depois da batida encerra o brilho (antes: {glowing}, depois: {opened})");
+            await Task.Delay(700);
+            win.CycleToggle();
+            await Task.Delay(900);
+
+            Settings.RequestCometPreview();
+            await Task.Delay(half);
+            int before = Comets();
+            win.Visibility = Visibility.Hidden;
+            await Task.Delay(200);
+            int hidden = Comets();
+            Verify(before == 1 && hidden == 0, $"esconder a ilha no meio do voo fecha o cometa (antes: {before}, depois: {hidden})");
+            win.Visibility = Visibility.Visible;
+            await Task.Delay(1200);
+
+            Verify(MotionHost.SinksCount == sinks, $"sinks voltam ao valor de antes ({sinks} → {MotionHost.SinksCount}: {MotionHost.Active})");
+            File.WriteAllText(Path.Combine(dir, "comet.txt"), log.ToString());
+            Console.WriteLine(log.ToString());
+            code = ok ? 0 : 1;
+        }
+        catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex); }
+        ExitHarness(code);
+    }
+
     async void RunCycle(string dir, bool burst)
     {
         Directory.CreateDirectory(dir);

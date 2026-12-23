@@ -15,6 +15,9 @@ namespace TzIsland;
 ///   TzIsland.exe --shot pasta\ --look liquid|dark|solid                (confere um tema sem mexer nas preferências)
 ///   TzIsland.exe --shot pasta\ --dpi 150                       (um caso, em 150% de DPI)
 ///   TzIsland.exe --shot pasta\ --matrix [--state expanded]     (4 DPIs × Clássico/Flutuante)
+///   TzIsland.exe --shot pasta\ --comet [--intensity discreet|natural|expressive] [--accent id] [--style classic]
+///       (abertura com cometa, offscreen: quadros e folha-escuro/claro.png)
+///   TzIsland.exe --shot pasta\ --comet --live                  (na tela: capturas, custo e interrupções em comet.txt)
 /// A janela é criada fora do fluxo normal (sem mutex, sem bandeja, sem serviços) e fecha ao terminar.
 /// A matriz roda com <see cref="IslandWindow.RenderOnly"/>: nenhuma janela aparece no desktop e a tela não é
 /// capturada, então é seguro rodar em CI (e o código de saída vira 1 se algum caso sair em branco).
@@ -633,10 +636,16 @@ public static class Shot
     {
         GetWindowRect(hwnd, out var r);
         // Pixels físicos: as coordenadas de tela já vêm assim do GetWindowRect.
-        int w = Math.Max(1, r.R - r.L + pad * 2), h = Math.Max(1, r.B - r.T + pad * 2);
-        using var bmp = new System.Drawing.Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        return CaptureRect(new System.Drawing.Rectangle(r.L - pad, r.T - pad,
+            Math.Max(1, r.R - r.L + pad * 2), Math.Max(1, r.B - r.T + pad * 2)), dir, name);
+    }
+
+    /// <summary>Recorte da tela em pixels físicos.</summary>
+    public static string CaptureRect(System.Drawing.Rectangle rect, string dir, string name)
+    {
+        using var bmp = new System.Drawing.Bitmap(rect.Width, rect.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using (var g = System.Drawing.Graphics.FromImage(bmp))
-            g.CopyFromScreen(r.L - pad, r.T - pad, 0, 0, new System.Drawing.Size(w, h));
+            g.CopyFromScreen(rect.Left, rect.Top, 0, 0, rect.Size);
         Directory.CreateDirectory(dir);
         string path = Path.Combine(dir, name + ".png");
         bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
@@ -669,6 +678,50 @@ public static class Shot
                 }
             }
         return (n, n == 0 ? "-" : $"{x0},{y0}..{x1},{y1}");
+    }
+
+    /// <summary>Elemento já medido e arranjado, rasterizado na escala pedida (sem janela).</summary>
+    public static BitmapSource Rasterize(FrameworkElement root, double width, double height, double scale)
+    {
+        var (pw, ph) = PixelSize(width, height, scale);
+        var rtb = new RenderTargetBitmap(pw, ph, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        rtb.Render(root);
+        rtb.Freeze();
+        return rtb;
+    }
+
+    public static void SavePng(BitmapSource image, string path)
+    {
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(image));
+        using var fs = File.Create(path);
+        enc.Save(fs);
+    }
+
+    /// <summary>Folha de contato: células de <paramref name="cell"/> px de largura com a legenda no canto.</summary>
+    public static void ContactSheet(IReadOnlyList<(BitmapSource Image, string Label)> cells, string path, int cell, int columns, Color ink)
+    {
+        const int gap = 6;
+        int ch = (int)Math.Ceiling(cell * (double)cells[0].Image.PixelHeight / cells[0].Image.PixelWidth);
+        int rows = (cells.Count + columns - 1) / columns;
+        int w = columns * cell + (columns - 1) * gap, h = rows * ch + (rows - 1) * gap;
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(Brushes.Gray, null, new Rect(0, 0, w, h));
+            var brush = new SolidColorBrush(ink);
+            var face = new Typeface("Segoe UI");
+            for (int i = 0; i < cells.Count; i++)
+            {
+                double x = i % columns * (cell + gap), y = i / columns * (ch + gap);
+                dc.DrawImage(cells[i].Image, new Rect(x, y, cell, ch));
+                dc.DrawText(new FormattedText(cells[i].Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, face, 14, brush, 1),
+                    new Point(x + 8, y + ch - 22));
+            }
+        }
+        var rtb = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(visual);
+        SavePng(rtb, path);
     }
 
     // O render e sua validação usam a mesma escala e o mesmo arredondamento de DIP para pixels.

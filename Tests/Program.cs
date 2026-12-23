@@ -555,6 +555,8 @@ static class Program
         DiagnosticsGroups();
         Supervisor();
         IsolateTests();
+        CometTests();
+        BondTests();
         FaultTests();
         MixerTests();
         EnduranceTests();
@@ -3268,6 +3270,313 @@ static class Program
         }
     }
 
+    static void BondTests()
+    {
+        Console.WriteLine("descolar e grudar: pescoço, ruptura e contato");
+        const double body = 89, ear = 10.5, round = 17;
+        double Corner(double g) => Math.Max(0, -EdgeBond.Shoulder(g, ear, round));
+        bool thins = true, fits = true;
+        double last = double.MaxValue;
+        for (double g = 0; g <= Tz.Bond.Reach; g += 0.5)
+        {
+            double n = EdgeBond.Half(g, body, Corner(g));
+            thins &= n <= last + 1e-9 && n >= 0;
+            fits &= n + EdgeBond.Fillet(g) <= body - Corner(g) + 1e-9;
+            last = n;
+        }
+        Check("pescoço só afina com a distância", thins);
+        Check("pé do pescoço cabe na parte reta do topo da ilha", fits);
+        Check("encostado cobre o corpo; ao romper fica na largura mínima", EdgeBond.Half(0, body, 0) == body
+            && Math.Abs(EdgeBond.Half(Tz.Bond.Reach, body, round) - Tz.Bond.MinHalf) < 1e-9);
+        Check("canto vai de ombro côncavo a redondo", EdgeBond.Shoulder(0, ear, round) == ear
+            && Math.Abs(EdgeBond.Shoulder(Tz.Bond.EarFade, ear, round)) < 1e-9 && EdgeBond.Shoulder(60, ear, round) == -round);
+
+        Check("solta e parada tem o raio cheio que a região de clique usa", EdgeBond.Shoulder(Tz.Bond.Contact, ear, 28) == -28);
+
+        bool reduced = SystemMotion.Reduced;
+        SystemMotion.Reduced = false;
+        try
+        {
+            var b = new EdgeBond();
+            b.Reset(0);
+            b.Step(Tz.Bond.Reach - 1, 0.016);
+            Check("antes do limite segue presa e é puxada de volta", b.Linked && b.Pulls(Tz.Bond.Reach - 1));
+            b.Step(Tz.Bond.Reach, 0.016);
+            Check("no limite rompe e deixa pontas", !b.Linked && b.Tip > 0 && !b.Pulls(Tz.Bond.Reach));
+            b.Step(Tz.Bond.Contact + 1, 0.016);
+            Check("não religa logo abaixo do limite (histerese)", !b.Linked);
+            for (int i = 0; i < 120; i++) b.Step(Tz.Bond.Contact + 1, 0.016);
+            Check("pontas somem e a ligação assenta", b.Settled && b.Tip == 0);
+            b.Step(Tz.Bond.Contact, 0.016);
+            Check("contato liga começando pelo centro", b.Linked && b.Joint < 0.3);
+            for (int i = 0; i < 120; i++) b.Step(Tz.Bond.Contact, 0.016);
+            Check("contato abre até a largura toda", b.Settled && Math.Abs(b.Joint - 1) < 1e-9);
+            b.Reset(200);
+            Check("gesto que parte do meio da tela começa solto", !b.Linked && b.Settled);
+        }
+        finally { SystemMotion.Reduced = reduced; }
+
+        // Região de clique da ilha solta: cobre o corpo e deixa os ombros livres para o app de baixo.
+        foreach (double dpi in new[] { 1.0, 1.25, 1.5, 2.0 })
+        {
+            var rects = TzIsland.HitRegion.Island(false, dpi, 200, 35, 0, 0, 19, 0, detached: true);
+            bool Hit(double x, double y) => rects.Any(r => x * dpi >= r.X && x * dpi < r.X + r.Width && y * dpi >= r.Y && y * dpi < r.Y + r.Height);
+            Check($"região solta a {dpi:0.##}x sem ombros", Hit(100, 1) && Hit(100, 33) && Hit(13, 17) && Hit(187, 17) && !Hit(5, 1) && !Hit(195, 1) && !Hit(11.5, 1));
+        }
+
+        // A silhueta mutável continua idêntica ao notch de sempre quando encostada.
+        var path = new NotchPath();
+        path.Update(200, 36, 11, 17);
+        var (fill, _) = NotchGeo.Make(200, 36, 11, 17);
+        Check("encostada: mesma silhueta de antes", Math.Abs(path.Fill.GetArea() - fill.GetArea()) < 0.5);
+        path.Update(200, 36, 11, 17, 0, -17, true);
+        var bounds = path.Fill.Bounds;
+        Check("solta: só o corpo, com o topo redondo", Math.Abs(bounds.Left - 11) < 0.01 && Math.Abs(bounds.Right - 189) < 0.01
+            && !path.Fill.FillContains(new System.Windows.Point(12, 1)) && path.Fill.FillContains(new System.Windows.Point(100, 1)));
+    }
+
+    static void CometTests()
+    {
+        Console.WriteLine("cometa ao abrir: curva, batida e opções");
+        const double w = 1000, h = 800, cx = 500, top = 24;
+        var (rx, ry) = CometIntro.Orbit(w, h, cx, top);
+        var big = CometIntro.Orbit(1600, 900, 800, top);
+        Check("laço tem largura/altura fixas e cabe na área",
+            Math.Abs(rx - Tz.Comet.OrbitWidth / 2) < 1e-9 && Math.Abs(ry - Tz.Comet.OrbitHeight / 2) < 1e-9
+            && Math.Abs(big.Rx - rx) < 1e-9 && Math.Abs(big.Ry - ry) < 1e-9);
+        var small = CometIntro.Orbit(200, 120, 100, 10);
+        Check("tela pequena encolhe o laço sem sair da área", small.Rx > 0 && small.Rx < rx
+            && CometIntro.Fit(200, 120, 100, 10, rx, ry) < 1);
+
+        var start = CometIntro.Sample(0, w, h, cx, top);
+        var end = CometIntro.Sample(1, w, h, cx, top);
+        Check("sai e volta ao centro do topo",
+            Math.Abs(start.X - cx) < 1e-9 && Math.Abs(start.Y - top) < 1e-9 && start.Scale == 0
+            && Math.Abs(end.X - cx) < 1e-9 && Math.Abs(end.Y - top) < 1e-9 && end.Scale == 1);
+        double k = Tz.Comet.Skew;
+        var early = CometIntro.Sample(1e-3, w, h, cx, top);
+        Check("sai para a direita, logo abaixo do topo", early.X > cx && early.Y > top && early.Y < top + 5);
+
+        var right = CometIntro.Around(0.25, cx, top, rx, ry);
+        var bottom = CometIntro.Around(0.5, cx, top, rx, ry);
+        var left = CometIntro.Around(0.75, cx, top, rx, ry);
+        Check("dá uma volta completa na diagonal (direita, baixo, esquerda)",
+            Math.Abs(right.X - (cx + rx + k * ry)) < 1e-6
+            && Math.Abs(right.Y - (top + ry)) < 1e-6
+            && Math.Abs(bottom.X - (cx + 2 * k * ry)) < 1e-6
+            && Math.Abs(bottom.Y - (top + 2 * ry)) < 1e-6
+            && Math.Abs(left.X - (cx - rx + k * ry)) < 1e-6
+            && Math.Abs(left.Y - (top + ry)) < 1e-6,
+            $"direita {right.X:0.0},{right.Y:0.0} · baixo {bottom.X:0.0},{bottom.Y:0.0} · esquerda {left.X:0.0},{left.Y:0.0}");
+        var apex = CometIntro.Around(0, cx, top, rx, ry);
+        Check("o cometa cresce embaixo (perto) e encolhe no topo (longe)", bottom.Depth > 1 && apex.Depth < 1);
+
+        const int steps = 200;
+        bool grows = true;
+        double slowest = double.MaxValue, slowestAt = 0;
+        for (int i = 0; i < steps; i++)
+        {
+            double v = CometIntro.Sweep((i + 1.0) / steps) - CometIntro.Sweep((double)i / steps);
+            grows &= v > 0;
+            if (v < slowest) { slowest = v; slowestAt = (i + 0.5) / steps; }
+        }
+        double leave = CometIntro.Sweep(1.0 / steps), arrive = Math.Tau - CometIntro.Sweep(1 - 1.0 / steps);
+        Check("giro vai de 0 a 360° sem voltar", grows && CometIntro.Sweep(0) == 0 && Math.Abs(CometIntro.Sweep(1) - Math.Tau) < 1e-9);
+        Check("meio do voo é o trecho mais lento", slowestAt is > 0.25 and < 0.75, $"mais lento em t={slowestAt:0.000}");
+        Check("chegada é pelo menos 2x mais rápida que a saída", arrive >= 2 * leave, $"razão {arrive / leave:0.00}");
+
+        bool onOrbit = true, bounded = true, scaleOk = true;
+        for (int i = 0; i <= steps; i++)
+        {
+            double t = (double)i / steps;
+            var p = CometIntro.Sample(t, w, h, cx, top);
+            double px = p.X - cx, py = p.Y - top;
+            double bx = px - k * py, ex = bx / rx, ey = (py - ry) / ry;
+            onOrbit &= Math.Abs(ex * ex + ey * ey - 1) < 1e-6;
+            bounded &= p.X >= 0 && p.X <= w && p.Y >= top - 1e-9 && p.Y <= h;
+            scaleOk &= p.Scale is >= 0 and <= 1 && (t >= Tz.Comet.EntryFade || p.Scale < 1);
+        }
+        Check("todos os pontos ficam na elipse cisalhada, abaixo do topo e dentro da área", onOrbit && bounded);
+        Check("escala de entrada fica entre 0 e 1 e completa no início do voo", scaleOk
+            && CometIntro.Sample(Tz.Comet.EntryFade, w, h, cx, top).Scale == 1);
+
+        var levels = new[] { MotionIntensity.Discreet, MotionIntensity.Natural, MotionIntensity.Expressive };
+        Check("intensidade muda duração, laço e mola sem sair dos limites",
+            CometIntro.Duration(MotionIntensity.Discreet) < CometIntro.Duration(MotionIntensity.Natural)
+            && CometIntro.Duration(MotionIntensity.Natural) < CometIntro.Duration(MotionIntensity.Expressive)
+            && CometIntro.Orbit(w, h, cx, top, MotionIntensity.Discreet).Rx < rx
+            && rx < CometIntro.Orbit(w, h, cx, top, MotionIntensity.Expressive).Rx
+            && CometIntro.IslandFrom(MotionIntensity.Expressive) < Tz.Comet.ScaleFrom
+            && Tz.Comet.ScaleFrom < CometIntro.IslandFrom(MotionIntensity.Discreet)
+            && CometIntro.IslandSpring(MotionIntensity.Expressive).K > Tz.Springs.Comet.K
+            && CometIntro.IslandSpring(MotionIntensity.Discreet).K < Tz.Springs.Comet.K);
+        Check("ilha nasce menos achatada que estreita", levels.All(i =>
+            CometIntro.IslandFromY(i) > CometIntro.IslandFrom(i) && CometIntro.IslandFromY(i) < 1));
+        Check("intensidade muda a quantidade de grãos e faíscas",
+            CometIntro.Amount(Tz.Comet.Motes, MotionIntensity.Discreet) < Tz.Comet.Motes
+            && CometIntro.Amount(Tz.Comet.Motes, MotionIntensity.Natural) == Tz.Comet.Motes
+            && CometIntro.Amount(Tz.Comet.Motes, MotionIntensity.Expressive) > Tz.Comet.Motes);
+
+        Check("sucção começa em GatherFrom e completa na batida",
+            CometIntro.Pull(0) == 0 && CometIntro.Pull(Tz.Comet.GatherFrom) == 0
+            && CometIntro.Pull((1 + Tz.Comet.GatherFrom) / 2) is > 0 and < 1 && Math.Abs(CometIntro.Pull(1) - 1) < 1e-9);
+
+        foreach (var level in levels)
+        {
+            var (orx, ory) = CometIntro.Orbit(w, h, cx, top, level);
+            double flight = CometIntro.Duration(level);
+            int motes = CometIntro.Amount(Tz.Comet.Motes, level);
+            bool valid = true;
+            int alive = 0;
+            double far = 0;
+            for (int i = 0; i < motes; i++)
+            {
+                for (int j = 0; j <= steps; j++)
+                {
+                    var m = CometIntro.Mote(i, motes, (double)j / steps, flight, cx, top, orx, ory);
+                    valid &= double.IsFinite(m.X) && double.IsFinite(m.Y) && double.IsFinite(m.Size) && m.Size >= 0
+                             && m.Light is >= 0 and <= 1;
+                }
+                var last = CometIntro.Mote(i, motes, 0.999, flight, cx, top, orx, ory);
+                if (last.Light <= 0) continue;
+                alive++;
+                far = Math.Max(far, Math.Sqrt((last.X - cx) * (last.X - cx) + (last.Y - top) * (last.Y - top)));
+            }
+            Check($"{level}: grãos finitos e com brilho de 0 a 1", valid);
+            Check($"{level}: grãos vivos chegam juntos ao ponto de batida", alive > 0 && far < 3, $"vivos {alive} · mais longe {far:0.00} DIP");
+
+            var (half, below) = CometIntro.Extent(orx, ory);
+            bool covers = true;
+            for (int j = 0; j <= 400; j++)
+            {
+                var p = CometIntro.Around(j / 400.0, cx, top, orx, ory);
+                covers &= Math.Abs(p.X - cx) <= half && p.Y >= top - 1e-9 && p.Y - top <= below;
+            }
+            Check($"{level}: área de desenho cobre a órbita inteira", covers);
+
+            int sparks = CometIntro.Amount(Tz.Comet.Sparks, level);
+            double scale = CometIntro.RadiusScale(level), maxX = 0, maxY = 0, lastLight = 0;
+            bool born = true;
+            for (int i = 0; i < sparks; i++)
+            {
+                born &= CometIntro.Spark(i, sparks, 0.1, cx, top, 150, scale).Light > 0;
+                double final = 1;
+                for (int j = 1; j <= 240; j++)
+                {
+                    var sp = CometIntro.Spark(i, sparks, j / 240.0, cx, top, 150, scale);
+                    if (sp == default) continue;
+                    final = sp.Light;
+                    maxX = Math.Max(maxX, Math.Max(Math.Abs(sp.X - cx), Math.Abs(sp.TailX - cx)));
+                    maxY = Math.Max(maxY, Math.Max(sp.Y - top, sp.TailY - top));
+                }
+                lastLight = Math.Max(lastLight, final);
+                born &= CometIntro.Spark(i, sparks, Tz.Comet.Afterglow, cx, top, 150, scale) == default;
+            }
+            Check($"{level}: faíscas ficam dentro da área de desenho", maxX <= half && maxY <= below,
+                $"lado {maxX:0.0}/{half:0.0} · abaixo {maxY:0.0}/{below:0.0}");
+            Check($"{level}: faíscas nascem na batida e apagam no fim da vida", born && lastLight < 0.05, $"brilho final {lastLight:0.000}");
+        }
+
+        bool flashOk = true;
+        double flashScale = 0, shockScale = 0, streakScale = 0;
+        for (int j = 0; j <= steps; j++)
+        {
+            double s = Tz.Comet.Afterglow * j / steps;
+            var flash = CometIntro.Flash(s); var shock = CometIntro.Shock(s); var streak = CometIntro.Streak(s);
+            flashOk &= flash.Scale >= flashScale && shock.Scale >= shockScale && streak.Scale >= streakScale
+                       && flash.Opacity is >= 0 and <= 1 && shock.Opacity is >= 0 and <= 1 && streak.Opacity is >= 0 and <= 1
+                       && CometIntro.Aura(s) is >= 0 and <= 1;
+            (flashScale, shockScale, streakScale) = (flash.Scale, shock.Scale, streak.Scale);
+        }
+        Check("clarão, onda e risco só crescem e têm opacidade de 0 a 1", flashOk);
+        Check("clarão, onda, risco e aura terminam apagados",
+            CometIntro.Flash(Tz.Comet.Flash).Opacity == 0 && CometIntro.Shock(Tz.Comet.Shock).Opacity == 0
+            && CometIntro.Streak(Tz.Comet.Streak).Opacity == 0 && CometIntro.Aura(Tz.Comet.Afterglow) == 0
+            && CometIntro.Aura(0) == 0 && CometIntro.Aura(0.06) > 0.5);
+        Check("segunda onda entra atrasada",
+            CometIntro.Shock(Tz.Comet.ShockGap / 2, Tz.Comet.ShockGap) == (0, 0)
+            && CometIntro.Shock(Tz.Comet.ShockGap / 2).Opacity > 0
+            && CometIntro.Shock(Tz.Comet.ShockGap * 2, Tz.Comet.ShockGap).Scale < CometIntro.Shock(Tz.Comet.ShockGap * 2).Scale);
+
+        foreach (var (ow, oh, topR, baseR) in new[] { (150.0, 36.0, 0.0, 18.0), (150.0, 36.0, 18.0, 18.0), (220.0, 40.0, 0.0, 14.0) })
+        {
+            const int n = 400;
+            var from = CometIntro.Outline(0, ow, oh, topR, baseR);
+            var to = CometIntro.Outline(1, ow, oh, topR, baseR);
+            double min = double.MaxValue, max = 0, sum = 0;
+            bool inside = true;
+            var prev = from;
+            for (int j = 1; j <= n; j++)
+            {
+                var p = CometIntro.Outline((double)j / n, ow, oh, topR, baseR);
+                double d = Math.Sqrt((p.X - prev.X) * (p.X - prev.X) + (p.Y - prev.Y) * (p.Y - prev.Y));
+                min = Math.Min(min, d); max = Math.Max(max, d); sum += d;
+                inside &= p.X >= -1e-9 && p.X <= ow / 2 + 1e-9 && p.Y >= -1e-9 && p.Y <= oh + 1e-9;
+                prev = p;
+            }
+            double mean = sum / n;
+            // Canto vivo (topR 0): a corda que atravessa a quina encurta até 1/raiz(2) do passo.
+            Check($"contorno {ow:0}x{oh:0} topo {topR:0}: contínuo, do centro do topo ao centro da base",
+                from == (0, 0) && Math.Abs(to.X) < 1e-9 && Math.Abs(to.Y - oh) < 1e-9 && inside
+                && max <= mean * 1.01 && min >= mean * (topR > 0 ? 0.99 : 0.7),
+                $"passo {min:0.000}..{max:0.000} (médio {mean:0.000})");
+        }
+
+        bool coronaOff = true, coronaRange = true;
+        for (int j = 0; j <= steps; j++)
+        {
+            double along = (double)j / steps;
+            coronaOff &= CometIntro.Corona(along, 0) == 0 && CometIntro.Corona(along, Tz.Comet.Afterglow) == 0;
+            for (int q = 1; q < 20; q++) coronaRange &= CometIntro.Corona(along, Tz.Comet.Afterglow * q / 20) is >= 0 and <= 1;
+        }
+        // A frente é o ponto mais baixo acima do rastro, que nunca passa de 0,7.
+        double Front(double s)
+        {
+            for (int j = steps; j >= 0; j--) if (CometIntro.Corona((double)j / steps, s) > 0.72) return (double)j / steps;
+            return -1;
+        }
+        double f1 = Front(0.02), f2 = Front(0.1), f3 = Front(0.25);
+        Check("contorno começa e termina apagado, com brilho de 0 a 1", coronaOff && coronaRange);
+        Check("a luz desce do topo para a base", f1 >= 0 && f1 < 0.35 && f2 > f1 && f3 > f2 && f3 > 0.85,
+            $"frente {f1:0.00} → {f2:0.00} → {f3:0.00}");
+
+        foreach (var i in new[] { MotionIntensity.Discreet, MotionIntensity.Natural, MotionIntensity.Expressive })
+        {
+            var (kx, cxs, ky, cys) = (CometIntro.IslandSpring(i).K, CometIntro.IslandSpring(i).C, CometIntro.IslandSpringY(i).K, CometIntro.IslandSpringY(i).C);
+            double x = CometIntro.IslandFrom(i) - 1, vx = 0, y = CometIntro.IslandFromY(i) - 1, vy = 0, peakX = 0, peakY = 0;
+            for (int q = 0; q < 2000; q++)
+            {
+                (x, vx) = Spring.Solve(x, vx, kx, cxs, 0.001);
+                (y, vy) = Spring.Solve(y, vy, ky, cys, 0.001);
+                peakX = Math.Max(peakX, x); peakY = Math.Max(peakY, y);
+            }
+            Check($"{i}: a folga da região cobre o quique e a altura não passa do ponto",
+                Math.Abs(peakX - CometIntro.Overshoot(i)) < 1e-3 && peakY < 0.005, $"pico {peakX:0.000} folga {CometIntro.Overshoot(i):0.000} altura {peakY:0.000}");
+        }
+
+        var allowed = new AppSettings();
+        bool oldReduced = SystemMotion.Reduced;
+        try
+        {
+            SystemMotion.Reduced = false;
+            Check("opção Cometa ao abrir vem ligada por padrão", allowed.CometIntro
+                && JsonSerializer.Deserialize<AppSettings>("{}")!.CometIntro);
+            Check("cometa toca no caso normal", CometIntro.Allowed(allowed));
+            Check("opção desligada impede o cometa", !CometIntro.Allowed(new AppSettings { CometIntro = false }));
+            Check("animações desligadas impedem o cometa", !CometIntro.Allowed(new AppSettings { Animations = false }));
+            Check("pré-visualização toca com a opção desligada, mas não sem animações",
+                CometIntro.Enabled(new AppSettings { CometIntro = false }, force: true)
+                && !CometIntro.Enabled(new AppSettings { Animations = false }, force: true));
+            SystemMotion.Reduced = true;
+            Check("Reduzir movimento impede o cometa", !CometIntro.Allowed(allowed));
+            SystemMotion.Reduced = false;
+            Check("harness, sessão efêmera, segunda vez ou ilha oculta impedem o cometa",
+                !CometIntro.Allowed(allowed, renderOnly: true) && !CometIntro.Allowed(allowed, ephemeral: true)
+                && !CometIntro.Allowed(allowed, played: true) && !CometIntro.Allowed(allowed, visible: false));
+        }
+        finally { SystemMotion.Reduced = oldReduced; }
+    }
+
     static void MixerTests()
     {
         Console.WriteLine("mixer sem saída de áudio");
@@ -3868,9 +4177,8 @@ static class Program
             Check("sem queda, não há aviso", TzIsland.BootGuard.CrashNotice(false) == null);
             TzIsland.BootGuard.MarkRunning(dir);
             Check("app rodando deixa a marca da sessão", TzIsland.BootGuard.WasRunning(dir));
-            var notice = TzIsland.BootGuard.CrashNotice(true);
-            Check("marca sobrando gera aviso com o caminho do relatório",
-                notice is { } n && n.Title.Length > 0 && n.Text.Contains("Diagnóstico"), notice?.Text);
+            Check("marca sobrando sem causa (fim à força) não gera aviso",
+                TzIsland.BootGuard.CrashNotice(true) == null);
             TzIsland.BootGuard.CleanExit(dir);
             Check("fechamento normal limpa a marca da sessão", !TzIsland.BootGuard.WasRunning(dir));
             TzIsland.BootGuard.CleanExit(dir);
@@ -3885,8 +4193,8 @@ static class Program
             TzIsland.BootGuard.NoteFail(dir, sig);
             Check("causa fica guardada e a sessão continua marcada", TzIsland.BootGuard.WasRunning(dir) && TzIsland.BootGuard.LastReason(dir) == sig);
             var withCause = TzIsland.BootGuard.CrashNotice(true, sig);
-            Check("aviso mostra a causa provável", withCause is { } wc && wc.Text.Contains(sig) && wc.Text.Contains("Diagnóstico"), withCause?.Text);
-            Check("aviso sem causa continua genérico", TzIsland.BootGuard.CrashNotice(true) is { } wg && wg.Text.Contains("não encerrou direito"));
+            Check("aviso mostra a causa provável e aponta o relatório",
+                withCause is { } wc && wc.Title.Length > 0 && wc.Text.Contains(sig) && wc.Text.Contains("Diagnóstico"), withCause?.Text);
             Check("sessão limpa não tem aviso nem com causa", TzIsland.BootGuard.CrashNotice(false, sig) == null);
             TzIsland.BootGuard.CleanExit(dir);
             Check("limpar apaga também a causa", TzIsland.BootGuard.LastReason(dir) == null);

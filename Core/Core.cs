@@ -73,6 +73,8 @@ public class AppSettings
     public double Opacity { get; set; } = 0.85;     // transparência do vidro (0.3 a 1)
     public double BlurAmount { get; set; } = 36;    // desfoque do vidro (0 desliga)
     public bool Animations { get; set; } = true;
+    /// <summary>Cometa na abertura do app antes de a ilha aparecer (opção "Cometa ao abrir").</summary>
+    public bool CometIntro { get; set; } = true;
     /// <summary>Olhos e expressões na pílula recolhida.</summary>
     public bool EyesEnabled { get; set; } = true;
     public EyesFrequency EyesFrequency { get; set; } = EyesFrequency.Normal;
@@ -266,6 +268,9 @@ public static class Settings
     /// <summary>Pede à ilha para abrir e fechar sozinha, para o usuário ver o estilo de animação escolhido.</summary>
     public static event Action? PreviewAnimation;
     public static void RequestPreview() => PreviewAnimation?.Invoke();
+    /// <summary>Pede à ilha para tocar o cometa de abertura na hora (botão "Pré-visualizar cometa").</summary>
+    public static event Action? PreviewComet;
+    public static void RequestCometPreview() => PreviewComet?.Invoke();
     static string _dataDir =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TzIsland");
     public static string DataDir

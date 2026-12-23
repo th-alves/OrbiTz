@@ -91,7 +91,7 @@ public static class BootGuard
 
     /// <summary>
     /// Causa provável da queda: uma exceção não tratada grava a assinatura aqui antes de o processo morrer.
-    /// Sem isso (fim à força, StackOverflow) a linha não existe e o aviso fica genérico.
+    /// Sem isso (fim à força, StackOverflow) a linha não existe e a abertura seguinte não mostra aviso.
     /// </summary>
     public static string Signature(object? error)
     {
@@ -129,12 +129,15 @@ public static class BootGuard
         }
     }
 
-    /// <summary>Texto do aviso de fechamento inesperado; nulo quando a última sessão fechou normalmente.</summary>
+    /// <summary>
+    /// Texto do aviso de fechamento inesperado; nulo quando a última sessão fechou normalmente ou quando
+    /// não há causa registrada. Processo encerrado à força (terminal, Gerenciador de Tarefas, testes) não
+    /// gera aviso: só uma exceção não tratada anotada por <see cref="NoteFail"/> acusa queda de verdade.
+    /// </summary>
     public static (string Title, string Text)? CrashNotice(bool wasRunning, string? reason = null)
     {
-        if (!wasRunning) return null;
-        string cause = string.IsNullOrWhiteSpace(reason) ? "" : $" ({reason})";
+        if (!wasRunning || string.IsNullOrWhiteSpace(reason)) return null;
         return ("O app fechou inesperadamente",
-                $"Na última vez o TzIsland não encerrou direito{cause}. Se repetir, abra Configurações → Diagnóstico e copie o relatório.");
+                $"Na última vez o TzIsland não encerrou direito ({reason}). Se repetir, abra Configurações → Diagnóstico e copie o relatório.");
     }
 }

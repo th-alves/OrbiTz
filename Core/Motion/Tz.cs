@@ -150,8 +150,62 @@ public static class Tz
         }
     }
 
+    /// <summary>Abertura com cometa (opção "Cometa ao abrir"): órbita, tensão, impacto e eclipse. Medidas em DIP, tempos em segundos.</summary>
+    public static class Comet
+    {
+        public const double Flight = 1.3;        // voo até a batida, intensidade Natural
+        public const double SweepOut = 1.15;     // velocidade do giro na saída (1 = média do voo)
+        public const double SweepIn = 2.5;       // velocidade na chegada: o estilingue
+        public const double OrbitWidth = 440;    // largura fixa do laço, não a largura escolhida pelo usuário
+        public const double OrbitHeight = 180;   // altura fixa do laço
+        public const double Skew = 0.28;         // cisalhamento horizontal: o caimento diagonal
+        public const double Depth = 0.34;        // quanto o cometa cresce perto de quem olha (embaixo) e encolhe longe
+        public const double EntryFade = 0.1;     // fração inicial do voo em que o cometa acende
+        public const double Core = 9;            // diâmetro do núcleo
+        public const double Glow = 74;           // halo ao redor do núcleo
+        public const int Ribbon = 64;            // trechos da fita de luz
+        public const double RibbonSpan = 0.24;   // comprimento da fita (fração do voo)
+        public const int Motes = 44;             // grãos de poeira
+        public const double GatherFrom = 0.68;   // fração do voo em que a poeira começa a ser sugada
+        public const double GatherTo = 0.985;    // chega toda junta, um instante antes do cometa
+        public const double Flash = 0.3;         // clarão
+        public const double FlashSize = 190;     // diâmetro do clarão
+        public const double Shock = 0.7;         // onda de choque
+        public const double ShockRadius = 230;   // alcance horizontal da onda
+        public const double ShockTilt = 0.42;    // achatamento da onda: a mesma perspectiva da órbita
+        public const double ShockGap = 0.09;     // atraso da segunda onda
+        public const double Streak = 0.45;       // risco de luz horizontal
+        public const double StreakLength = 460;
+        public const int Sparks = 44;            // faíscas
+        public const double Drag = 4.4;          // arrasto das faíscas (1/s)
+        public const double Gravity = 150;       // queda das faíscas (DIP/s²)
+        public const double CoronaRun = 0.5;     // tempo para a luz contornar a ilha
+        public const double Afterglow = 1;       // da batida até apagar tudo
+        public const double Margin = 72;         // folga da janela de desenho além do alcance
+        public const double ScaleFrom = 0.34;    // largura inicial da ilha (fração) ao nascer da batida
+    }
+
+    /// <summary>Descolar e grudar ao arrastar (modo Clássico): pescoço entre a ilha e a borda da tela, em DIPs.</summary>
+    public static class Bond
+    {
+        public const double Reach = 44;          // distância em que o pescoço rompe
+        public const double Contact = 12;        // distância em que volta a ligar (a mesma folga do encaixe do notch)
+        public const double MinHalf = 3;         // meia largura do pescoço ao romper
+        public const double Thin = 1.15;         // quão depressa afina com a distância (1 = linear)
+        public const double FilletMax = 16;      // raio máximo das curvas junto à borda e à ilha
+        public const double EarFade = 4;         // distância em que os ombros do notch somem
+        public const double Under = 14;          // quanto o desenho entra por baixo da ilha
+        public const double Strip = 120;         // altura da janela de desenho no topo do monitor
+        public const double Margin = 24;         // folga da janela de desenho de cada lado do corpo
+    }
+
     public static class Springs
     {
+        public static readonly SpringSpec BondJoin = new(300, 26, 0.002);   // contato abrindo do centro para os lados
+        public static readonly SpringSpec BondSnap = new(520, 40, 0.002);   // pontas recolhendo depois de romper
+        public static readonly SpringSpec BondPull = new(300, 30);          // ilha puxada de volta à borda
+        public static readonly SpringSpec Comet = new(240, 15.5);         // ilha ao aparecer na batida (sobra ~16%)
+        public static readonly SpringSpec CometFade = new(2400, 98, 0.002);   // ilha ficando opaca na batida (~60 ms): a luz não pode aparecer por dentro dela
         public static readonly SpringSpec Form = new(320, 24);              // silhueta: largura/altura
         public static readonly SpringSpec Edge = new(260, 26);              // raio e ombros do notch
         public static readonly SpringSpec Content = new(240, 19);           // escala/posição de conteúdo

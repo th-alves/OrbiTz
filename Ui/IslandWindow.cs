@@ -30,6 +30,12 @@ public sealed partial class IslandWindow : Window, IFrameSink
     // transição passa por layout (era o piso de ~23 ms por quadro de abertura, medido no --bench).
     readonly Grid _shell = new();
     readonly ScaleTransform _shellScale = new(1, 1);
+    // Cometa ao abrir (opção "Cometa ao abrir"): escala da ilha no impacto; fica em 1 no repouso.
+    readonly ScaleTransform _introScale = new(1, 1);
+    CometIntroWindow? _cometIntro;
+    bool _introOn;
+    double _introRoom;            // folga lateral da região durante o quique da batida (DIP); 0 no repouso
+    static bool _cometPlayed;
     // Compensação da escala do palco nas camadas de MEDIDA FIXA (quem entra em qual: ver BuildTree). O que é
     // pintado esticado — tint, grão, a largura da faixa — acompanha o palco sozinho, e o salto de _shellScale ao
     // assentar não se vê. A camada com medida própria, não: ela era espremida durante o morph e voltava ao tamanho
@@ -322,7 +328,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     Microsoft.Win32.PowerModeChangedEventHandler _onPower;
     Microsoft.Win32.SessionSwitchEventHandler _onSession;
     EventHandler _onDisplay;
-    Action _onEco, _onPreview, _onRefresh;
+    Action _onEco, _onPreview, _onCometPreview, _onRefresh;
     System.Collections.Specialized.NotifyCollectionChangedEventHandler _onInbox;
 
     public IslandWindow()
@@ -377,13 +383,14 @@ public sealed partial class IslandWindow : Window, IFrameSink
                 }, DispatcherPriority.ApplicationIdle);
             // A pílula recolhida também é vidro: sem uma captura própria ela nascia sem fundo (só tint).
             if (!RenderOnly) _ = Dispatcher.InvokeAsync(CaptureBackdrop, DispatcherPriority.Background);
+            StartCometIntro();
         };
         // Energia: janela oculta, máquina dormindo ou sessão bloqueada = nenhum quadro de animação.
         // Sombra: o halo mora numa janela topmost separada, então esconder a ilha (tela cheia) não a escondia —
         // ele continuava pairando sobre o jogo/vídeo. Aqui a janela do halo é sincronizada na mesma hora.
         IsVisibleChanged += (_, _) =>
         {
-            if (!IsVisible) { StopBlink(); ResetGaze(); }
+            if (!IsVisible) { StopBlink(); ResetGaze(); StopCometIntro(); FinishBond(); }
             SyncMotionPause();
             SyncGlassTimer();
             SyncMiniActivity();
@@ -405,6 +412,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         Settings.ChangedKind += OnSettingsChanged;
         Action onPreview = () => Dispatcher.InvokeAsync(PreviewAnim, DispatcherPriority.Background);
         _onPreview = onPreview; Settings.PreviewAnimation += onPreview;
+        Action onCometPreview = () => Dispatcher.InvokeAsync(PreviewCometIntro, DispatcherPriority.Background);
+        _onCometPreview = onCometPreview; Settings.PreviewComet += onCometPreview;
         Hub.Banner += ShowBanner;
         System.Collections.Specialized.NotifyCollectionChangedEventHandler onInbox = (_, _) => UpdateBadge();
         _onInbox = onInbox; Hub.Inbox.CollectionChanged += onInbox;
@@ -495,6 +504,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // morph valem para ele como valem para qualquer conteúdo.
         _island.Child = new AdornerDecorator { Child = _layers };
         _island.Background = null;
+        _island.RenderTransformOrigin = new Point(0.5, 0);
+        _island.RenderTransform = _introScale;
 
         // O vidro já chega desfocado da captura (ApplyGlassBlur): sem BlurEffect pendurado no Image.
         _headerFrost.Children.Add(_headerBlur);
@@ -864,8 +875,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
                 var p = PointFromScreen(new Point(sx, sy));
                 double iw = Math.Max(1, _w.Value), ih = Math.Max(1, _h.Value), il = BodyLeft(iw), it = _island.Margin.Top;
                 double rb = Math.Clamp(_r.Value, 0, Math.Min(iw, ih) / 2);
-                bool inside = Floating
-                    ? InsideSilhouette(p.X - il, p.Y - it, iw, ih, rb)
+                double ear = Detached ? HitRegion.Ear(ih) : 0;
+                bool inside = Floating || Detached
+                    ? InsideSilhouette(p.X - il - ear, p.Y - it, iw - 2 * ear, ih, rb)
                     : InsideNotch(p.X - il, p.Y - it, iw, ih, Math.Min(11, Math.Max(0, ih * 0.3)), rb);
                 if (!inside) inside = OnRail(p);      // a cápsula flutuante é área da ilha também
                 if (!inside)
@@ -969,13 +981,19 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // No meio de um arrasto quem posiciona a janela é o loop do Windows. Um Place() aqui a puxava de volta para
         // a posição antiga (calculada com o DPI anterior) e o arrasto a trazia de novo, quadro a quadro, a cada
         // troca de monitor — era o piscar até atravessar. Região e halo, que dependem do DPI, continuam atualizados.
-        if (_moving) { UpdateRegion(); SyncShadowWindow(true); return; }
+        if (_moving || _gluing) { UpdateRegion(); SyncShadowWindow(true); return; }
         Place();
     }
 
     void Place()
     {
         if (_hwnd == IntPtr.Zero || RenderOnly) return;   // offscreen: quem manda na posição é o Shot
+        if (_gluing)
+        {
+            // A mola está levando a ilha à borda e EndGlue reposiciona; só uma posição nova interrompe a volta.
+            if (_gluePlace == (S.Anchor, S.Monitor, S.CustomX, S.CustomY)) return;
+            CancelGlue();
+        }
         var screens = System.Windows.Forms.Screen.AllScreens;
         var sc = screens[Math.Clamp(S.Monitor, 0, screens.Length - 1)];
         if (S.Anchor == IslandAnchor.Custom)
@@ -1013,12 +1031,16 @@ public sealed partial class IslandWindow : Window, IFrameSink
         x += (int)Math.Round((refW - Width) * dpi / 2);   // a ilha é centrada: a folga a menos vira deslocamento
         var (dx, dy) = FitIsland(x, y, dpi, sc.Bounds);
         x += dx; y += dy;
+        // O brilho do cometa fica onde nasceu: se a ilha vai para outro lugar, ele acaba aqui.
+        if (_cometIntro != null && Native.GetWindowRect(_hwnd, out var was) && (was.Left != x || was.Top != y)) StopCometIntro();
         Native.SetWindowPos(_hwnd, IntPtr.Zero, x, y, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+        SetEdgeGap((y - sc.Bounds.Top) / dpi);
         UpdateRegion();
         SyncShadowWindow(true);
     }
 
-    void SaveDraggedPosition()
+    /// <param name="glued">A mola já levou a ilha à borda: vale onde ela está, não onde o ponteiro foi parar.</param>
+    void SaveDraggedPosition(bool glued = false)
     {
         if (_hwnd == IntPtr.Zero || !Native.GetWindowRect(_hwnd, out var rc)) return;
         var screens = System.Windows.Forms.Screen.AllScreens;
@@ -1030,6 +1052,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         var cur = System.Windows.Forms.Cursor.Position;
         var dest = System.Windows.Forms.Screen.FromPoint(cur);
         var here = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((rc.Left + rc.Right) / 2, (rc.Top + rc.Bottom) / 2));
+        if (glued) dest = here;
         if (dest.DeviceName != here.DeviceName)
         {
             // O mesmo ponto da janela que estava sob o ponteiro, agora no DPI do monitor novo: a ilha cai onde o
@@ -1312,6 +1335,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     /// </summary>
     public void Recenter()
     {
+        CancelGlue();
         S.Anchor = IslandAnchor.TopCenter;
         // CustomX/CustomY ficam guardados: voltar para "Livre" devolve a ilha ao último lugar onde ela estava
         // (e o encaixe do Place impede que essa lembrança leve a janela para fora da tela).
@@ -1330,6 +1354,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     // sempre que a região muda.
     int _rgnL = -1, _rgnT = -1, _rgnR = -1, _rgnB = -1, _rgnRad = -1;
     int _rgnRailH;                   // altura da cápsula na região: a barra encolhe com poucos módulos
+    bool _rgnDetached;               // região de cartão solto (sem os ombros do notch)
     bool _rgnMovingRail, _rgnRail;                   // a região inclui a cápsula da barra?
     Window? _shadowWin;              // janela do halo (click-through), ver EnsureShadowWindow
     IntPtr _shadowHwnd;              // HWND dela, guardado: montar WindowInteropHelper por quadro alocava à toa
@@ -1340,7 +1365,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         // Medida do LAYOUT, não das molas: em transição ela é a do maior dos dois estados, então a região é criada uma
         // vez no começo do morph e outra no repouso (ver EnsureLayout).
-        double w = Math.Max(1, _layW), h = Math.Max(1, _layH), left = BodyLeft(w), top = _island.Margin.Top;
+        double w = Math.Max(1, _layW) + 2 * _introRoom, h = Math.Max(1, _layH), left = BodyLeft(w), top = _island.Margin.Top;
         // A região é SÓ a silhueta: o halo da sombra está na janela dele, então nenhum pixel invisível em volta
         // da ilha pertence ao mouse.
         int l = (int)Math.Floor(left * dpi), t = (int)Math.Floor(top * dpi);
@@ -1352,8 +1377,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (r <= l || b <= t) return;                                     // região inválida (meio do overshoot): mantém a anterior
         bool rail = RailOn;
         int railH = rail ? (int)Math.Round(Math.Min(h, RailDip) * dpi) : 0;
-        if (l == _rgnL && t == _rgnT && r == _rgnR && b == _rgnB && rad == _rgnRad && rail == _rgnRail && railH == _rgnRailH && _movingRail == _rgnMovingRail) return;   // nada mudou: não recria a região
-        _rgnL = l; _rgnT = t; _rgnR = r; _rgnB = b; _rgnRad = rad; _rgnRail = rail; _rgnRailH = railH; _rgnMovingRail = _movingRail;
+        if (l == _rgnL && t == _rgnT && r == _rgnR && b == _rgnB && rad == _rgnRad && rail == _rgnRail && railH == _rgnRailH && _movingRail == _rgnMovingRail && Detached == _rgnDetached) return;   // nada mudou: não recria a região
+        _rgnL = l; _rgnT = t; _rgnR = r; _rgnB = b; _rgnRad = rad; _rgnRail = rail; _rgnRailH = railH; _rgnMovingRail = _movingRail; _rgnDetached = Detached;
         Native.SetWindowRgn(_hwnd, BuildHitRgn(dpi, w, h, left, top), true);   // o sistema passa a ser dono da região
         SuppressFrame();
         // O SetWindowRgn não apaga o que saiu da região: a área antiga continua com os pixels de antes até a
@@ -1409,7 +1434,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     {
         // A silhueta do modo (notch no Clássico, caixa arredondada no Flutuante) e a folga que devolve o degradê
         // da borda saem do HitRegion.Island: é a mesma chamada que o teste de cobertura confere pixel a pixel.
-        var rects = HitRegion.Island(Floating, dpi, w, h, left, top, _r.Target);
+        var rects = HitRegion.Island(Floating, dpi, w, h, left, top, _r.Target, detached: Detached);
         // A cápsula da barra é uma segunda ilha: entra na região como mais um retângulo arredondado (é o que faz os
         // ícones receberem clique e o vão entre as duas continuar atravessando para o app de baixo).
         if (RailOn)
@@ -2377,6 +2402,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     void SetState(St s, bool snap = false)
     {
         if (_st == s && !snap) return;
+        if ((_introOn || _cometIntro != null) && s != St.Collapsed) StopCometIntro();
         StopBlink();
         _carry.Children.Clear();          // portadores de uma transição anterior não sobrevivem a uma nova
         var prev = _st; _st = s;
@@ -3034,7 +3060,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
             // Geometria mutável: os pontos são reescritos, a estrutura das figuras não é recriada por quadro.
             double ear = HitRegion.Ear(h);
             _notch ??= new NotchPath();
-            _notch.Update(w, h, ear, HitRegion.NotchBottom(_r.Value, w, h, ear), dx);
+            double bottom = HitRegion.NotchBottom(_r.Value, w, h, ear), shoulder = EdgeBond.Shoulder(_edgeGap, ear, bottom);
+            _notch.Update(w, h, ear, bottom, dx, shoulder, shoulder < 0 && !(_bonding && _bond.Linked));
             if (!ReferenceEquals(_island.Clip, _notch.Fill)) { _island.Clip = _notch.Fill; _outline.Data = _notch.Line; }
         }
         // A borda interna acompanha o mesmo contorno (mutável no Clássico) e o mesmo recorte do preenchimento.
@@ -3209,8 +3236,11 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (!_mouseDown || e.LeftButton != MouseButtonState.Pressed || !S.AllowDrag) return;
         if ((e.GetPosition(this) - _downPos).Length < 7) return;
         _mouseDown = false;
+        StopCometIntro();
         _moving = true;
+        BeginBond();
         try { DragMove(); } catch { } finally { _moving = false; }
+        if (StartGlue()) return;     // pescoço inteiro: volta à borda por mola e grava ao chegar
         SaveDraggedPosition();
         SyncShadowWindow(true);      // o halo estava escondido durante o gesto: reaparece já no destino
     }
@@ -3869,6 +3899,116 @@ public sealed partial class IslandWindow : Window, IFrameSink
         else if (!_fsWatch.IsEnabled) _fsWatch.Start();
     }
 
+    // ---------------- Cometa ao abrir ----------------
+    // Reversão: apague Core/Motion/CometIntro.cs, Ui/CometStage.cs, Ui/CometIntroWindow.cs, esta região e a opção CometIntro
+    // (AppSettings/SettingsWindow e os tokens Tz.Comet/Tz.Springs.Comet); nada mais depende disso.
+
+    /// <summary>Agenda o cometa de abertura: uma vez por sessão, com a opção ligada e animações permitidas.</summary>
+    void StartCometIntro()
+    {
+        if (!CometIntro.Allowed(S, RenderOnly, Settings.Ephemeral, _cometPlayed, IsVisible)) return;
+        _cometPlayed = true;
+        _introOn = true;
+        _island.Opacity = 0;                       // a pílula só aparece na batida
+        Dispatcher.InvokeAsync(() => PlayCometIntro(), DispatcherPriority.ApplicationIdle);
+    }
+
+    void PlayCometIntro(bool force = false)
+    {
+        if (!_introOn) return;
+        try
+        {
+            if (_hwnd != IntPtr.Zero && IsVisible)
+            {
+                var comet = new CometIntroWindow(_hwnd, _island.Margin.Top, CometSilhouette(), _introScale, force);
+                comet.Impact += OnCometImpact;
+                comet.Done += OnCometDone;
+                _cometIntro = comet;
+                comet.Show();
+                comet.Play();
+                return;
+            }
+        }
+        catch (Exception e) { Log.Write(e); }
+        StopCometIntro();
+    }
+
+    /// <summary>Corpo da ilha recolhida, para a coroa de luz: no Clássico sem os ombros e com o topo reto na borda.</summary>
+    CometShape CometSilhouette()
+    {
+        var (w, h, r) = Target(St.Collapsed);
+        if (Floating)
+        {
+            double round = HitRegion.Radius(r, w, h);
+            return new CometShape(w, h, round, round);
+        }
+        double ear = HitRegion.Ear(h), bottom = HitRegion.NotchBottom(r, w, h, ear);
+        return new CometShape(Math.Max(1, w - 2 * ear), h, Detached ? bottom : 0, bottom);
+    }
+
+    /// <summary>A batida: a ilha nasce do ponto de impacto com a mola da intensidade atual.</summary>
+    void OnCometImpact()
+    {
+        if (!_introOn) return;
+        _introOn = false;
+        // Jump descarta a velocidade de uma abertura anterior antes de a mola assumir.
+        MotionEngine.Jump(_introScale, ScaleTransform.ScaleXProperty, CometIntro.IslandFrom(S.MotionIntensity));
+        MotionEngine.Jump(_introScale, ScaleTransform.ScaleYProperty, CometIntro.IslandFromY(S.MotionIntensity));
+        var spring = CometIntro.IslandSpring(S.MotionIntensity);
+        SetIntroRoom(Math.Ceiling(Target(St.Collapsed).w / 2 * CometIntro.Overshoot(S.MotionIntensity)));
+        MotionEngine.To(_introScale, ScaleTransform.ScaleXProperty, 1, spring, done: () => SetIntroRoom(0));
+        MotionEngine.To(_introScale, ScaleTransform.ScaleYProperty, 1, CometIntro.IslandSpringY(S.MotionIntensity));
+        MotionEngine.Jump(_island, UIElement.OpacityProperty, 0);
+        MotionEngine.To(_island, UIElement.OpacityProperty, 1, Tz.Springs.CometFade);
+    }
+
+    void OnCometDone()
+    {
+        if (_introOn) { _introOn = false; _island.Opacity = 1; _introScale.ScaleX = _introScale.ScaleY = 1; }
+        if (_cometIntro is not { } comet) return;
+        _cometIntro = null;
+        comet.Impact -= OnCometImpact;
+        comet.Done -= OnCometDone;
+        try { comet.Close(); } catch (Exception e) { Log.Write(e); }
+    }
+
+    /// <summary>Botão "Pré-visualizar cometa" nas Configurações: recolhe a ilha e toca o cometa na hora, sem gravar nem gastar a abertura.</summary>
+    void PreviewCometIntro()
+    {
+        if (RenderOnly || !IsVisible || !S.Animate) return;
+        StopCometIntro();
+        if (_st != St.Collapsed) SetState(St.Collapsed, true);
+        _introOn = true;
+        ResetCometIsland(0);
+        PlayCometIntro(force: true);
+    }
+
+    /// <summary>Cancela o cometa (ilha fechada, escondida ou aberta antes da batida): a ilha aparece direto.</summary>
+    void StopCometIntro()
+    {
+        if (!_introOn && _cometIntro == null) return;
+        _introOn = false;
+        ResetCometIsland(1);
+        OnCometDone();
+    }
+
+    /// <summary>Ilha na escala natural e com a opacidade pedida, sem animação (nem velocidade) pendente.</summary>
+    void ResetCometIsland(double opacity)
+    {
+        MotionEngine.Jump(_introScale, ScaleTransform.ScaleXProperty, 1);
+        MotionEngine.Jump(_introScale, ScaleTransform.ScaleYProperty, 1);
+        MotionEngine.Jump(_island, UIElement.OpacityProperty, opacity);
+        SetIntroRoom(0);
+    }
+
+    /// <summary>Alarga a região de clique pela sobra do quique: uma troca na batida e outra no repouso, nunca por quadro.</summary>
+    void SetIntroRoom(double room)
+    {
+        if (_introRoom == room) return;
+        _introRoom = room;
+        UpdateRegion();
+    }
+
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
@@ -3881,6 +4021,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _blurGen++;
         ResetGaze();
         StopBlink();
+        StopCometIntro();
+        FinishBond();
+        _neck?.Close(); _neck = null;
         // O encerramento dos serviços já aguarda a câmera.
         if (_pageActive && CurrentPage() is { } page && page is not MirrorPage) PageHidden(_pageId ?? "", page);
         if (_pages.TryGetValue("mirror", out var mirrorPage) && mirrorPage is MirrorPage mirror)
@@ -3896,6 +4039,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= _onDisplay;
             Settings.ChangedKind -= OnSettingsChanged;
             Settings.PreviewAnimation -= _onPreview;
+            Settings.PreviewComet -= _onCometPreview;
             Hub.Banner -= ShowBanner;
             Hub.Inbox.CollectionChanged -= _onInbox;
             Hub.HeldChanged -= _onRefresh;

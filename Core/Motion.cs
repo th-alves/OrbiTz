@@ -267,16 +267,26 @@ public sealed class NotchPath
         Line.Figures.Add(_lineFig);
     }
 
-    public void Update(double w, double h, double r, double rb, double x = 0)
+    /// <param name="shoulder">
+    /// Canto de cima (ver <see cref="EdgeBond.Shoulder"/>): positivo é o ombro côncavo, negativo é canto redondo de
+    /// ilha solta. O corpo não anda: recua sempre <paramref name="r"/> de cada lado. Nulo = notch encostado.
+    /// </param>
+    /// <param name="closed">Fecha a linha da borda no topo (ilha solta, sem pescoço).</param>
+    public void Update(double w, double h, double r, double rb, double x = 0, double? shoulder = null, bool closed = false)
     {
         r = Math.Clamp(r, 0, Math.Max(0, Math.Min(w / 4, h / 2)));
         rb = Math.Clamp(rb, 0, Math.Max(0, Math.Min((w - 2 * r) / 2, h - r)));
-        var sz = new Size(Math.Max(0.01, r), Math.Max(0.01, r));
+        // s com sinal: a ponta do topo fica em r - s e o lado começa em |s| — a mesma conta serve às duas curvas.
+        double s = Math.Clamp(shoulder ?? r, -Math.Max(0, Math.Min((w - 2 * r) / 2, h - rb)), r), a = Math.Abs(s);
+        var sz = new Size(Math.Max(0.01, a), Math.Max(0.01, a));
         var sb = new Size(Math.Max(0.01, rb), Math.Max(0.01, rb));
+        _f1.SweepDirection = _f4.SweepDirection = s < 0 ? SweepDirection.Clockwise : SweepDirection.Counterclockwise;
+        _l1.SweepDirection = _l4.SweepDirection = s < 0 ? SweepDirection.Counterclockwise : SweepDirection.Clockwise;
+        if (_lineFig.IsClosed != closed) _lineFig.IsClosed = closed;
 
-        _fillFig.StartPoint = new Point(x, 0);
-        _fl1.Point = new Point(x + w, 0);
-        _f1.Point = r > 0 ? new Point(x + w - r, r) : new Point(x + w, 0);
+        _fillFig.StartPoint = new Point(x + r - s, 0);
+        _fl1.Point = new Point(x + w - r + s, 0);
+        _f1.Point = new Point(x + w - r, a);
         _f1.Size = sz;
         _fl2.Point = new Point(x + w - r, h - rb);
         _f2.Point = rb > 0 ? new Point(x + w - r - rb, h) : new Point(x + w - r, h);
@@ -284,12 +294,12 @@ public sealed class NotchPath
         _fl3.Point = new Point(x + r + rb, h);
         _f3.Point = rb > 0 ? new Point(x + r, h - rb) : new Point(x + r, h);
         _f3.Size = sb;
-        _fl4.Point = new Point(x + r, r);
-        _f4.Point = r > 0 ? new Point(x, 0) : new Point(x + r, 0);
+        _fl4.Point = new Point(x + r, a);
+        _f4.Point = new Point(x + r - s, 0);
         _f4.Size = sz;
 
-        _lineFig.StartPoint = new Point(x, 0);
-        _l1.Point = r > 0 ? new Point(x + r, r) : new Point(x, 0);
+        _lineFig.StartPoint = new Point(x + r - s, 0);
+        _l1.Point = new Point(x + r, a);
         _l1.Size = sz;
         _ll1.Point = new Point(x + r, h - rb);
         _l2.Point = rb > 0 ? new Point(x + r + rb, h) : new Point(x + r, h);
@@ -297,8 +307,8 @@ public sealed class NotchPath
         _ll2.Point = new Point(x + w - r - rb, h);
         _l3.Point = rb > 0 ? new Point(x + w - r, h - rb) : new Point(x + w - r, h);
         _l3.Size = sb;
-        _ll3.Point = new Point(x + w - r, r);
-        _l4.Point = r > 0 ? new Point(x + w, 0) : new Point(x + w - r, 0);
+        _ll3.Point = new Point(x + w - r, a);
+        _l4.Point = new Point(x + w - r + s, 0);
         _l4.Size = sz;
     }
 }
@@ -419,7 +429,7 @@ public static class HitRegion
     /// região — o <c>BuildHitRgn</c> só transforma isso em <c>HRGN</c>, e o teste de cobertura desenha a silhueta a
     /// partir dos mesmos raios para conferir que nenhum pixel desenhado fica de fora.
     /// </summary>
-    public static List<Int32Rect> Island(bool floating, double dpi, double w, double h, double left, double top, double radius, int grow = 2)
+    public static List<Int32Rect> Island(bool floating, double dpi, double w, double h, double left, double top, double radius, int grow = 2, bool detached = false)
     {
         int x = (int)Math.Round(left * dpi), y = (int)Math.Round(top * dpi);
         int pw = Math.Max(1, (int)Math.Round(w * dpi)), ph = Math.Max(1, (int)Math.Round(h * dpi));
@@ -431,7 +441,9 @@ public static class HitRegion
         else
         {
             double ear = Ear(h);
-            rects = Notch(x, y, pw, ph, (int)Math.Round(ear * dpi), (int)Math.Round(NotchBottom(radius, w, h, ear) * dpi));
+            int side = (int)Math.Round(ear * dpi), rb = (int)Math.Round(NotchBottom(radius, w, h, ear) * dpi);
+            // Solta da borda, a ilha é um cartão redondo do tamanho do corpo: os ombros não existem.
+            rects = detached ? Rectangles(x + side, y, Math.Max(1, pw - 2 * side), ph, rb) : Notch(x, y, pw, ph, side, rb);
         }
         // Dilata no próprio vetor: Island roda por quadro enquanto a forma se move e uma segunda lista por
         // chamada era alocação de graça (Grow continua existindo para quem quer uma cópia).

@@ -1330,6 +1330,9 @@ public sealed class SettingsWindow : Window
 
         Section(p, "Efeitos e Fluidez");
         Check(p, "Animações físicas baseadas em molas", () => S.Animations, v => S.Animations = v);
+        Check(p, "Cometa ao abrir", () => S.CometIntro, v => S.CometIntro = v);
+        Btn(p, "Pré-visualizar cometa", () => Settings.RequestCometPreview());
+        Note(p, "Na abertura do app, um cometa dá uma volta de 360° em órbita e bate na ilha, que surge enquanto a luz corre pelo contorno. O botão acima toca na hora. Não toca com \"Reduzir movimento\" ou animações desligadas.");
         Note(p, "Com o \"reduzir movimento\" (efeitos de animação) desligado no Windows, as animações do TzIsland também ficam desligadas. O botão abaixo abre a tela do Windows onde ela fica.");
         Btn(p, "Abrir efeitos de animação do Windows", OpenWindowsAnimations);
         Combo(p, "Estilo da animação ao abrir e fechar", AnimProfiles.All, () => S.IslandAnim, v => S.IslandAnim = v);
