@@ -23,7 +23,7 @@ param(
 
     [string]$Notes = "",
 
-    [string]$Repo = "th-alves/TzIsland",
+    [string]$Repo = "th-alves/OrbiTz",
 
     [string]$Channel = "win",
 

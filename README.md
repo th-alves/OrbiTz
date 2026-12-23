@@ -10,14 +10,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/th-alves/TzIsland/releases/latest"><b>⬇️ Baixar a versão mais recente</b></a>
+  <a href="https://github.com/th-alves/OrbiTz/releases/latest"><b>⬇️ Baixar a versão mais recente</b></a>
   &nbsp;·&nbsp; Windows 10 e 11 (64 bits)
 </p>
 
 ---
 
 > 🪐 **O TzIsland agora se chama OrbiTz.** É o mesmo app: quem já usa recebe a atualização normalmente e mantém os dados.
-> O instalador e o endereço do projeto ainda usam o nome antigo.
+> Só o arquivo do instalador ainda usa o nome antigo.
 
 ## ✨ O que é
 
@@ -55,7 +55,7 @@ Desligar Mídia oculta a página e o ícone da barra. A pílula recolhida e o ca
 
 ## 🚀 Como instalar
 
-1. Baixe o **`TzIsland-win-Setup.exe`** na [página de versões](https://github.com/th-alves/TzIsland/releases/latest).
+1. Baixe o **`TzIsland-win-Setup.exe`** na [página de versões](https://github.com/th-alves/OrbiTz/releases/latest).
 2. Abra o arquivo. Ele instala e já inicia a ilha no topo da tela.
 3. Clique com o botão direito no ícone perto do relógio para abrir as **Configurações**.
 
@@ -72,7 +72,7 @@ Desligar Mídia oculta a página e o ícone da barra. A pílula recolhida e o ca
 
 **Como desinstalo?** Em *Configurações do Windows → Aplicativos*, procure **OrbiTz** e clique em Desinstalar.
 
-**Encontrei um problema ou tenho uma ideia.** Abra uma [issue](https://github.com/th-alves/TzIsland/issues). Toda sugestão é bem-vinda!
+**Encontrei um problema ou tenho uma ideia.** Abra uma [issue](https://github.com/th-alves/OrbiTz/issues). Toda sugestão é bem-vinda!
 
 ---
 

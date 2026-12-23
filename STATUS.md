@@ -807,7 +807,8 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Nome novo em tudo que se vê e no código:** namespace, projetos, `OrbiTz.exe`, ícone, textos, scripts e CI. O nome combina com o cometa que orbita a ilha na abertura e com o logo, que já tinha a órbita.
 - ✅ **Dados (`Core/Rebrand.cs`):** a primeira abertura copia `%AppData%\TzIsland` para `%AppData%\OrbiTz`; se falhar, o app segue na pasta antiga e tenta de novo na próxima. Excluir dados limpa as duas pastas. Backups antigos continuam sendo aceitos.
 - ✅ **Início com o Windows:** o valor passa para o nome novo e respeita quem o desativou no Gerenciador de Tarefas.
-- ✅ **Ficam com o nome antigo de propósito:** `packId`, repositório, mutex e pipe (ver `docs/VELOPACK.md`).
+- ✅ **Ficam com o nome antigo de propósito:** `packId`, mutex e pipe (ver `docs/VELOPACK.md`).
 - ✅ **Verificado:** troca de `TzIsland.exe` por `OrbiTz.exe` com o `Update.exe` numa cópia portátil da 4.3.0.
+- ✅ **Repositório renomeado para `th-alves/OrbiTz`:** links trocados; a 4.3.0 chega pelo redirecionamento do GitHub.
 - ✅ **Instalação real da 4.3.0 atualizada com um pacote local:** atalho, item em Aplicativos, início com o Windows e dados conferidos.
 - ⚠️ **Não verificado:** download pelo feed do GitHub e volta para a 4.3.0. Falta subir a versão para publicar.

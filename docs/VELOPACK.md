@@ -4,7 +4,7 @@ O app usa o **Velopack** para instalar e se atualizar (substitui o Inno Setup). 
 
 ## O que já está no código
 - `App.xaml.cs`: `VelopackApp.Build().SetAutoApplyOnStartup(true).Run()` é a **primeira** linha do `OnStartup`.
-- `Services/UpdateService.cs`: usa `UpdateManager` + `GithubSource` (`https://github.com/th-alves/TzIsland`).
+- `Services/UpdateService.cs`: usa `UpdateManager` + `GithubSource` (`https://github.com/th-alves/OrbiTz`).
   - verifica a cada N horas (Configurações > Geral), baixa o pacote em segundo plano e avisa na ilha;
   - "Atualizar agora" encerra o app e o `Update.exe` do Velopack aplica e reabre;
   - `SetAutoApplyOnStartup(true)` aplica automaticamente o pacote baixado na próxima abertura.
@@ -17,7 +17,6 @@ O app se chamava TzIsland. Estas chaves internas **não** mudam, porque é por e
 |---|---|
 | `packId` `TzIsland` (`UpdateService.PackId`, `<VpkPackId>`, `-u` do `release.ps1`) | a 4.3.0 só aceita pacotes com esse id; com outro, ninguém recebe a atualização |
 | `%LocalAppData%\TzIsland`, `TzIsland-win-Setup.exe`, `TzIsland-X.Y.Z-full.nupkg` | derivam do `packId` |
-| `https://github.com/th-alves/TzIsland` | endereço atual do repositório |
 | mutex `TzIsland.SingleInstance` e pipe `TzIsland.ipc.v2` | impedem duas ilhas abertas e mantêm os comandos chegando à instância principal |
 
 O que muda na atualização: o executável passa a `OrbiTz.exe`, e o título (`--packTitle OrbiTz`) faz o Velopack
@@ -34,9 +33,9 @@ Hooks ou atalhos feitos à mão para `...\TzIsland\current\TzIsland.exe` param d
 > executável, atalho, item em Aplicativos, início com o Windows e migração dos dados. Falta exercitar o download pelo
 > feed do GitHub e a volta para a 4.3.0.
 
-**Repositório:** ao renomeá-lo no GitHub, troque `UpdateService.RepoUrl`, `Diagnostics.IssueUrl`, `$Repo` do
-`release.ps1` e os links do README. Nunca crie outro repositório com o nome `TzIsland` na mesma conta: isso
-desfaz o redirecionamento de que as versões antigas dependem.
+**Repositório:** foi renomeado de `th-alves/TzIsland` para `th-alves/OrbiTz`. A 4.3.0 e anteriores procuram
+atualizações no endereço antigo e chegam pelo redirecionamento do GitHub. **Nunca crie outro repositório com o nome
+`TzIsland` na mesma conta:** isso desfaz o redirecionamento e deixa essas versões sem atualização.
 
 ## 1. Ferramenta
     dotnet tool install vpk --tool-path tools      # uma vez; fica em tools\vpk.exe

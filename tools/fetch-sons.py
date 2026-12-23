@@ -34,7 +34,7 @@ try:  # console do Windows sai em cp1252 e derrubava a listagem em títulos acen
 except Exception:
     pass
 
-UA = "OrbiTz-ambience/1.0 (https://github.com/th-alves/TzIsland)"
+UA = "OrbiTz-ambience/1.0 (https://github.com/th-alves/OrbiTz)"
 # Consultas curtas de propósito: a Freesound exige todos os termos (E lógico), e consulta longa
 # devolve quase nada em CC0. O filtro de licença e duração vai no search(), não na consulta.
 QUERIES = {

@@ -13,12 +13,13 @@ namespace OrbiTz;
 public sealed class UpdateService
 {
     // Repositório de onde saem os Releases (público; privado funciona com token em ORBITZ_GH_TOKEN)
-    // Nome antigo de propósito: RepoUrl e PackId são o que a instalação existente conhece; mudar quebra a atualização.
-    public const string RepoUrl = "https://github.com/th-alves/TzIsland";
+    // O repositório se chamava TzIsland: a 4.3.0 e anteriores chegam aqui pelo redirecionamento do GitHub.
+    public const string RepoUrl = "https://github.com/th-alves/OrbiTz";
     // A variável antiga continua valendo para quem já a configurou.
     static string? Token() => Environment.GetEnvironmentVariable("ORBITZ_GH_TOKEN") is { Length: > 0 } token
         ? token : Environment.GetEnvironmentVariable("TZISLAND_GH_TOKEN");
-    // Id do `vpk pack -u`: é o prefixo dos pacotes (TzIsland-3.4.0-full.nupkg)
+    // Id do `vpk pack -u`: é o prefixo dos pacotes (TzIsland-3.4.0-full.nupkg). Nome antigo de propósito: a
+    // instalação existente só aceita pacotes com este id.
     const string PackId = "TzIsland";
     const string Channel = "win";
 

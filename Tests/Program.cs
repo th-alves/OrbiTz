@@ -4934,14 +4934,14 @@ static class Program
 
         Check("o pacote cheio tem o nome do vpk", OrbiTz.UpdatePlan.PackageName("TzIsland", "3.3.0") == "TzIsland-3.3.0-full.nupkg");
         Check("o endereço aponta para o Release daquela versão",
-            OrbiTz.UpdatePlan.PackageUrl("https://github.com/th-alves/TzIsland", "TzIsland", "3.3.0")
-            == "https://github.com/th-alves/TzIsland/releases/download/v3.3.0/TzIsland-3.3.0-full.nupkg");
+            OrbiTz.UpdatePlan.PackageUrl("https://github.com/th-alves/OrbiTz", "TzIsland", "3.3.0")
+            == "https://github.com/th-alves/OrbiTz/releases/download/v3.3.0/TzIsland-3.3.0-full.nupkg");
         Check("barra sobrando no repositório não duplica",
-            OrbiTz.UpdatePlan.PackageUrl("https://github.com/th-alves/TzIsland/", "TzIsland", "3.3.0")
-            == "https://github.com/th-alves/TzIsland/releases/download/v3.3.0/TzIsland-3.3.0-full.nupkg");
+            OrbiTz.UpdatePlan.PackageUrl("https://github.com/th-alves/OrbiTz/", "TzIsland", "3.3.0")
+            == "https://github.com/th-alves/OrbiTz/releases/download/v3.3.0/TzIsland-3.3.0-full.nupkg");
         Check("o feed fica no Release daquela versão",
-            OrbiTz.UpdatePlan.FeedUrl("https://github.com/th-alves/TzIsland", "win", "3.3.0")
-            == "https://github.com/th-alves/TzIsland/releases/download/v3.3.0/releases.win.json");
+            OrbiTz.UpdatePlan.FeedUrl("https://github.com/th-alves/OrbiTz", "win", "3.3.0")
+            == "https://github.com/th-alves/OrbiTz/releases/download/v3.3.0/releases.win.json");
 
         const string feed = """
             {"Assets":[

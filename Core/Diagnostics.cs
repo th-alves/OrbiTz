@@ -139,7 +139,7 @@ public static class Diagnostics
     /// Onde o relatório pode ser entregue ao autor. **Um só lugar** para trocar quando o projeto deixar de
     /// ser público (a issue some junto com o repositório público).
     /// </summary>
-    public const string IssueUrl = "https://github.com/th-alves/TzIsland/issues/new";
+    public const string IssueUrl = "https://github.com/th-alves/OrbiTz/issues/new";
 
     /// <summary>
     /// Caminho mais curto entre o erro e o autor sem telemetria: uma issue já preenchida. Nada é enviado
