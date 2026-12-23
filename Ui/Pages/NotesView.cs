@@ -1,34 +1,33 @@
 using System.Text;
 using System.Windows.Media.Animation;
-using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 
 namespace TzIsland;
 
 /// <summary>
-/// Notas: painel de formatação (ou lista de notas) à esquerda, editor de texto formatado à direita.
-/// O cabeçalho (contador, alternador Lista/Formatar e ações) é exibido pela página Produtividade, ao lado das abas.
+/// Notas: editor de texto formatado com barra de formatação em cápsula; a lista de notas divide a largura quando pedida.
+/// O cabeçalho (contador, botão da lista e ações) é exibido pela página Produtividade, ao lado das abas.
 /// </summary>
 sealed class NotesView : PageBase
 {
     static readonly CultureInfo Pt = new("pt-BR");
-    static readonly Brush EditorBg = K.Card, EditorStroke = K.Stroke, Hover = K.Raised,
+    static readonly Brush EditorBg = K.Card, EditorStroke = K.Stroke,
         CodeBg = K.CardStrong, Selection = K.AccentTint(0x66);
     const double HeadingSize = 16.8, BodySize = 12.8;   // múltiplos de 0,8 DIP: 21 e 16 px a 125%
 
     readonly RichTextBox _edit = new();
     readonly Border _editorCard;
     readonly TextBlock _hint = K.T("Escreva sua anotação…", BodySize, K.Faint);
-    readonly Grid _layout = K.Cols("auto", "auto", "*");
+    readonly Grid _layout = K.Cols("auto", "*");
     // Respiro em vez de traço: a separação entre a lista e o editor é espaço, não linha.
-    // 252 (era 236): com 4 colunas de 59 px o rótulo "Numerada" não cabia e saía cortado.
-    readonly Border _leftHost = new() { Width = 252 }, _divider = new() { Width = 12, Background = Brushes.Transparent, IsHitTestVisible = false };
-    readonly UniformGrid _format = new() { Columns = 4, VerticalAlignment = VerticalAlignment.Top };
+    readonly Border _leftHost = new() { Width = 180, Margin = new Thickness(0, 0, 12, 0), Visibility = Visibility.Collapsed };
+    readonly StackPanel _format = new() { Orientation = Orientation.Horizontal };
+    readonly Border _formatBar = new() { Background = K.Raised, BorderBrush = EditorStroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(2), HorizontalAlignment = HorizontalAlignment.Left };
     readonly StackPanel _list = new();
-    readonly Dictionary<string, (Button Button, TextBlock Label)> _fmtBtns = new();
+    readonly Dictionary<string, Button> _fmtBtns = new();
     readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(600) };
     readonly TextBlock _count = K.T("", 12, K.Label, true);
-    readonly Border _segHl = new() { Width = 30, Height = 24, CornerRadius = new CornerRadius(12), Background = K.Knob, HorizontalAlignment = HorizontalAlignment.Left, RenderTransform = new TranslateTransform() };
+    Button _listBtn = null!;
     readonly Border _savedDot = new() { Width = 26, Height = 26, CornerRadius = new CornerRadius(13) };
     readonly Button _maxBtn;
     Note? _cur;
@@ -54,29 +53,37 @@ sealed class NotesView : PageBase
         edGrid.Children.Add(_edit);
         edGrid.Children.Add(_hint);
         _maxBtn = RoundBtn("maximize", "Expandir editor", ToggleMax, 26, 13);
-        _maxBtn.HorizontalAlignment = HorizontalAlignment.Right; _maxBtn.VerticalAlignment = VerticalAlignment.Bottom;
-        _maxBtn.Margin = new Thickness(0, 0, -6, -4);
-        edGrid.Children.Add(_maxBtn);
+        // ---------------- Barra de formatação (no rodapé do editor)
+        AddFmt("bold", TextIcon("B", 13.6, FontWeights.Bold), "Negrito (Ctrl+B)", () => EditingCommands.ToggleBold.Execute(null, _edit));
+        AddFmt("italic", TextIcon("I", 13.6, FontWeights.Normal, italic: true), "Itálico (Ctrl+I)", () => EditingCommands.ToggleItalic.Execute(null, _edit));
+        AddFmt("strike", TextIcon("S", 13.6, FontWeights.Normal, strike: true), "Riscado (Ctrl+Shift+X)", ToggleStrike);
+        AddFmt("code", Ico.Make("code", 14, K.Fg, 1.9), "Código (Ctrl+E)", ToggleCode);
+        _format.Children.Add(new Border { Width = 1, Height = 14, Background = K.Stroke, Margin = new Thickness(3, 0, 3, 0), IsHitTestVisible = false });
+        AddFmt("list", Ico.Make("list", 14, K.Fg, 1.9), "Lista com marcadores (Ctrl+Shift+L)", () => EditingCommands.ToggleBullets.Execute(null, _edit));
+        AddFmt("number", Ico.Make("list-ordered", 14, K.Fg, 1.8), "Lista numerada (Ctrl+Shift+N)", () => EditingCommands.ToggleNumbering.Execute(null, _edit));
+        AddFmt("heading", TextIcon("AA", 12, FontWeights.SemiBold), "Título (Ctrl+Shift+H)", ToggleHeading);
+        _formatBar.Child = _format;
+        _formatBar.Cursor = Cursors.Arrow;
+
+        var bar = K.Cols("*", "auto");
+        bar.Margin = new Thickness(0, 6, 0, 0);
+        bar.Cursor = Cursors.Arrow;
+        bar.Children.Add(_formatBar);
+        bar.Children.Add(_maxBtn.At(col: 1).Vc());
+
+        var cardIn = K.Rows("*", "auto");
+        cardIn.Children.Add(edGrid);
+        cardIn.Children.Add(bar.At(row: 1));
         _editorCard = new Border
         {
-            Background = EditorBg, BorderBrush = EditorStroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(22),
-            Padding = new Thickness(16, 12, 14, 12), Child = edGrid, Cursor = Cursors.IBeam
+            Background = EditorBg, BorderBrush = EditorStroke, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(20),
+            Padding = new Thickness(14, 10, 8, 7), Child = cardIn, Cursor = Cursors.IBeam
         };
         _editorCard.MouseLeftButtonDown += (_, e) => { if (e.OriginalSource == _editorCard || e.OriginalSource == edGrid) { IslandWindow.Instance?.EnableKeyboard(); _edit.Focus(); _edit.CaretPosition = _edit.Document.ContentEnd; } };
 
-        // ---------------- Painel de formatação
-        AddFmt("bold", TextIcon("B", 15, FontWeights.Bold), "Negrito", "Negrito (Ctrl+B)", () => EditingCommands.ToggleBold.Execute(null, _edit));
-        AddFmt("italic", TextIcon("I", 15, FontWeights.Normal, italic: true), "Itálico", "Itálico (Ctrl+I)", () => EditingCommands.ToggleItalic.Execute(null, _edit));
-        AddFmt("strike", TextIcon("S", 15, FontWeights.Normal, strike: true), "Riscado", "Riscado (Ctrl+Shift+X)", ToggleStrike);
-        AddFmt("code", Ico.Make("code", 16, K.Fg, 1.9), "Código", "Código (Ctrl+E)", ToggleCode);
-        AddFmt("list", Ico.Make("list", 16, K.Fg, 1.9), "Lista", "Lista com marcadores (Ctrl+Shift+L)", () => EditingCommands.ToggleBullets.Execute(null, _edit));
-        AddFmt("number", Ico.Make("list-ordered", 16, K.Fg, 1.8), "Numerada", "Lista numerada (Ctrl+Shift+N)", () => EditingCommands.ToggleNumbering.Execute(null, _edit));
-        AddFmt("heading", TextIcon("AA", 13, FontWeights.SemiBold, small: true), "Título", "Título (Ctrl+Shift+H)", ToggleHeading);
-
-        _leftHost.Child = _format;
+        _leftHost.Child = K.Scroll(_list);
         _layout.Children.Add(_leftHost);
-        _layout.Children.Add(_divider.At(col: 1));
-        _layout.Children.Add(_editorCard.At(col: 2));
+        _layout.Children.Add(_editorCard.At(col: 1));
         Root.Children.Add(_layout);
 
         Toolbar = BuildToolbar();
@@ -101,7 +108,8 @@ sealed class NotesView : PageBase
     }
 
     public override bool KeepOpen => _edit.IsKeyboardFocusWithin;
-    public override IEnumerable<FrameworkElement> RevealTargets => new FrameworkElement[] { _leftHost, _editorCard };
+    public override IEnumerable<FrameworkElement> RevealTargets =>
+        _showList ? new FrameworkElement[] { _leftHost, _editorCard } : new FrameworkElement[] { _editorCard };
     public override void Shown() => _shown = true;
     public override void Hidden() { _shown = false; if (_debounce.IsEnabled) { _debounce.Stop(); Persist(); } }
 
@@ -110,26 +118,15 @@ sealed class NotesView : PageBase
     {
         var g = K.Cols("auto", "auto", "auto", "*", "auto");
         g.Children.Add(_count.Vc().M(0, 0, 10, 0));
-        g.Children.Add(new Border { Width = 8, Background = Brushes.Transparent, IsHitTestVisible = false }.At(col: 1).Vc());
+        _listBtn = RoundBtn("lyrics", "Mostrar lista de notas", () => ShowList(!_showList), 28, 14);
+        g.Children.Add(_listBtn.At(col: 2).Vc());
 
-        // Alternador [lista | Aa]
-        var seg = new Grid { Height = 28 };
-        seg.Children.Add(new Border { CornerRadius = new CornerRadius(14), Background = K.Raised, BorderBrush = EditorStroke, BorderThickness = new Thickness(1) });
-        var segIn = new Grid { Margin = new Thickness(2) };
-        segIn.Children.Add(_segHl);
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
-        row.Children.Add(SegBtn(Ico.Make("list", 14, K.Fg, 1.9), "Lista de notas", () => SetMode(true)));
-        row.Children.Add(SegBtn(TextIcon("Aa", 12.5, FontWeights.SemiBold), "Formatação", () => SetMode(false)));
-        segIn.Children.Add(row);
-        seg.Children.Add(segIn);
-        g.Children.Add(seg.At(col: 2).Vc());
-
-        // Ações à direita: salvo · nova · exportar · excluir · ajuda
+        // Ações à direita: salvo · nova (principal) · exportar · excluir · ajuda
         var acts = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
         _savedDot.ToolTip = "Salvo";
         acts.Children.Add(_savedDot.M(0, 0, 6, 0));
         acts.Children.Add(RoundBtn("plus", "Nova nota", NewNote, 28, 14, solid: true).M(0, 0, 6, 0));
-        acts.Children.Add(RoundBtn("download", "Exportar nota (.txt)", Export, 28, 14, solid: true).M(0, 0, 6, 0));
+        acts.Children.Add(RoundBtn("download", "Exportar nota (.txt)", Export, 28, 14).M(0, 0, 6, 0));
         acts.Children.Add(RoundBtn("trash", "Excluir nota", Delete, 28, 14).M(0, 0, 6, 0));
         // Só informa (o tooltip é a ajuda): nome em português, mas fora da ordem de tabulação — um Tab que não faz
         // nada é pior que Tab nenhum.
@@ -140,26 +137,16 @@ sealed class NotesView : PageBase
         ToolTipService.SetInitialShowDelay(info, 150); ToolTipService.SetShowDuration(info, 20000);
         acts.Children.Add(info);
         g.Children.Add(acts.At(col: 4));
-        SetMode(false, false);
         return g;
-    }
-
-    Button SegBtn(UIElement icon, string tip, Action click)
-    {
-        var b = new Button { Style = K.Ghost, Width = 30, Height = 24, Tag = new CornerRadius(12), Content = icon, ToolTip = tip, Background = Brushes.Transparent };
-        FK.Accessible(b, tip);
-        Interaction.Press(b, 0.92);
-        b.Click += (_, _) => click();
-        return b;
     }
 
     static Button RoundBtn(string icon, string tip, Action click, double size, double ico, bool solid = false)
     {
-        var bg = solid ? K.White : K.Raised;
+        var bg = solid ? (Brush)K.AccentTint(0x40) : K.Raised;
         var b = new Button
         {
-            Style = K.Ghost, Width = size, Height = size, Tag = new CornerRadius(size / 2), Background = bg,
-            Content = Ico.Make(icon, ico, solid ? K.Ink : K.Fg, 2.0)
+            Style = K.Ghost, Width = size, Height = size, Padding = new Thickness(0), Tag = new CornerRadius(size / 2), Background = bg,
+            Content = Ico.Make(icon, ico, solid ? K.Accent : K.Fg, 2.0)
         };
         if (tip.Length > 0) b.ToolTip = tip;
         if (tip.Length > 0) FK.Accessible(b, tip);
@@ -170,26 +157,22 @@ sealed class NotesView : PageBase
 
     void UpdatePanelSize()
     {
-        _leftHost.Width = Math.Clamp(Root.ActualWidth - 275, _showList ? 190 : 145, 252);
-        bool compact = _leftHost.Width < 252 || Root.ActualHeight < 116;
-        foreach (var (button, label) in _fmtBtns.Values)
-        {
-            label.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-            button.Height = compact ? 40 : 54;
-        }
+        double width = Math.Clamp(Math.Round(Root.ActualWidth * 0.3), 150, 200);
+        if (Math.Abs(width - _leftHost.Width) < 0.5) return;
+        _leftHost.Width = width;
+        if (_showList) RefreshList();
     }
 
-    void SetMode(bool list, bool animate = true)
+    void ShowList(bool show)
     {
-        _showList = list;
-        UpdatePanelSize();
-        _leftHost.Child = list ? K.Scroll(_list) : _format;
-        if (list) RefreshList();
-        var tt = (TranslateTransform)_segHl.RenderTransform;
-        double x = list ? 0 : 30;
-        if (animate && Settings.Current.Animations) MotionEngine.To(tt, TranslateTransform.XProperty, x, Tz.Springs.Lens);
-        else MotionEngine.Jump(tt, TranslateTransform.XProperty, x);
         if (_maximized) ToggleMax();
+        _showList = show;
+        _leftHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show) RefreshList();
+        string tip = show ? "Ocultar lista de notas" : "Mostrar lista de notas";
+        _listBtn.ToolTip = tip;
+        System.Windows.Automation.AutomationProperties.SetName(_listBtn, tip);
+        _listBtn.Background = show ? K.AccentTint(0x40) : K.Raised;
     }
 
     void SetSaved(bool saved)
@@ -207,29 +190,22 @@ sealed class NotesView : PageBase
         _count.Text = n == 1 ? "1 nota" : $"{n} notas";
     }
 
-    // ======================================================================= Painel de formatação
-    void AddFmt(string id, UIElement icon, string label, string tip, Action run)
+    // ======================================================================= Barra de formatação
+    void AddFmt(string id, UIElement icon, string tip, Action run)
     {
-        var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-        var ih = new Grid { Height = 20 };
-        if (icon is FrameworkElement fe) { fe.HorizontalAlignment = HorizontalAlignment.Center; fe.VerticalAlignment = VerticalAlignment.Center; }
-        ih.Children.Add(icon);
-        sp.Children.Add(ih);
-        var t = K.T(label, 10.5, K.Fg, true); t.TextTrimming = TextTrimming.None; t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 3, 0, 0);
-        sp.Children.Add(t);
         var b = new Button
         {
-            Style = K.Ghost, Content = sp, Tag = new CornerRadius(12), Margin = new Thickness(1, 0, 1, 4),
-            Padding = new Thickness(0, 6, 0, 6), ToolTip = tip, Background = Brushes.Transparent
+            Style = K.Ghost, Content = icon, Width = 28, Height = 26, Padding = new Thickness(0), Tag = new CornerRadius(13),
+            ToolTip = tip, Background = Brushes.Transparent
         };
-        FK.Accessible(b, tip.Length > 0 ? tip : label);
-        Interaction.Press(b, 0.95);
+        FK.Accessible(b, tip);
+        Interaction.Press(b, 0.92);
         b.Click += (_, _) => { run(); _edit.Focus(); SyncFmtState(); };
-        _fmtBtns[id] = (b, t);
+        _fmtBtns[id] = b;
         _format.Children.Add(b);
     }
 
-    static UIElement TextIcon(string s, double size, FontWeight w, bool italic = false, bool strike = false, bool small = false)
+    static UIElement TextIcon(string s, double size, FontWeight w, bool italic = false, bool strike = false)
     {
         var t = new TextBlock
         {
@@ -238,7 +214,6 @@ sealed class NotesView : PageBase
             FontStyle = italic ? FontStyles.Italic : FontStyles.Normal
         };
         if (strike) t.TextDecorations = TextDecorations.Strikethrough;
-        if (small) t.Typography.Capitals = FontCapitals.Normal;
         return t;
     }
 
@@ -260,7 +235,11 @@ sealed class NotesView : PageBase
         Set("heading", heading);
 
         static bool Eq(object v, object want) => v != DependencyProperty.UnsetValue && Equals(v, want);
-        void Set(string id, bool on) => _fmtBtns[id].Button.Background = on ? K.Raised : Brushes.Transparent;
+        void Set(string id, bool on)
+        {
+            _fmtBtns[id].Background = on ? K.AccentTint(0x40) : Brushes.Transparent;
+            System.Windows.Automation.AutomationProperties.SetItemStatus(_fmtBtns[id], on ? "ativo" : "");
+        }
     }
 
     void ToggleStrike()
@@ -335,7 +314,8 @@ sealed class NotesView : PageBase
     void ToggleMax()
     {
         _maximized = !_maximized;
-        _leftHost.Visibility = _divider.Visibility = _maximized ? Visibility.Collapsed : Visibility.Visible;
+        _leftHost.Visibility = _showList && !_maximized ? Visibility.Visible : Visibility.Collapsed;
+        _formatBar.Visibility = _maximized ? Visibility.Hidden : Visibility.Visible;
         _maxBtn.Content = Ico.Make(_maximized ? "minimize" : "maximize", 13, K.Fg, 2.0);
         _maxBtn.ToolTip = _maximized ? "Recolher editor" : "Expandir editor";
         _edit.Focus();
@@ -358,10 +338,11 @@ sealed class NotesView : PageBase
                 Style = K.Ghost, Content = s, Background = sel ? K.Raised : Brushes.Transparent, Tag = new CornerRadius(12),
                 Padding = new Thickness(11, 8, 11, 8), Margin = new Thickness(0, 0, 0, 3), HorizontalContentAlignment = HorizontalAlignment.Stretch
             };
-            s.MaxWidth = 186;
+            s.Width = _leftHost.Width - 22;
             FK.Accessible(b, note.Title);
             Interaction.Press(b, 0.98);
-            b.Click += (_, _) => { Open(note); SetMode(false); };
+            // A lista fica aberta ao lado do editor: escolher outra nota não exige reabrir.
+            b.Click += (_, _) => Open(note);
             _list.Children.Add(b);
         }
     }
@@ -442,10 +423,9 @@ sealed class NotesView : PageBase
         var top = Svc.Notes.Items.FirstOrDefault();
         var n = top != null && string.IsNullOrWhiteSpace(top.Text) && top == _cur ? top : Svc.Notes.Add();
         Open(n);
-        if (_showList) SetMode(false);
         Root.Dispatcher.BeginInvoke(() =>
         {
-            if (!_shown || !_edit.IsVisible || _showList) return;
+            if (!_shown || !_edit.IsVisible) return;
             _edit.Focus(); Keyboard.Focus(_edit);
         }, DispatcherPriority.Input);
     }

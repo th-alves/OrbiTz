@@ -22,7 +22,7 @@ Tamanho, raio dos cantos, entrada do conteúdo e o indicador da barra inferior u
 (`Core/Motion.cs`), não curvas fixas: há overshoot sutil, a velocidade é preservada se você interromper
 (entrar e sair rápido não "trava"), e o conteúdo entra em cascata com atraso. O loop de animação só roda
 enquanto algo se move (consumo ocioso ≈ 0). Botões têm "squish" ao clicar e rolagem tem inércia.
-Para desligar tudo: Configurações > Aparência > Animações. A ilha também obedece à preferência “Efeitos de animação” do Windows (*Configurações → Acessibilidade → Efeitos visuais*; o botão em *Aparência → Efeitos e Fluidez* abre essa tela); se ela estiver desligada, o app fica sem molas — religue nas duas telas para testar.
+Para desligar tudo: Configurações > Movimento > Animações. A ilha também obedece à preferência “Efeitos de animação” do Windows (*Configurações → Acessibilidade → Efeitos visuais*; com ela desligada, a página *Movimento* mostra um botão que abre essa tela); se ela estiver desligada, o app fica sem molas — religue nas duas telas para testar.
 
 ## Ambientação e fontes
 - Fontes Inter estáticas embutidas (`Fonts/Inter-Regular.ttf`, `Inter-Medium.ttf`, `Inter-SemiBold.ttf`, `Inter-Bold.ttf`, licença OFL em `Fonts/LICENSE-Inter.txt`). A antiga `Manrope.ttf` (variável, com peso sintetizado pelo WPF) foi removida do projeto; não use uma fonte variável para pesos diferentes.
@@ -77,9 +77,16 @@ TzIsland.exe --shot shots --state expanded --page media --scale 1.5
 TzIsland.exe --shot shots --state expanded --page home --style classic
 TzIsland.exe --shot shots --state expanded --page home --look liquid   # tema sem mexer nas preferências
 TzIsland.exe --shot shots --state expanded --page home --welcome      # primeira execução, sem mexer no WelcomeDone
-TzIsland.exe --shot shots --settings --tab 8 --scale 1.5     # janela de Configurações, aba 8 (Diagnóstico)
-TzIsland.exe --shot shots --settings --tab 3 --scroll 620    # mesma aba, já rolada até a seção de baixo
+TzIsland.exe --shot shots --settings --tab diagnostico --scale 1.5      # janela de Configurações, uma página
+TzIsland.exe --shot shots --settings --tab all --scale 1.25             # todas as páginas; repouso.txt diz se algo segue animando
+TzIsland.exe --shot shots --settings --tab aparencia --scroll 620       # página já rolada até a seção de baixo
+TzIsland.exe --shot shots --settings --tab geral --search som           # resultados da busca
+TzIsland.exe --shot shots --settings --tab all --win 940x560            # janela no tamanho mínimo
+TzIsland.exe --shot shots --state collapsed --live-media --live-pomo    # ilha recolhida com faixa de mentira e timer
 ```
+
+As páginas são `aparencia`, `movimento`, `comportamento`, `recolhida`, `modulos`, `foco`, `midia`, `notificacoes`,
+`integracoes`, `geral`, `atalhos`, `jogos`, `privacidade` e `diagnostico` (número a partir de 0 também vale).
 
 Saída: `shots\<estado>[-página]@<escala>x.png` (a pasta `shots/` está no `.gitignore`).
 Limitação: os serviços não sobem nesse modo, então widgets de sistema aparecem com valores padrão.
@@ -87,6 +94,9 @@ Limitação: os serviços não sobem nesse modo, então widgets de sistema apare
 ### Matriz de DPI (roda sem abrir janela)
 
 ```bash
+TzIsland.exe --shot shots --state expanded --page mixer --demo          # seção cheia, com dados de mentira (nada real é lido)
+TzIsland.exe --shot shots --state expanded --page media --battery 15    # anel da bateria: 0 a 100, 80+ (carregando) ou none (PC sem bateria)
+TzIsland.exe --shot shots --cycle shots --offscreen --cover --anim elastic --motion expressive --collapse smooth   # abrir, trocar de página e recolher, quadro a quadro
 TzIsland.exe --shot shots --matrix --state expanded     # 4 DPIs x Clássico/Flutuante = 8 PNGs + relatório
 ```
 
@@ -175,8 +185,7 @@ a Etapa 47, também os próprios ícones da barra, dentro da ilha. O que as dife
 
 Conferência visual da aba (o harness não simula mouse, então o arraste em si só se confere à mão):
 
-    TzIsland.exe --shot shots --settings --tab 3 --scale 1             # topo: cartões de módulo e prévia da barra
-    TzIsland.exe --shot shots --settings --tab 3 --scroll 640 --scale 1 # abaixo da dobra: grade do Início
+    TzIsland.exe --shot shots --settings --tab modulos --scale 1       # cartões de módulo e prévia da barra
 
 ## Distribuição
 

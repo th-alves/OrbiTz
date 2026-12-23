@@ -153,7 +153,8 @@ public sealed class AgentMonitor
     }
 
     public event Action? Changed;
-    public IReadOnlyList<AgentStatus> Statuses => _adapters.Select(a => _status[a.Id]).ToList();
+    internal IReadOnlyList<AgentStatus>? Fixture;   // harness (--demo)
+    public IReadOnlyList<AgentStatus> Statuses => Fixture ?? _adapters.Select(a => _status[a.Id]).ToList();
 
     public AgentStatus? Attention => Statuses.FirstOrDefault(s => s.State == AgentState.NeedsInput);
     public AgentStatus? Working => Statuses.FirstOrDefault(s => s.State == AgentState.Working);

@@ -326,10 +326,19 @@ public sealed class DeviceTile : Border
         {
             var col = BatteryRing.LevelColor(p / 100.0);
             _pct.Foreground = new SolidColorBrush(p > 35 ? Color.FromRgb(0xC7, 0xC7, 0xCC) : col);
-            if (entering) _num.Snap(0);
             _shown = p;
-            _num.To(p, delay + 0.08, 70, 13);
-            _numLoop.Kick();
+            // Sem movimento (ou foto do harness, sem relógio) o número já nasce no valor final.
+            if (!Settings.Current.Animate || IslandWindow.Instance?.RenderOnly == true)
+            {
+                _num.Snap(p);
+                _pct.Text = $"{p}%";
+            }
+            else
+            {
+                if (entering) _num.Snap(0);
+                _num.To(p, delay + 0.08, 70, 13);
+                _numLoop.Kick();
+            }
         }
         else { _shown = null; _pct.Text = "—"; _pct.Foreground = K.Muted; }
     }

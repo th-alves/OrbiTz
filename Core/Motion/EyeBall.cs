@@ -10,6 +10,11 @@ namespace TzIsland;
 /// </summary>
 public static class EyeBall
 {
+    /// <summary>Um rosto esférico: raio (DIP) e quanto ele gira para os lados e na vertical (seno).</summary>
+    public readonly record struct Face(double Radius, double Turn, double Nod);
+    public static readonly Face Front = new(Tz.Eyes.Radius, Tz.Eyes.Turn, Tz.Eyes.Nod);
+    public static readonly Face Ball = new(Tz.Eyes.BallRadius, Tz.Eyes.BallTurn, Tz.Eyes.BallNod);
+
     /// <summary>Pontos do contorno: início (a ponta de fora) e três Béziers de três pontos; o último fecha no início.</summary>
     public const int Points = 10;
 
@@ -54,7 +59,7 @@ public static class EyeBall
         scale <= 0 ? 0 : Math.Clamp(room / (Tz.Eyes.Radius * scale * Tz.Eyes.Nod), 0, 1);
 
     /// <summary>Até onde a ponta de fora chega (DIP na escala 1) com o olhar horizontal dado.</summary>
-    public static double Reach(double lookX) => Math.Abs(Project(Tz.Eyes.HalfWidth, 0, Math.Abs(lookX), 0).X);
+    public static double Reach(double lookX) => Math.Abs(Project(Tz.Eyes.HalfWidth, 0, Math.Abs(lookX), 0, Front).X);
 
     /// <summary>Escreve o contorno de um olho em <paramref name="into"/>, relativo ao centro do rosto, na escala 1.</summary>
     /// <param name="side">0 = olho esquerdo, 1 = direito.</param>
@@ -65,6 +70,10 @@ public static class EyeBall
     /// <param name="squint">1 = desconfiado: o olho direito estreita e o esquerdo acompanha um pouco.</param>
     /// <param name="into">Pelo menos <see cref="Points"/> posições.</param>
     public static void Contour(int side, double lookX, double lookY, double openness, double happy, double squint, Span<Point> into)
+        => Contour(side, lookX, lookY, openness, happy, squint, into, Front);
+
+    /// <inheritdoc cref="Contour(int, double, double, double, double, double, Span{Point})"/>
+    public static void Contour(int side, double lookX, double lookY, double openness, double happy, double squint, Span<Point> into, in Face face)
     {
         double open = Math.Clamp(openness, 0, 1.4), wide = Math.Max(0, open - 1) / 0.4;
         open = Math.Min(1, open) * (1 - (side == 1 ? 0.6 : 0.18) * squint);
@@ -75,19 +84,19 @@ public static class EyeBall
             double y = Shut[i].Y + (Open[i].Y - Shut[i].Y) * open + (Wide[i].Y - Open[i].Y) * wide * open;
             x += (Grin[i].X - x) * happy;
             y += (Grin[i].Y - y) * happy;
-            into[i] = Project(mirror * x, y, lookX, lookY);
+            into[i] = Project(mirror * x, y, lookX, lookY, face);
         }
         into[Points - 1] = into[0];
     }
 
     // Do rosto de frente para o rosto girado: sobe o ponto à esfera, gira na horizontal, depois na vertical, e olha de frente.
-    static Point Project(double x, double y, double lookX, double lookY)
+    static Point Project(double x, double y, double lookX, double lookY, in Face face)
     {
-        double sx = Math.Clamp(lookX, -1, 1) * Tz.Eyes.Turn, sy = Math.Clamp(lookY, -1, 1) * Tz.Eyes.Nod;
+        double sx = Math.Clamp(lookX, -1, 1) * face.Turn, sy = Math.Clamp(lookY, -1, 1) * face.Nod;
         double cx = Math.Sqrt(1 - sx * sx), cy = Math.Sqrt(1 - sy * sy);
-        x /= Tz.Eyes.Radius; y /= Tz.Eyes.Radius;
+        x /= face.Radius; y /= face.Radius;
         double z = Math.Sqrt(Math.Max(0, 1 - x * x - y * y));
         double depth = Math.Max(0, z * cx - x * sx);
-        return new Point((x * cx + z * sx) * Tz.Eyes.Radius, (y * cy + depth * sy) * Tz.Eyes.Radius);
+        return new Point((x * cx + z * sx) * face.Radius, (y * cy + depth * sy) * face.Radius);
     }
 }

@@ -85,6 +85,8 @@ public class AppSettings
     public bool WindowShadow { get; set; } = true;
     /// <summary>Discreto / Natural / Expressivo — escala amplitude, defasagem e firmeza das molas.</summary>
     public MotionIntensity MotionIntensity { get; set; } = MotionIntensity.Natural;
+    /// <summary>Anel com o nível da bateria ao lado da data, na ilha aberta. Num PC sem bateria ele nunca aparece.</summary>
+    public bool ShowBattery { get; set; } = true;
     public bool MediaBlurBackground { get; set; } = true;
     /// <summary>Mídia: mostra a capa inteira (Uniform) em vez de preencher a coluna cortando retrato/ultrawide.</summary>
     public bool CoverContain { get; set; }

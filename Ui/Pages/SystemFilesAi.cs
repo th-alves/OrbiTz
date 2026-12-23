@@ -1,10 +1,170 @@
-using Shapes = System.Windows.Shapes;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 
 namespace TzIsland;
 
 /// <summary>
-/// Sistema: no mesmo estilo da Início. Uma caixa com o que se liga/desliga (Bateria, Wi-Fi, Bluetooth, Microfone),
-/// outra com os controles deslizantes (Volume, Brilho) e uma terceira, empilhada, com os dispositivos conectados.
+/// Azulejo de conexão no estilo de uma Central de Controle: disco que acende quando ligado, título e subtítulo.
+/// Quando alterna (Wi-Fi, Bluetooth), o azulejo inteiro é o interruptor.
+/// </summary>
+sealed class ConnTile : Border
+{
+    readonly Grid _grid = new();
+    readonly TextBlock _title, _sub = K.T("", 11.5, K.Label);
+    readonly FrameworkElement? _value;
+    readonly string _name;
+    readonly bool _toggle;
+    bool _on, _available = true;
+    bool? _compact;
+    double? _valueSize;
+
+    public Border Disc { get; } = new() { Width = 32, Height = 32, CornerRadius = new CornerRadius(16), Background = K.Track, HorizontalAlignment = HorizontalAlignment.Left };
+    /// <summary>Ignora cliques enquanto o rádio ainda está mudando de estado.</summary>
+    public bool Busy;
+    public event Action<bool>? Toggled;
+
+    public ConnTile(string name, bool toggle, FrameworkElement? value = null)
+    {
+        _name = name; _toggle = toggle; _value = value;
+        _title = K.T(name, 13, K.Fg, true);
+        CornerRadius = new CornerRadius(20);
+        Background = K.Surface; BorderBrush = K.CardStroke; BorderThickness = new Thickness(1);
+        Padding = new Thickness(12, 10, 12, 10);
+
+        _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = K.GL("*") });
+        _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _grid.Children.Add(Disc);
+        _grid.Children.Add(_title);
+        _grid.Children.Add(_sub);
+        if (value != null)
+        {
+            value.HorizontalAlignment = HorizontalAlignment.Right;
+            _grid.Children.Add(value);
+        }
+        Child = _grid;
+        SetCompact(false);
+        AutomationProperties.SetName(this, name);
+
+        if (!toggle) return;
+        FK.Focusable(this, name);
+        Cursor = Cursors.Hand;
+        Interaction.Press(this, 0.96);
+        MouseEnter += (_, _) => { if (_available) Background = K.Raised; };
+        MouseLeave += (_, _) => Background = K.Surface;
+        MouseLeftButtonDown += (_, e) => { e.Handled = true; CaptureMouse(); };
+        MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            if (!IsMouseCaptured) return;
+            bool inside = IsMouseOver;
+            ReleaseMouseCapture();
+            if (inside) Toggle();
+        };
+        KeyDown += (_, e) =>
+        {
+            if (e.Key is not (Key.Space or Key.Enter)) return;
+            e.Handled = true;
+            if (!e.IsRepeat) Toggle();
+        };
+    }
+
+    void Toggle()
+    {
+        if (!_available || Busy) return;
+        _on = !_on;
+        Announce();
+        // O disco responde na hora; o subtítulo espera a releitura do rádio.
+        Disc.Background = _on ? K.Accent : K.Track;
+        if (Disc.Child is IconHost icon) icon.Stroke = _on ? K.Ink : K.Dim;
+        if (Settings.Current.Animate) Motion.Pulse(Disc, 1.18);
+        Toggled?.Invoke(_on);
+    }
+
+    void Announce()
+    {
+        if (!_toggle) return;
+        UIElementAutomationPeer.FromElement(this)?.RaisePropertyChangedEvent(TogglePatternIdentifiers.ToggleStateProperty,
+            _on ? ToggleState.Off : ToggleState.On, _on ? ToggleState.On : ToggleState.Off);
+    }
+
+    /// <param name="lit">Ligado: o disco acende em <paramref name="ink"/> (o ícone deve vir em K.Ink).</param>
+    public void Set(string sub, bool lit, Brush ink, FrameworkElement icon, bool available = true)
+    {
+        bool changed = _on != lit;
+        _on = lit; _available = available;
+        if (changed) Announce();
+        _sub.Text = sub;
+        icon.HorizontalAlignment = HorizontalAlignment.Center; icon.VerticalAlignment = VerticalAlignment.Center;
+        Disc.Child = icon;
+        Disc.Background = lit ? ink : K.Track;
+        // Indisponível apaga pela cor (opacidade sobre o texto em repouso desligaria o ClearType).
+        _title.Foreground = available ? K.Fg : K.Muted;
+        _sub.Foreground = available ? K.Label : K.Muted;
+        BorderBrush = available ? K.CardStroke : K.Stroke;
+        ToolTip = $"{_name}: {sub}";
+        if (_toggle)
+        {
+            Cursor = available ? Cursors.Hand : Cursors.Arrow;
+            if (!available) Background = K.Surface;
+            Focusable = available;
+            KeyboardNavigation.SetIsTabStop(this, available);
+            AutomationProperties.SetHelpText(this, sub);
+        }
+        else AutomationProperties.SetName(this, $"{_name}: {sub}");
+    }
+
+    /// <summary>Normal: disco em cima, textos embaixo. Compacto (ilha baixa): disco à esquerda.</summary>
+    public void SetCompact(bool compact)
+    {
+        if (_compact == compact) return;
+        _compact = compact;
+        MinHeight = compact ? 48 : 72;
+        _grid.RowDefinitions.Clear();
+        foreach (var h in compact ? new[] { "*", "auto", "auto", "*" } : new[] { "auto", "*", "auto", "auto" })
+            _grid.RowDefinitions.Add(new RowDefinition { Height = K.GL(h) });
+        Place(Disc, 0, 0, compact ? 4 : 1, 1);
+        Disc.VerticalAlignment = compact ? VerticalAlignment.Center : VerticalAlignment.Top;
+        Place(_title, compact ? 1 : 2, compact ? 1 : 0, 1, compact ? 1 : 3);
+        Place(_sub, compact ? 2 : 3, compact ? 1 : 0, 1, compact ? 1 : 3);
+        _title.Margin = _sub.Margin = new Thickness(compact ? 8 : 0, 0, 0, 0);
+        if (_value == null) return;
+        Place(_value, 0, compact ? 2 : 1, compact ? 4 : 1, compact ? 1 : 2);
+        _value.VerticalAlignment = VerticalAlignment.Center;
+        if (_value is TextBlock number) { _valueSize ??= number.FontSize; number.FontSize = compact ? 14 : _valueSize.Value; }
+    }
+
+    static void Place(UIElement el, int row, int col, int rowSpan, int colSpan)
+    {
+        Grid.SetRow(el, row); Grid.SetColumn(el, col);
+        Grid.SetRowSpan(el, rowSpan); Grid.SetColumnSpan(el, colSpan);
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() =>
+        _toggle ? new TilePeer(this) : new FrameworkElementAutomationPeer(this);
+
+    sealed class TilePeer : FrameworkElementAutomationPeer, IToggleProvider
+    {
+        public TilePeer(ConnTile owner) : base(owner) { }
+        ConnTile Tile => (ConnTile)Owner;
+        protected override string GetClassNameCore() => nameof(ConnTile);
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Button;
+        protected override bool IsEnabledCore() => Tile._available && base.IsEnabledCore();
+        public override object? GetPattern(PatternInterface pattern) =>
+            pattern == PatternInterface.Toggle ? this : base.GetPattern(pattern);
+        public ToggleState ToggleState => Tile._on ? ToggleState.On : ToggleState.Off;
+        public void Toggle()
+        {
+            if (!Tile._available) throw new ElementNotEnabledException();
+            Tile.Toggle();
+        }
+    }
+}
+
+/// <summary>
+/// Sistema no estilo de uma Central de Controle: quatro azulejos de conexão (Bateria, Wi-Fi, Bluetooth, Microfone),
+/// um cartão com os sliders grossos (volume, brilho, contraste) e outro com os dispositivos conectados.
 /// </summary>
 public sealed class SystemPage : PollingPage, ICardPage
 {
@@ -14,124 +174,104 @@ public sealed class SystemPage : PollingPage, ICardPage
     public ScrollViewer? Scroller { get; private set; }
     public void Relayout(bool animate = false, bool force = false) => Board.Layout(CardCatalog.For(PageId), animate, force);
     public override IEnumerable<FrameworkElement> RevealTargets =>
-        Root.Children.OfType<StackPanel>().Cast<FrameworkElement>().Concat(Board.Cards.Select(c => (FrameworkElement)c.Holder));
-    // Bateria
-    readonly BatteryGlyph _batGlyph = new() { Width = 30, Height = 16 };
-    readonly TextBlock _batPct = K.Num("", 15), _batSub = K.T("", 10.5, K.Label);
-    // Wi-Fi
-    readonly Border _wifiIcon = new() { Width = 20, Height = 20 };
-    readonly TextBlock _wifiSub = K.T("", 10.5, K.Label);
-    readonly SwitchToggle _wifiSw = new SwitchToggle().Named("Wi-Fi");
-    // Bluetooth
-    readonly Border _btIcon = new() { Width = 20, Height = 20 };
-    readonly TextBlock _btSub = K.T("", 10.5, K.Label);
+        new FrameworkElement[] { _header }.Concat(Board.Cards.Select(c => (FrameworkElement)c.Holder));
+
+    readonly AyaHeader _header = AyaKit.Header("monitor", "Sistema");
+    // Conexões
+    readonly BatteryGlyph _batGlyph = new() { Width = 22, Height = 12 };
+    readonly TextBlock _batPct = K.Num("", 22, K.Fg);
+    readonly TextBlock _micState = K.T("Em uso", 11.5, K.Orange, true);
+    readonly ConnTile _bat, _wifi, _bt, _mic;
     int _btCount = -1;
-    bool _compactConnections;
-    readonly SwitchToggle _btSw = new SwitchToggle().Named("Bluetooth");
-    // Microfone
-    readonly Border _micIcon = new() { Width = 20, Height = 20 };
-    readonly TextBlock _micSub = K.T("", 10.5, K.Label), _micState = K.T("", 11, K.Label, true);
     // Controles
-    readonly PillSlider _vol = new() { Fill = K.AccentGradient, Height = 16 };
-    readonly TextBlock _volNum = K.Num("", 11.5, K.Fg);
+    readonly PillSlider _vol = new() { Fill = K.AccentGradient, Height = 28, TrackHeight = 20 };
+    readonly TextBlock _volNum = K.Num("", 12, K.Fg);
     readonly Button _mute;
     readonly StackPanel _bri = new();
+    // Dispositivos
     readonly StackPanel _devices = new() { Orientation = Orientation.Horizontal };
-    readonly TextBlock _devEmpty = K.T("", 11, K.Label);
+    readonly TextBlock _devEmpty = K.T("", 11.5, K.Label);
     ScrollViewer? _devScroll;
+    bool _devCompact = true;   // começa baixo para os anéis não forçarem rolagem; FitTiles abre quando há altura
     bool _devFresh = true;     // próxima montagem é uma "entrada" (varredura dos LEDs desde 0)
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromSeconds(20) };
 
-    static Border Circle(UIElement inner)
-        => new() { Width = 36, Height = 36, CornerRadius = new CornerRadius(18), Background = K.Raised, BorderBrush = K.Stroke, BorderThickness = new Thickness(1), Child = inner, HorizontalAlignment = HorizontalAlignment.Left };
+    static readonly Brush ShadeLeft = Shade(255, 0), ShadeRight = Shade(0, 255);
 
-    static Grid Row(UIElement icon, string title, TextBlock sub, UIElement? right)
+    static Brush Shade(byte from, byte to)
     {
-        var g = K.Cols("44", "*", "auto");
-        g.MinHeight = 36;
-        g.Children.Add(icon);
-        var tx = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        sub.SetBinding(FrameworkElement.ToolTipProperty, new System.Windows.Data.Binding("Text") { Source = sub });
-        tx.Children.Add(K.T(title, 13, K.Fg, true)); tx.Children.Add(sub.M(0, 1, 0, 0));
-        g.Children.Add(tx.At(col: 1));
-        if (right != null) { ((FrameworkElement)right).VerticalAlignment = VerticalAlignment.Center; g.Children.Add(right.At(col: 2)); }
-        return g;
+        var c = Color.FromRgb(0x12, 0x13, 0x11);      // meio do degradê do cartão (K.Surface): com K.BgColor ficava uma tarja
+        var b = new LinearGradientBrush(Color.FromArgb(from, c.R, c.G, c.B), Color.FromArgb(to, c.R, c.G, c.B), 0);
+        b.Freeze();
+        return b;
     }
 
-    static void SetIcon(Border host, string id, Brush stroke) => host.Child = Ico.Make(id, 18, stroke, 1.7);
+    static IconHost TileIcon(string id, bool lit, bool available = true) =>
+        Ico.Make(id, 17, lit ? K.Ink : available ? K.Dim : K.Muted, 1.8);
 
     public SystemPage()
     {
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
 
-        Root.Children.Add(K.PageHead("monitor", "Sistema"));
+        _header.Margin = new Thickness(0, 0, 0, K.Gap / 4);
+        _header.SizeChanged += (_, e) => { if (e.WidthChanged) _header.ShowDate(e.NewSize.Width >= 440); };
+        Root.Children.Add(_header);
 
-        // Duas colunas; as duas linhas da grade repartem a altura, então "Controles" e "Dispositivos" esticam até a base
-        // de "Conexões" (topos e bases alinhados) e o vão entre eles é o mesmo das colunas. Antes cada um ficava com a
-        // altura do próprio conteúdo e sobrava um buraco maior entre os dois do que entre as colunas.
+        // Duas colunas; as duas linhas da grade repartem a altura: os azulejos ocupam as duas, e Controles e
+        // Dispositivos esticam até a base deles (topos e bases alinhados).
         Board = new CardBoard(2, new[] { "1.08*", "1*" }, null, false, K.Gap, starRows: true);
 
-        // ---------- Caixa 1: itens ativáveis
-        // Linhas em estrela com um mínimo apertado: o cartão ocupa as duas linhas da grade e os quatro itens se
-        // distribuem nela, sem os ~75 px de intervalo que a linha esticada da página abria entre eles.
-        var rows = new Grid { Margin = new Thickness(0, 6, 0, 0) };
-        for (int i = 0; i < 4; i++)
-            rows.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star), MinHeight = 44 });
-        int rowIdx = 0;
-        void AddRow(Grid row) { Grid.SetRow(row, rowIdx++); rows.Children.Add(row); }
-        var batIcon = new Border { Width = 34, Height = 34, CornerRadius = new CornerRadius(17), Background = K.Track, HorizontalAlignment = HorizontalAlignment.Left, Child = _batGlyph };
-        _batGlyph.HorizontalAlignment = HorizontalAlignment.Center; _batGlyph.VerticalAlignment = VerticalAlignment.Center; _batGlyph.Width = 22; _batGlyph.Height = 12;
-        AddRow(Row(batIcon, "Bateria", _batSub, _batPct));
-        AddRow(Row(Circle(_wifiIcon), "Wi-Fi", _wifiSub, _wifiSw));
-        AddRow(Row(Circle(_btIcon), "Bluetooth", _btSub, _btSw));
-        AddRow(Row(Circle(_micIcon), "Microfone", _micSub, _micState));
-        foreach (var sw in new[] { _wifiSw, _btSw }) { sw.RenderTransformOrigin = new Point(1, 0.5); sw.RenderTransform = new ScaleTransform(0.85, 0.85); }
-        _wifiIcon.HorizontalAlignment = _btIcon.HorizontalAlignment = _micIcon.HorizontalAlignment = HorizontalAlignment.Center;
-        _wifiIcon.VerticalAlignment = _btIcon.VerticalAlignment = _micIcon.VerticalAlignment = VerticalAlignment.Center;
+        // ---------- Conexões: azulejos 2×2 direto no vidro
+        _bat = new ConnTile("Bateria", false, _batPct);
+        _wifi = new ConnTile("Wi-Fi", true);
+        _bt = new ConnTile("Bluetooth", true);
+        _mic = new ConnTile("Microfone", false, _micState);
+        var tiles = K.Rows("*", "*");
+        tiles.ColumnDefinitions.Add(new ColumnDefinition());
+        tiles.ColumnDefinitions.Add(new ColumnDefinition());
+        var all = new[] { _bat, _wifi, _bt, _mic };
+        for (int i = 0; i < all.Length; i++)
+        {
+            int r = i / 2, col = i % 2;
+            all[i].Margin = new Thickness(col * 4, r * 4, (1 - col) * 4, (1 - r) * 4);
+            tiles.Children.Add(all[i].At(r, col));
+        }
+        // Pela altura do próprio cartão: ele pode ter sido levado para outra página.
+        tiles.SizeChanged += (_, e) => { foreach (var tile in all) tile.SetCompact(e.NewSize.Height < 196); };
+        _ = new MovableCard("system.connections", "Conexões", tiles, 1, 2);
 
-        var g1 = K.Rows("auto", "*");
-        g1.Children.Add(FK.Header(Ico.Make("wifi", 13, K.Faint, 1.8), "Conexões"));
-        g1.Children.Add(rows.At(row: 1));
-        var c1 = FK.Card(g1);
-        _ = new MovableCard("system.connections", "Conexões", c1, 1, 2);
-
-        // ---------- Caixa 2: controles deslizantes
-        // Volume no topo e brilho na base do cartão (como no cartão Bateria do Início): o espaço livre vira respiro entre
-        // as duas faixas em vez de um vazio no pé. Com mais de um monitor, cada tela entra embaixo com o próprio nome.
-        // Duas linhas iguais: com Volume e Brilho presos nas pontas (auto/*/auto) o cartão esticado virava um vão
-        // no meio; repartindo a altura, cada controle cai no centro da sua metade e o respiro fica parelho.
-        var ctl = K.Rows("*", "*");
-        ctl.Margin = new Thickness(0, 8, 0, 0);
-        // O cartão acompanha a coluna dos vizinhos; sem telas para o brilho (ou com uma só), o grupo inteiro
-        // fica centrado em vez de colar no topo e deixar o resto vazio.
-        _bri.VerticalAlignment = VerticalAlignment.Center;
-        _mute = K.IconBtn("\uE767", "Silenciar", () => { Svc.Audio.Muted = !Svc.Audio.Muted; SyncVol(); }, 13, 26, 24, K.Fg);
+        // ---------- Controles: sliders grossos com o ícone dentro
+        _mute = K.IconBtn("\uE767", "Silenciar", () => { Svc.Audio.Muted = !Svc.Audio.Muted; SyncVol(); }, 13, 22, 22, K.Ink);
+        _mute.Padding = new Thickness(0);
+        _mute.HorizontalAlignment = HorizontalAlignment.Left;
+        _mute.Margin = new Thickness(-1, 0, 0, 0);
+        _mute.Content = TileIcon("volume", true);
+        var ctl = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 4, 0, 0) };
         ctl.Children.Add(CtlRow(_mute, "Volume", _vol, _volNum, 0));
-        ctl.Children.Add(_bri.At(row: 1));
+        ctl.Children.Add(_bri);
         var g2 = K.Rows("auto", "*");
         g2.Children.Add(FK.Header(Ico.Make("sun", 13, K.Faint, 1.8), "Controles"));
         g2.Children.Add(ctl.At(row: 1));
         var c2 = FK.Card(g2);
+        // Respiro fixo: o anel do cartão se ajusta só quando o tamanho muda.
+        c2.Padding = new Thickness(K.Gap, 9, K.Gap, 9);
         _ = new MovableCard("system.controls", "Controles", c2);
 
-        // ---------- Caixa 3: dispositivos conectados (itens individuais empilhados)
+        // ---------- Dispositivos conectados
         var g3 = K.Rows("auto", "*");
         g3.Children.Add(FK.Header(Ico.Make("headphones", 13, K.Faint, 1.8), "Dispositivos"));
         // uma fileira só, rolando para o lado com a roda do mouse quando há muitos aparelhos
-        var sc = new ScrollViewer { Content = _devices, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Margin = new Thickness(-4, 6, -4, 0), VerticalAlignment = VerticalAlignment.Center };
+        var sc = new ScrollViewer { Content = _devices, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalAlignment = VerticalAlignment.Center };
         sc.PreviewMouseWheel += (_, e) => { if (sc.ScrollableWidth <= 0) return; sc.ScrollToHorizontalOffset(sc.HorizontalOffset - e.Delta * 0.5); e.Handled = true; };
+        // Degradê desenhado por cima (nunca OpacityMask, que apaga o ClearType dos nomes).
+        var shadeL = new Border { Width = 22, HorizontalAlignment = HorizontalAlignment.Left, Background = ShadeLeft, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+        var shadeR = new Border { Width = 22, HorizontalAlignment = HorizontalAlignment.Right, Background = ShadeRight, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         void Fade()
         {
-            if (sc.ScrollableWidth <= 0.5) { sc.OpacityMask = null; return; }
-            double w = Math.Max(1, sc.ActualWidth), f = 22 / w;
-            bool l = sc.HorizontalOffset > 0.5, r = sc.HorizontalOffset < sc.ScrollableWidth - 0.5;
-            var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 0) };
-            g.GradientStops.Add(new GradientStop(l ? Colors.Transparent : Colors.Black, 0));
-            g.GradientStops.Add(new GradientStop(Colors.Black, f));
-            g.GradientStops.Add(new GradientStop(Colors.Black, 1 - f));
-            g.GradientStops.Add(new GradientStop(r ? Colors.Transparent : Colors.Black, 1));
-            sc.OpacityMask = g;
+            bool over = sc.ScrollableWidth > 0.5;
+            shadeL.Visibility = over && sc.HorizontalOffset > 0.5 ? Visibility.Visible : Visibility.Collapsed;
+            shadeR.Visibility = over && sc.HorizontalOffset < sc.ScrollableWidth - 0.5 ? Visibility.Visible : Visibility.Collapsed;
         }
         sc.ScrollChanged += (_, _) => Fade();
         _devEmpty.TextWrapping = TextWrapping.Wrap;
@@ -142,28 +282,18 @@ public sealed class SystemPage : PollingPage, ICardPage
             FitTiles();
         };
         _devScroll = sc;
-        g3.Children.Add(sc.At(row: 1));
+        var devHost = new Grid { Margin = new Thickness(-4, 6, -4, 0) };
+        devHost.Children.Add(sc);
+        devHost.Children.Add(shadeL);
+        devHost.Children.Add(shadeR);
+        g3.Children.Add(devHost.At(row: 1));
         g3.SizeChanged += (_, _) => FitTiles();
         var c3 = FK.Card(g3);
+        c3.Padding = new Thickness(K.Gap, 9, K.Gap, 9);
         _ = new MovableCard("system.devices", "Dispositivos", c3);
 
-        foreach (var card in new[] { c1, c2, c3 })
-            card.SizeChanged += (_, e) =>
-            {
-                bool compact = e.NewSize.Width < 265 || e.NewSize.Height < (card == c1 ? 230 : 100);
-                card.Padding = compact ? new Thickness(12, 8, 12, 8) : K.CardPad;
-            };
-        rows.SizeChanged += (_, e) =>
-        {
-            bool narrow = e.NewSize.Width < 228;
-            if (narrow == _compactConnections) return;
-            _compactConnections = narrow;
-            SyncBat(); SyncWifi(); SyncBt(); SyncMic();
-        };
-
         // A grade fica num ScrollViewer só para o caso de o usuário trazer mais cartões do que cabem: com os cartões na
-        // altura do conteúdo não há o que rolar, e a barra some. (O MinHeight = altura do viewport forçava a grade a
-        // ficar 4 px mais alta que o viewport — a margem do topo — e a página ganhava uma barra de rolagem sempre.)
+        // altura do conteúdo não há o que rolar, e a barra some.
         var sv = K.Scroll(Board.Host);
         Scroller = sv;
         Root.Children.Add(sv.At(row: 1));
@@ -173,13 +303,17 @@ public sealed class SystemPage : PollingPage, ICardPage
         {
             var margin = Board.Host.Margin;
             Board.Host.MinHeight = Math.Max(0, e.NewSize.Height - margin.Top - margin.Bottom);
-            foreach (var row in rows.RowDefinitions) row.MinHeight = e.NewSize.Height < 234 ? 36 : 44;
+            bool low = e.NewSize.Height < 196;
+            // Ilha no tamanho mínimo: as duas fileiras cabem sem rolar.
+            c2.Padding = c3.Padding = new Thickness(K.Gap, low ? 5 : 9, K.Gap, low ? 4 : 9);
+            ctl.Margin = new Thickness(0, low ? 0 : 4, 0, 0);
+            devHost.Margin = new Thickness(-4, low ? 0 : 6, -4, 0);
         };
 
-        _vol.Changed += v => { Svc.Audio.Volume = (float)v; if (Svc.Audio.Muted && v > 0) Svc.Audio.Muted = false; _volNum.Text = Math.Round(v * 100).ToString(CultureInfo.InvariantCulture) + "%"; };
-        _wifiSw.Toggled += async on =>
+        _vol.Changed += v => { Svc.Audio.Volume = (float)v; if (Svc.Audio.Muted && v > 0) Svc.Audio.Muted = false; SyncVol(); };
+        _wifi.Toggled += async on =>
         {
-            _wifiSw.IsHitTestVisible = false;
+            _wifi.Busy = true;
             try
             {
                 await Svc.Network.SetWifiAsync(on);
@@ -188,11 +322,12 @@ public sealed class SystemPage : PollingPage, ICardPage
                 await Svc.Network.RefreshAsync();
                 if (Polling) SyncWifi();
             }
-            finally { _wifiSw.IsHitTestVisible = true; }
+            catch (Exception e) { Log.Write(e); }
+            finally { _wifi.Busy = false; }
         };
-        _btSw.Toggled += async on =>
+        _bt.Toggled += async on =>
         {
-            _btSw.IsHitTestVisible = false;
+            _bt.Busy = true;
             try
             {
                 await Svc.Bluetooth.SetAsync(on);
@@ -201,7 +336,8 @@ public sealed class SystemPage : PollingPage, ICardPage
                 await Svc.Bluetooth.RefreshAsync();
                 if (Polling) SyncBt();
             }
-            finally { _btSw.IsHitTestVisible = true; }
+            catch (Exception e) { Log.Write(e); }
+            finally { _bt.Busy = false; }
         };
         _t.Tick += async (_, _) => await LoadAsync();
         SyncBat(); SyncWifi(); SyncBt(); SyncMic(); SyncVol();
@@ -209,6 +345,7 @@ public sealed class SystemPage : PollingPage, ICardPage
 
     protected override async void StartPolling()
     {
+        _header.Start();
         Relayout();
         if (RenderOnly)
         {
@@ -220,11 +357,13 @@ public sealed class SystemPage : PollingPage, ICardPage
         Svc.Battery.Changed += SyncBat; Svc.Audio.VolumeChanged += SyncVol; Svc.Audio.MicChanged += SyncMic;
         SyncBat(); SyncVol(); SyncMic();
         BuildDevices();
-        await LoadAsync();
+        try { await LoadAsync(); }
+        catch (Exception e) { Log.Write(e); }
     }
 
     protected override void StopPolling()
     {
+        _header.Stop();
         Svc.Battery.Changed -= SyncBat; Svc.Audio.VolumeChanged -= SyncVol; Svc.Audio.MicChanged -= SyncMic;
         _t.Stop();
         _loadVersion++;
@@ -234,31 +373,28 @@ public sealed class SystemPage : PollingPage, ICardPage
     void SyncBat()
     {
         var b = Svc.Battery;
-        _batGlyph.Set(b.HasBattery ? Math.Max(0, b.Percent) : 100, b.HasBattery && b.Charging);
+        if (b.HasBattery) _batGlyph.Set(Math.Max(0, b.Percent), b.Charging);
         _batPct.Text = b.HasBattery ? $"{b.Percent}%" : "";
-        _batSub.Text = b.HasBattery ? (b.Charging ? "Carregando" : "Operando na bateria") : _compactConnections ? "Na tomada" : "Sem bateria · ligado na tomada";
+        _bat.Set(!b.HasBattery ? "Na tomada" : b.Charging ? "Carregando" : "Na bateria", false, K.Accent,
+            b.HasBattery ? _batGlyph : TileIcon("zap", false));
     }
 
     void SyncWifi()
     {
         var n = Svc.Network; bool? on = n.WifiOn;
-        SetIcon(_wifiIcon, on == true ? "wifi" : "wifi-off", on == true ? K.Accent : K.Muted);
-        _wifiSub.Text = on == null ? (_compactConnections ? "Indisponível" : "Indisponível neste PC") : on == false ? "Desligado" : n.Connected && n.Ssid.Length > 0 ? n.Ssid : "Sem conexão";
-        _wifiSw.IsOn = on == true; _wifiSw.Opacity = on == null ? 0.35 : 1; _wifiSw.IsHitTestVisible = on != null;
+        string sub = on == null ? "Indisponível" : on == false ? "Desligado" : n.Connected && n.Ssid.Length > 0 ? n.Ssid : "Sem conexão";
+        _wifi.Set(sub, on == true, K.Accent, TileIcon(on == true ? "wifi" : "wifi-off", on == true, on != null), on != null);
     }
 
     void SyncBt()
     {
         var b = Svc.Bluetooth; bool? on = b.RadioOn;
-        SetIcon(_btIcon, "bluetooth", on == true ? K.Accent : K.Muted);
         int n = b.Devices.Count;
-        // Um aparelho conectou: pulso curto de confirmação no ícone do Bluetooth.
-        if (_btCount >= 0 && n > _btCount && MotionOn) Motion.Pulse(_btIcon, 1.3);
+        string sub = on == null ? "Indisponível" : on == false ? "Desligado" : n == 0 ? "Ligado" : n == 1 ? "1 conectado" : $"{n} conectados";
+        _bt.Set(sub, on == true, K.Accent, TileIcon("bluetooth", on == true, on != null), on != null);
+        // Um aparelho conectou: pulso curto de confirmação no disco do Bluetooth.
+        if (_btCount >= 0 && n > _btCount && MotionOn) Motion.Pulse(_bt.Disc, 1.3);
         _btCount = n;
-        _btSub.Text = on == null ? (_compactConnections ? "Indisponível" : "Indisponível neste PC") : on == false ? "Desligado"
-            : _compactConnections ? (n == 0 ? "Ligado" : n == 1 ? "1 conectado" : $"{n} conectados")
-            : n == 0 ? "Ligado · nenhum dispositivo conectado" : n == 1 ? "1 dispositivo conectado" : $"{n} dispositivos conectados";
-        _btSw.IsOn = on == true; _btSw.Opacity = on == null ? 0.35 : 1; _btSw.IsHitTestVisible = on != null;
     }
 
     void SyncVol()
@@ -269,10 +405,15 @@ public sealed class SystemPage : PollingPage, ICardPage
             if (_volNum.Text.Length == 0) _volNum.Text = "—";
             return;
         }
-        _vol.Value = Svc.Audio.Volume;
-        _volNum.Text = Math.Round(Svc.Audio.Volume * 100).ToString(CultureInfo.InvariantCulture) + "%";
-        bool off = Svc.Audio.Muted || Svc.Audio.Volume <= 0.001f;
-        _mute.Content = Ico.Make(off ? "volume-off" : Svc.Audio.Volume < 0.4f ? "volume-low" : "volume", 17, off ? K.Muted : K.Fg, 1.7);
+        float v = Svc.Audio.Volume;
+        bool muted = Svc.Audio.Muted, off = muted || v <= 0.001f;
+        _vol.Value = v;
+        var fill = muted ? K.Muted : K.AccentGradient;
+        if (!ReferenceEquals(_vol.Fill, fill)) _vol.Fill = fill;
+        _volNum.Text = Math.Round(v * 100).ToString(CultureInfo.InvariantCulture) + "%";
+        _mute.Content = TileIcon(off ? "volume-off" : v < 0.4f ? "volume-low" : "volume", true);
+        _mute.ToolTip = muted ? "Ativar som" : "Silenciar";
+        AutomationProperties.SetName(_mute, muted ? "Ativar som" : "Silenciar");
     }
 
     void SyncMic()
@@ -280,13 +421,9 @@ public sealed class SystemPage : PollingPage, ICardPage
         var a = Svc.Audio;
         bool monitored = Settings.Current.MonitorMicrophone;
         bool use = monitored && a.MicInUse;
-        SetIcon(_micIcon, "mic", use ? K.Orange : K.Muted);
-        _micState.Text = use ? "Em uso" : "Livre";
-        _micState.Foreground = use ? K.Orange : K.Label;
-        _micState.Visibility = _compactConnections || !monitored ? Visibility.Collapsed : Visibility.Visible;
-        _micSub.Text = !monitored ? "Sem monitoramento"
-            : use ? string.Join(", ", a.MicApps)
-            : _compactConnections ? "Livre" : "Nenhum app gravando áudio";
+        _micState.Visibility = use ? Visibility.Visible : Visibility.Collapsed;
+        string sub = !monitored ? "Sem monitoramento" : use ? string.Join(", ", a.MicApps) : "Livre";
+        _mic.Set(sub, use, K.Orange, TileIcon("mic", use));
     }
 
     int _loadVersion;
@@ -318,9 +455,9 @@ public sealed class SystemPage : PollingPage, ICardPage
     void FitTiles()
     {
         // a lista é centralizada (mede só o conteúdo), então a altura livre vem da linha do card que a contém
-        if (_devScroll?.Parent is not Grid g || g.RowDefinitions.Count < 2 || g.RowDefinitions[1].ActualHeight <= 0) return;
-        bool compact = g.RowDefinitions[1].ActualHeight - 6 < 112;
-        foreach (var t in _devices.Children.OfType<DeviceTile>()) t.SetCompact(compact);
+        if (_devScroll?.Parent is not Grid { Parent: Grid g } || g.RowDefinitions.Count < 2 || g.RowDefinitions[1].ActualHeight <= 0) return;
+        _devCompact = g.RowDefinitions[1].ActualHeight - 6 < 112;
+        foreach (var t in _devices.Children.OfType<DeviceTile>()) t.SetCompact(_devCompact);
     }
 
     void BuildDevices()
@@ -330,7 +467,7 @@ public sealed class SystemPage : PollingPage, ICardPage
         {
             _devices.Children.Clear();
             _devEmpty.Text = Svc.Bluetooth.RadioOn == false ? "Bluetooth desligado" : "Nenhum dispositivo conectado";
-            _devEmpty.Margin = new Thickness(0, 4, 0, 0);
+            _devEmpty.Margin = new Thickness(4, 4, 0, 0);
             _devices.Children.Add(_devEmpty);
             _devFresh = true;
             return;
@@ -346,14 +483,15 @@ public sealed class SystemPage : PollingPage, ICardPage
             if (old.TryGetValue(d.Id, out var tile))
             {
                 tile.Update(d, _devFresh, delay);
-                if (_devFresh) Motion.Reveal(tile, delay - 0.08, 10, 0.9);
+                if (_devFresh && MotionOn) Motion.Reveal(tile, delay - 0.08, 10, 0.9);
             }
             else
             {
                 tile = new DeviceTile(d);
+                tile.SetCompact(_devCompact);
                 _devices.Children.Insert(Math.Min(i, _devices.Children.Count), tile);
                 tile.Update(d, true, delay);
-                Motion.Reveal(tile, delay - 0.08, 10, 0.9);
+                if (MotionOn) Motion.Reveal(tile, delay - 0.08, 10, 0.9);
             }
             i++;
         }
@@ -367,51 +505,46 @@ public sealed class SystemPage : PollingPage, ICardPage
         var devs = Svc.Brightness.Devices;
         if (devs.Count == 0)
         {
-            var t = K.T("Brilho indisponível: nenhum monitor com controle por software (DDC/CI).", 10.5, K.Label);
+            var t = K.T("Brilho indisponível: nenhum monitor com controle por software (DDC/CI).", 11.5, K.Label);
             t.TextWrapping = TextWrapping.Wrap;
-            _bri.Children.Add(t);
+            _bri.Children.Add(t.M(0, 4, 0, 0));
             return;
         }
         for (int i = 0; i < devs.Count; i++)
         {
             var d = devs[i];
-            // Com mais de uma tela cada uma vira um bloco próprio: nome em caixa alta alinhado à coluna dos rótulos,
-            // seguido de brilho (e contraste, quando o monitor expõe DDC/CI). Separação por respiro, não por traço.
-            if (i > 0) _bri.Children.Add(new Border { Height = 10, Background = Brushes.Transparent, IsHitTestVisible = false });
+            // Com mais de uma tela cada uma vira um bloco próprio, com o nome em cima. Separação por respiro.
             if (devs.Count > 1)
             {
-                var n = K.Cap(d.Name, 8.5, K.Label);
-                n.Margin = new Thickness(28, i == 0 ? 0 : 2, 0, 2); n.ToolTip = d.Name;
+                var n = K.Cap(d.Name, 10.5, K.Label);
+                n.Margin = new Thickness(4, i == 0 ? 4 : 10, 0, 0); n.ToolTip = d.Name;
                 _bri.Children.Add(n);
             }
-            _bri.Children.Add(Slider("sun", "Brilho", d.Min, d.Max, d.Cur, v => Svc.Brightness.SetBrightness(d, v), devs.Count > 1 ? 4 : 0));
-            if (d.HasContrast) _bri.Children.Add(Slider("contrast", "Contraste", d.CMin, d.CMax, d.CCur, v => Svc.Brightness.SetContrast(d, v), 6));
+            string suffix = devs.Count > 1 ? " · " + d.Name : "";
+            _bri.Children.Add(Slider("sun", "Brilho" + suffix, d.Min, d.Max, d.Cur, v => Svc.Brightness.SetBrightness(d, v), 4));
+            if (d.HasContrast) _bri.Children.Add(Slider("contrast", "Contraste" + suffix, d.CMin, d.CMax, d.CCur, v => Svc.Brightness.SetContrast(d, v), 4));
         }
     }
 
-    /// <summary>Linha padrão dos controles: ícone, rótulo, barra e valor, sempre nas mesmas colunas.</summary>
-    static Grid CtlRow(UIElement icon, string label, PillSlider s, TextBlock num, double top)
+    /// <summary>Linha padrão dos controles: barra grossa com o ícone dentro, à esquerda, e o valor ao lado.</summary>
+    static Grid CtlRow(FrameworkElement icon, string label, PillSlider s, TextBlock num, double top)
     {
-        var g = K.Cols("26", "auto", "*", "40");
+        var g = K.Cols("*", "44");
         g.Margin = new Thickness(0, top, 0, 0);
-        ((FrameworkElement)icon).VerticalAlignment = VerticalAlignment.Center;
-        ((FrameworkElement)icon).HorizontalAlignment = HorizontalAlignment.Left;
-        g.Children.Add(icon);
-        var caption = K.T(label, 12, K.Dim);
-        g.Children.Add(caption.At(col: 1).Vc().M(9, 0, 10, 0));
         s.ToolTip = label;
-        System.Windows.Automation.AutomationProperties.SetName(s, label);
-        g.SizeChanged += (_, e) => caption.Visibility = e.NewSize.Width < 205 ? Visibility.Collapsed : Visibility.Visible;
-        g.Children.Add(s.At(col: 2).M(2, 0, 10, 0).Vc());
+        AutomationProperties.SetName(s, label);
+        g.Children.Add(s);
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        g.Children.Add(icon);
         num.HorizontalAlignment = HorizontalAlignment.Right;
-        g.Children.Add(num.At(col: 3).Vc());
+        g.Children.Add(num.At(col: 1).Vc());
         return g;
     }
 
     static UIElement Slider(string icon, string label, uint min, uint max, uint cur, Action<uint> set, double top)
     {
-        var s = new PillSlider { Value = max > min ? (cur - min) / (double)(max - min) : 0, ToolTip = label, Fill = K.AccentGradient, Height = 16 }.Named(label);
-        var num = K.Num(Math.Round(s.Value * 100).ToString(CultureInfo.InvariantCulture) + "%", 11.5, K.Fg);
+        var s = new PillSlider { Value = max > min ? (cur - min) / (double)(max - min) : 0, Fill = K.AccentGradient, Height = 28, TrackHeight = 20 };
+        var num = K.Num(Math.Round(s.Value * 100).ToString(CultureInfo.InvariantCulture) + "%", 12, K.Fg);
         // Envio serializado e com borda final: um único worker grava sempre o último valor pedido.
         // Antes o filtro de 90 ms descartava o valor final (soltar o slider logo após um envio deixava o brilho errado)
         // e vários Task.Run em paralelo podiam gravar fora de ordem.
@@ -443,7 +576,10 @@ public sealed class SystemPage : PollingPage, ICardPage
             Interlocked.Exchange(ref pend, (long)(min + v * (max - min)));
             Pump();
         };
-        return CtlRow(Ico.Make(icon, 15, K.Label, 1.7), label, s, num, top);
+        var mark = Ico.Make(icon, 13, K.Ink, 1.9);
+        mark.HorizontalAlignment = HorizontalAlignment.Left;
+        mark.Margin = new Thickness(3.5, 0, 0, 0);
+        return CtlRow(mark, label, s, num, top);
     }
 }
 
@@ -604,549 +740,5 @@ sealed class FilesPanel : Grid
         menu.Items.Add(open); menu.Items.Add(show); menu.Items.Add(rem);
         btn.ContextMenu = menu;
         return btn;
-    }
-}
-
-/// <summary>
-/// AI Agent Monitor: Real-time telemetry dashboard tracking connected autonomous AI workers,
-/// execution phases, progress indicators, and official quota usage metrics.
-/// </summary>
-public sealed class AiPage : PageBase
-{
-    readonly StackPanel _list = new();
-    readonly StackPanel _empty;
-    readonly TextBlock _foot = K.T("As métricas mostram apenas os dados de uso disponíveis.", 10, K.Faint);
-
-    public AiPage()
-    {
-        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
-        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        // Cabeçalho das outras páginas, com a faísca do módulo no lugar do ícone de linha.
-        var head = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0, 4, 10) };
-        head.Children.Add(Brand.Sparkle(14, K.Fg).Vc());
-        head.Children.Add(K.T("Agentes de IA", K.CompactTitleSize, K.Fg, true).M(7, 0, 0, 0).Vc());
-        Root.Children.Add(head);
-        _empty = AyaKit.EmptyState(Brand.Sparkle(28, K.Dim), "Nenhum agente detectado",
-            "Abra o Claude, o Codex ou o Cursor para acompanhar o status aqui.");
-        var host = new Grid();
-        host.Children.Add(K.Scroll(_list));
-        host.Children.Add(_empty);
-        Root.Children.Add(host.At(row: 1));
-        _foot.TextWrapping = TextWrapping.Wrap; _foot.Margin = new Thickness(4, 6, 4, 0);
-        Root.Children.Add(_foot.At(row: 2));
-    }
-
-    public override void Shown() { Svc.Agents.Changed += Rebuild; Rebuild(); }
-    public override void Hidden() { Svc.Agents.Changed -= Rebuild; }
-
-    static (string text, Brush color) Label(AgentState s) => s switch
-    {
-        AgentState.Working => ("Em execução", K.Green),
-        AgentState.NeedsInput => ("Aguardando você", K.Orange),
-        AgentState.Done => ("Concluído", K.Sky),
-        AgentState.Idle => ("Disponível", K.Dim),
-        AgentState.Unavailable => ("Indisponível", K.Red),
-        _ => ("Offline", K.Faint)
-    };
-
-    void Rebuild()
-    {
-        _list.Children.Clear();
-        bool on = Settings.Current.IsOn("ai");
-        _empty.Visibility = on && Svc.Agents.Statuses.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (!on) { _list.Children.Add(K.T("Módulo de Agentes de IA desativado nas Configurações.", 12, K.Dim)); return; }
-        foreach (var a in Svc.Agents.Statuses)
-        {
-            var g = K.Cols("40", "*", "auto");
-            var badge = Brand.BadgeFor(a.Name, a.Letter, a.ColorHex, 34);
-            badge.VerticalAlignment = VerticalAlignment.Top;
-            g.Children.Add(badge);
-
-            var s = new StackPanel { Margin = new Thickness(0, 0, 8, 0) };
-            var (lbl, col) = Label(a.State);
-            var head = new StackPanel { Orientation = Orientation.Horizontal };
-            head.Children.Add(K.T(a.Name, 13, K.Fg, true));
-            head.Children.Add(K.T("  ·  " + lbl, 11, col, true).Vc());
-            s.Children.Add(head);
-            if (a.Message.Length > 0) s.Children.Add(K.T(a.Message, 11, K.Dim));
-            if (a.Progress != null)
-            {
-                var bar = new ProgressBar
-                {
-                    Height = 2.5,
-                    Minimum = 0,
-                    Maximum = 100,
-                    Value = a.Progress.Value,
-                    Foreground = K.AccentGradient,
-                    Background = K.Track,
-                    BorderThickness = new Thickness(0),
-                    Margin = new Thickness(0, 4, 0, 0)
-                };
-                s.Children.Add(bar);
-            }
-            if (a.Note.Length > 0) { var n = K.T(a.Note, 9, K.Faint); n.ToolTip = a.Note; s.Children.Add(n); }
-            g.Children.Add(s.At(col: 1));
-
-            var rings = new StackPanel { Orientation = Orientation.Horizontal };
-            if (a.UsageSession != null || a.UsageWeekly != null)
-            {
-                rings.Children.Add(Ring("sessão", a.UsageSession));
-                rings.Children.Add(Ring("semana", a.UsageWeekly));
-            }
-            else rings.Children.Add(K.T("limites: sem telemetria", 10, K.Faint).Vc());
-            g.Children.Add(rings.At(col: 2));
-
-            var card = K.CardBox(g, 14, new Thickness(12));
-            card.Margin = new Thickness(0, 0, 0, 6);
-            _list.Children.Add(card);
-        }
-    }
-
-    static UIElement Ring(string cap, double? v)
-    {
-        var s = new StackPanel { Margin = new Thickness(6, 0, 0, 0) };
-        s.Children.Add(new RingGauge { Value = v, Width = 46, Height = 46 });
-        var c = K.T(cap, 9, K.Faint); c.HorizontalAlignment = HorizontalAlignment.Center; s.Children.Add(c);
-        return s;
-    }
-}
-
-/// <summary>
-/// Camera Mirror: Quick private video check with low latency, hardware feed cycling
-/// and automatic sensor liberation upon dismissal.
-/// </summary>
-public sealed class MirrorPage : PageBase
-{
-    bool _renderOnly;
-    // A MOLDURA tem a proporção do quadro da câmera (ver Fit): preencher a célula do painel cortava a cena nas
-    // laterais e ajustar pela imagem deixava faixa. Com a moldura na proporção certa, a imagem preenche sem sobra.
-    readonly Image _view = new() { Stretch = Stretch.UniformToFill, RenderTransformOrigin = new Point(0.5, 0.5) };
-    readonly Grid _stage = new();                                   // área disponível para a moldura
-    readonly Border _frame;
-    double _ar = 16.0 / 9;                                          // proporção do quadro, até a câmera dizer a dela
-    readonly TextBlock _status = K.T("Câmera inativa", 12, K.Dim), _cam = K.T("", 12, K.Fg, true), _err = K.T("", 11, K.Red);
-    readonly Button _toggle;
-    readonly Dropdown _res = new("Resolução da câmera")
-    {
-        // Os formatos só existem com o dispositivo aberto: sem a câmera ligada a lista teria só "Automática".
-        DisabledHint = "Ligue a câmera para ver as resoluções que ela oferece.",
-        Margin = new Thickness(0, 6, 0, 0)
-    };
-    // Taxa de quadros separada da resolução: só aparece quando o formato atual oferece mais de 30 fps (ver SyncQuality).
-    readonly Dropdown _fps = new("Taxa de quadros");
-    readonly StackPanel _fpsBox = new();
-    List<(string Id, string Name)> _cams = new();
-    Window? _fullscreen;
-    int _idx, _generation;
-    bool _active, _busy, _fmtBusy;
-
-    public MirrorPage()
-    {
-        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
-        Root.Children.Add(K.PageHead("camera", "Espelho"));     // mesmo cabeçalho das demais páginas
-        var g = K.Cols("*", "230");
-        ApplyFlip();
-        System.Windows.Automation.AutomationProperties.SetName(_view, "Imagem da câmera");
-        System.Windows.Automation.AutomationProperties.SetName(_stage, "Prévia da câmera");
-        System.Windows.Automation.AutomationProperties.SetName(_cam, "Câmera selecionada");
-        System.Windows.Automation.AutomationProperties.SetLiveSetting(_status, System.Windows.Automation.AutomationLiveSetting.Polite);
-        _view.Cursor = Cursors.Hand; _view.ToolTip = "Clique para ver em tela cheia (Esc fecha)";
-        // Tela cheia com um clique: a prévia minúscula não serve para conferir enquadramento.
-        _view.MouseLeftButtonDown += (_, e) => { e.Handled = true; OpenFullscreen(); };
-        var mirrorInner = K.RoundClip(new Grid { Children = { _view, _status } }, 15);
-        _frame = new Border
-        {
-            CornerRadius = new CornerRadius(16), Background = K.Surface, BorderBrush = K.CardStroke,
-            BorderThickness = new Thickness(1), Child = mirrorInner,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-        };
-        _status.HorizontalAlignment = HorizontalAlignment.Center; _status.VerticalAlignment = VerticalAlignment.Center;
-        _stage.Children.Add(_frame);
-        _stage.Margin = new Thickness(0, 0, 12, 0);
-        _stage.SizeChanged += (_, _) => Fit();
-        g.Children.Add(_stage);
-
-        var s = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var nav = K.Cols("auto", "*", "auto", "auto"); nav.Margin = new Thickness(0, 0, 0, 8);
-        nav.Children.Add(K.IconBtn("\uE76B", "Câmera anterior", () => Cycle(-1), 12, 28, 28));
-        _cam.TextAlignment = TextAlignment.Center; nav.Children.Add(_cam.At(col: 1).Vc());
-        nav.Children.Add(K.IconBtn("\uE76C", "Próxima câmera", () => Cycle(1), 12, 28, 28).At(col: 2));
-        nav.Children.Add(K.IconBtn("\uE8AB", "Espelhar imagem", () => { Settings.Current.MirrorFlip = !Settings.Current.MirrorFlip; Settings.Apply(); ApplyFlip(); }, 12, 28, 28).At(col: 3));
-        s.Children.Add(nav);
-        _toggle = K.TextBtn("Ativar câmera", () => _ = ToggleAsync(), true);
-        s.Children.Add(_toggle);
-        _res.Picked += i => _ = PickResolutionAsync(i);
-        s.Children.Add(_res);
-        _fpsBox.Visibility = Visibility.Collapsed;
-        _fpsBox.Children.Add(K.Cap("Taxa de quadros").M(0, 8, 0, 4));
-        _fps.Margin = new Thickness(0, 0, 0, 0);
-        _fps.Picked += i => _ = PickFpsAsync(i);
-        _fpsBox.Children.Add(_fps);
-        s.Children.Add(_fpsBox);
-        _err.TextWrapping = TextWrapping.Wrap; s.Children.Add(_err.M(0, 8, 0, 0));
-        var priv = K.T("A câmera é liberada imediatamente ao sair desta tela. Nenhum dado é salvo.", 10, K.Faint);
-        priv.TextWrapping = TextWrapping.Wrap; s.Children.Add(priv.M(0, 10, 0, 0));
-        g.Children.Add(K.Scroll(s).At(col: 1));
-        Root.Children.Add(g.At(row: 1));
-    }
-
-    public override bool KeepOpen => Svc.Camera.Requested;
-
-    public override async void Shown()
-    {
-        if (_active) return;
-        _active = true;
-        int generation = ++_generation;
-        _renderOnly = (Window.GetWindow(View) as IslandWindow ?? IslandWindow.Instance) is { RenderOnly: true };
-        if (_renderOnly)
-        {
-            SyncCam(); OnState();
-            return;
-        }
-        Svc.Camera.FrameUpdated += OnFrame; Svc.Camera.StateChanged += OnState;
-        _cams.Clear(); _idx = 0;
-        _cam.ToolTip = null;
-        _cam.Text = "Consultando câmeras…";
-        OnState();
-        var cameras = await Svc.Camera.ListAsync();
-        if (!Current(generation)) return;
-        _cams = cameras;
-        _idx = Math.Max(0, _cams.FindIndex(c => c.Id == Settings.Current.LastCameraId));
-        SyncCam(); OnState();
-    }
-
-    public override async void Hidden()
-    {
-        DisconnectView();
-        if (_renderOnly) return;
-        await Svc.Camera.StopAsync();
-    }
-
-    void DisconnectView()
-    {
-        _active = false;
-        ++_generation;
-        _busy = _fmtBusy = false;
-        Svc.Camera.FrameUpdated -= OnFrame; Svc.Camera.StateChanged -= OnState;
-        _res.Close(); _fps.Close();   // popup é uma janela separada: sair da página com ele aberto o deixaria solto na tela
-        _view.Source = null;
-    }
-
-    bool Current(int generation) => _active && _generation == generation && Settings.Current.IsOn("mirror");
-
-    // Desativar o módulo/encerrar o app também fecha a janela de tela cheia.
-    // O serviço é parado por quem desativou o módulo ou pelo Svc no encerramento.
-    internal void DisconnectAndCloseFullscreen()
-    {
-        DisconnectView();
-        _fullscreen?.Close();
-    }
-
-    void OnFrame()
-    {
-        if (!_active || _busy || _fmtBusy) return;
-        _view.Source = Svc.Camera.Frame;
-        if (Svc.Camera.Frame is { PixelHeight: > 0 } f)
-        {
-            double ar = MediaFit.Aspect(f.PixelWidth, f.PixelHeight);
-            if (Math.Abs(ar - _ar) > 0.01) { _ar = ar; Fit(); }
-        }
-    }
-
-    void ApplyFlip() => _view.RenderTransform = new ScaleTransform(Settings.Current.MirrorFlip ? -1 : 1, 1);
-
-    /// <summary>Maior retângulo com a proporção do quadro que cabe na área do painel: sem corte e sem faixa.</summary>
-    void Fit()
-    {
-        var (w, h) = MediaFit.FrameIn(_stage.ActualWidth, _stage.ActualHeight, _ar);
-        if (w <= 1 || h <= 1) return;
-        _frame.Width = w; _frame.Height = h;      // sem arredondar: a proporção fica exata e a imagem não sofre nem 1 px de corte
-    }
-
-    /// <summary>Resoluções distintas que o dispositivo informa, na ordem em que ele as devolve (da maior para a menor).</summary>
-    static List<(uint W, uint H)> Resolutions(IReadOnlyList<CameraService.CameraFormat> formats)
-    {
-        var seen = new List<(uint W, uint H)>();
-        foreach (var f in formats)
-            if (!seen.Contains((f.Width, f.Height))) seen.Add((f.Width, f.Height));
-        return seen;
-    }
-
-    /// <summary>Taxas que uma resolução oferece, da maior para a menor (pode haver uma só).</summary>
-    static List<double> Rates(IReadOnlyList<CameraService.CameraFormat> formats, uint w, uint h) => formats
-        .Where(f => f.Width == w && f.Height == h).Select(f => f.Fps).Distinct().OrderByDescending(r => r).ToList();
-
-    static string RateLabel(double fps) => fps > 0 ? $"{fps:0} fps" : "Automática";
-
-    /// <summary>
-    /// Resoluções e taxas vêm do que o próprio dispositivo informa — "Automática" primeiro, que deixa o Windows
-    /// escolher. O seletor de FPS só aparece quando a resolução atual oferece mais de 30 fps: abaixo disso não há
-    /// o que aumentar, e com a resolução automática quem escolhe a taxa é o Windows.
-    /// </summary>
-    void SyncQuality()
-    {
-        bool on = Svc.Camera.Requested && Svc.Camera.IsOn && !_busy && !_fmtBusy;
-        var formats = Svc.Camera.Formats;
-        var res = Resolutions(formats);
-        var items = new List<string>(res.Count + 1) { "Automática" };
-        items.AddRange(res.Select(r => $"{r.W}×{r.H}"));
-        int at = 0;
-        if (Svc.Camera.Format is { } cur)
-        {
-            int i = items.IndexOf($"{cur.Width}×{cur.Height}");
-            if (i > 0) at = i;
-        }
-        _res.SetItems(items, at, on);
-
-        var rates = Svc.Camera.Format is { } f2 ? Rates(formats, f2.Width, f2.Height) : new List<double>();
-        bool show = on && rates.Count > 1 && rates[0] > 30;
-        _fpsBox.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (!show) { _fps.Close(); return; }   // popup é janela própria: esconder o campo não o fecha sozinho
-        double curFps = Svc.Camera.Format?.Fps ?? 0;
-        int fat = Math.Max(0, rates.FindIndex(r => Math.Abs(r - curFps) < 0.51));
-        _fps.SetItems(rates.Select(RateLabel).ToList(), fat, true);
-    }
-
-    /// <summary>Resolução escolhida (índice 0 = automático). Mantém a taxa atual quando ela existe ali.</summary>
-    async Task PickResolutionAsync(int i)
-    {
-        if (!_active || _busy || _fmtBusy || !Svc.Camera.IsOn) return;
-        var formats = Svc.Camera.Formats;
-        var res = Resolutions(formats);
-        if (i < 0 || i > res.Count) return;
-        if (i == 0) { await ApplyFormatAsync(null); return; }
-        var (w, h) = res[i - 1];
-        var rates = Rates(formats, w, h);
-        if (rates.Count == 0) return;
-        double cur = Svc.Camera.Format?.Fps ?? 0;
-        // Preferir a taxa atual evita subir o FPS (e o consumo) sem o usuário pedir; sem ela, a maior até 30 fps.
-        double fps = rates.Any(r => Math.Abs(r - cur) < 0.51) ? cur : rates.Where(r => r <= 30).DefaultIfEmpty(rates[0]).First();
-        await ApplyFormatAsync(formats.First(f => f.Width == w && f.Height == h && Math.Abs(f.Fps - fps) < 0.51));
-    }
-
-    /// <summary>Taxa escolhida para a resolução atual.</summary>
-    async Task PickFpsAsync(int i)
-    {
-        if (!_active || _busy || _fmtBusy || !Svc.Camera.IsOn) return;
-        if (Svc.Camera.Format is not { } cur) return;
-        var formats = Svc.Camera.Formats;
-        var rates = Rates(formats, cur.Width, cur.Height);
-        if (i < 0 || i >= rates.Count) return;
-        await ApplyFormatAsync(formats.First(f =>
-            f.Width == cur.Width && f.Height == cur.Height && Math.Abs(f.Fps - rates[i]) < 0.51));
-    }
-
-    /// <summary>Reabre a câmera no formato pedido (null = automático) e reflete o resultado nos dois seletores.</summary>
-    async Task ApplyFormatAsync(CameraService.CameraFormat? want)
-    {
-        if (!Current(_generation) || _busy || _fmtBusy || !Svc.Camera.IsOn || !Svc.Camera.Requested) return;
-        if (want == Svc.Camera.Format) { SyncQuality(); return; }
-        int generation = _generation;
-        _fmtBusy = true;
-        try
-        {
-            _err.Text = "";
-            _status.Text = "Trocando formato…";
-            SyncQuality();
-            var err = await Svc.Camera.SetFormatAsync(want);
-            if (Current(generation) && err != null) _err.Text = err;
-        }
-        finally
-        {
-            if (Current(generation)) { _fmtBusy = false; OnState(); }
-        }
-    }
-
-    void OpenFullscreen()
-    {
-        if (!Current(_generation) || !Svc.Camera.Requested || !Svc.Camera.IsOn || _fullscreen != null) return;
-        var img = new Image { Source = Svc.Camera.Frame, Stretch = Stretch.Uniform, RenderTransformOrigin = new Point(0.5, 0.5) };
-        void Update()
-        {
-            img.Source = null;   // WriteableBitmap é o mesmo objeto: força o repaint
-            if (Svc.Camera.Requested && Svc.Camera.IsOn && !_busy && !_fmtBusy) img.Source = Svc.Camera.Frame;
-            img.RenderTransform = new ScaleTransform(Settings.Current.MirrorFlip ? -1 : 1, 1);
-        }
-        Update();
-        var w = new Window
-        {
-            WindowStyle = WindowStyle.None, WindowState = WindowState.Maximized, ResizeMode = ResizeMode.NoResize,
-            Background = Brushes.Black, Content = img, Topmost = true, ShowInTaskbar = false
-        };
-        _fullscreen = w;
-        Svc.Camera.FrameUpdated += Update;
-        Svc.Camera.StateChanged += Update;
-        w.KeyDown += (_, e) => { if (e.Key == System.Windows.Input.Key.Escape) w.Close(); };
-        w.Closed += (_, _) => { Svc.Camera.FrameUpdated -= Update; Svc.Camera.StateChanged -= Update; _fullscreen = null; };
-        w.Show(); w.Activate();
-        System.Windows.Automation.AutomationProperties.SetName(w, "Espelho em tela cheia");
-    }
-
-    void OnState()
-    {
-        if (!_active) return;
-        bool requested = Svc.Camera.Requested;
-        bool on = Svc.Camera.IsOn;
-        bool ready = requested && on && !_busy && !_fmtBusy;
-        string action = requested ? "Desativar câmera" : "Ativar câmera";
-        _toggle.Content = K.T(action, 12, requested ? K.Fg : K.Ink, true);
-        System.Windows.Automation.AutomationProperties.SetName(_toggle, action);
-        _toggle.Background = requested ? K.Red : K.White;
-        SyncQuality();
-        _status.Text = requested ? (_fmtBusy ? "Trocando formato…" : "Iniciando feed…")
-            : on ? "Encerrando câmera…" : "Câmera inativa";
-        _status.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
-        if (ready) OnFrame();
-        else _view.Source = null;
-        IslandWindow.Instance?.RefreshMini();
-    }
-
-    void SyncCam()
-    {
-        _cam.Text = _cams.Count == 0 ? "Sem câmera" : _cams[_idx].Name;
-        _cam.ToolTip = _cams.Count == 0 ? null : _cam.Text;
-        SyncQuality();
-    }
-
-    async void Cycle(int d)
-    {
-        if (!Current(_generation) || _busy || _fmtBusy || _cams.Count < 2) return;
-        _idx = (_idx + d + _cams.Count) % _cams.Count;
-        SyncCam();
-        if (Svc.Camera.Requested) await StartSelectedAsync();
-    }
-
-    async Task ToggleAsync()
-    {
-        int generation = _generation;
-        if (!Current(generation)) return;
-        if (Svc.Camera.Requested)
-        {
-            _fullscreen?.Close();
-            await Svc.Camera.StopAsync();
-            if (Current(generation)) OnState();
-            return;
-        }
-        if (_busy || _fmtBusy) return;
-        await StartSelectedAsync();
-    }
-
-    async Task StartSelectedAsync()
-    {
-        int generation = _generation;
-        if (!Current(generation) || _busy || _fmtBusy) return;
-        _busy = true;
-        try
-        {
-            _err.Text = "";
-            if (_cams.Count == 0) { _err.Text = "Nenhuma câmera detectada."; return; }
-            string id = _cams[_idx].Id;
-            Settings.Current.LastCameraId = id; Settings.Apply();
-            if (!Current(generation)) return;
-            _status.Text = "Iniciando feed…";
-            SyncQuality();
-            var err = await Svc.Camera.StartAsync(id);
-            if (Current(generation) && err != null) _err.Text = err;
-        }
-        finally { if (Current(generation)) { _busy = false; OnState(); } }
-    }
-}
-
-/// <summary>
-/// Voice Dictation Page: Hands-free enterprise speech recognition with live hypotheses,
-/// pulsing audio indicators, and active window injection.
-/// </summary>
-public sealed class DictationPage : PageBase
-{
-    readonly TextBox _text = K.Box("O áudio reconhecido aparecerá aqui em tempo real…", true);
-    readonly TextBlock _status = K.T("", 12, K.Dim), _err = K.T("", 11, K.Red);
-    readonly Shapes.Ellipse _rec = new() { Width = 10, Height = 10, Fill = K.Red, Opacity = 0, VerticalAlignment = VerticalAlignment.Center };
-    readonly Button _mic;
-    bool _active;
-
-    public DictationPage()
-    {
-        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
-        Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-        Root.Children.Add(K.PageHead("mic", "Ditado"));     // mesmo cabeçalho das demais páginas
-        var top = K.Cols("auto", "auto", "*");
-        _mic = K.IconBtn("\uE720", "Iniciar/parar ditado por voz", () =>
-        {
-            if (_active && Settings.Current.IsOn("dictation")) _ = Svc.Dictation.ToggleAsync();
-        }, 20, 48, 40);
-        top.Children.Add(_mic);
-        top.Children.Add(_rec.At(col: 1).M(8, 0, 6, 0));
-        var st = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        st.Children.Add(_status);
-        top.Children.Add(st.At(col: 2));
-        top.Margin = new Thickness(0, 0, 0, 8);
-        Root.Children.Add(top.At(row: 1));
-
-        _text.IsReadOnly = true;
-        Root.Children.Add(_text.At(row: 2));
-
-        var foot = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-        foot.Children.Add(K.TextBtn("Copiar", () => { if (Svc.Dictation.Text.Length > 0) Clipboard.SetText(Svc.Dictation.Text); }));
-        foot.Children.Add(K.TextBtn("Colar na janela ativa", () => Svc.Dictation.PasteToActiveWindow(), true).M(6, 0, 0, 0));
-        foot.Children.Add(K.TextBtn("Limpar", () => Svc.Dictation.Clear()).M(6, 0, 0, 0));
-        _err.TextWrapping = TextWrapping.Wrap;
-        var errors = K.Scroll(_err, edgeFade: false);
-        errors.MaxHeight = 44;
-        var footer = new StackPanel();
-        footer.Children.Add(foot);
-        footer.Children.Add(errors);
-        Root.Children.Add(footer.At(row: 3));
-    }
-
-    public override bool KeepOpen => Svc.Dictation.Requested;
-    public override void Shown()
-    {
-        if (_active) return;
-        _active = true;
-        Settings.ChangedKind += OnSettingsChanged;
-        Svc.Dictation.Changed += Sync; Sync();
-    }
-
-    public override void Hidden()
-    {
-        if (!_active) return;
-        _active = false;
-        Settings.ChangedKind -= OnSettingsChanged;
-        Svc.Dictation.Changed -= Sync;
-        MotionEngine.Jump(_rec, UIElement.OpacityProperty, 0);
-    }
-
-    void OnSettingsChanged(SettingsChange kind)
-    {
-        if ((kind & (SettingsChange.Motion | SettingsChange.Behavior)) != 0) Sync();
-    }
-
-    void Sync()
-    {
-        if (!_active) return;
-        var d = Svc.Dictation;
-        _text.Text = d.Text + (d.Hypothesis.Length > 0 ? (d.Text.Length > 0 ? " " : "") + d.Hypothesis : "");
-        _text.ScrollToEnd();
-        _status.Text = d.Requested
-            ? (d.Listening ? $"Ouvindo… ({Settings.Current.DictationLanguage})" : "Iniciando ditado…")
-            : (d.Listening ? "Encerrando ditado…" : $"Pronto · Atalho global {Settings.Current.DictationHotkey}");
-        _mic.Content = K.Glyph(d.Requested ? "\uE71A" : "\uE720", 20, d.Requested ? K.Red : K.Fg);
-        System.Windows.Automation.AutomationProperties.SetName(_mic, d.Requested ? "Parar ditado por voz" : "Iniciar ditado por voz");
-        _err.Text = d.Error ?? "";
-        _err.Visibility = _err.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        // Indicador "gravando" no relógio único (pausável) em vez de storyboard infinito.
-        if (d.Listening)
-        {
-            if (!Settings.Current.Animate) MotionEngine.Jump(_rec, UIElement.OpacityProperty, 1);
-            else if (!MotionEngine.IsAnimating(_rec, UIElement.OpacityProperty))
-                MotionEngine.Wave(_rec, UIElement.OpacityProperty, t => 0.575 + 0.425 * Math.Sin(Math.PI * t / 0.7));
-        }
-        else MotionEngine.Jump(_rec, UIElement.OpacityProperty, 0);
-        IslandWindow.Instance?.RefreshMini();
     }
 }

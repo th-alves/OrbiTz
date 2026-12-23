@@ -19,6 +19,16 @@ public sealed class BatteryService
     int _lastNotified = 100;
     bool _started, _stopped;
 
+    /// <summary>Lê já na criação: a ilha e os Ajustes desenham antes do Start.</summary>
+    public BatteryService() { if (Read() is { } now) (HasBattery, Percent, Charging) = now; }
+
+    static (bool Has, int Percent, bool Charging)? Read()
+    {
+        if (!Native.GetSystemPowerStatus(out var s)) return null;
+        bool has = (s.BatteryFlag & 128) == 0 && s.BatteryLifePercent != 255;
+        return (has, has ? s.BatteryLifePercent : -1, s.ACLineStatus == 1);
+    }
+
     public void Start()
     {
         if (_started || _stopped) return;
@@ -40,10 +50,8 @@ public sealed class BatteryService
 
     void Poll()
     {
-        if (!Native.GetSystemPowerStatus(out var s)) return;
-        bool has = (s.BatteryFlag & 128) == 0 && s.BatteryLifePercent != 255;
-        int pct = has ? s.BatteryLifePercent : -1;
-        bool chg = s.ACLineStatus == 1;
+        if (Demo.On) return;
+        if (Read() is not var (has, pct, chg)) return;
         if (has != HasBattery || pct != Percent || chg != Charging)
         {
             HasBattery = has; Percent = pct; Charging = chg;
@@ -234,6 +242,7 @@ public sealed class BrightnessService
     /// </summary>
     public async Task RefreshAsync()
     {
+        if (Demo.On) return;
         await Task.Run(async () =>
         {
             await _gate.WaitAsync().ConfigureAwait(false);
@@ -414,6 +423,7 @@ public sealed class BluetoothService
 
     public async Task RefreshAsync()
     {
+        if (Demo.On) return;
         try
         {
             await Radio.RequestAccessAsync();

@@ -482,6 +482,15 @@ public partial class App : Application
         int si = Array.IndexOf(args, "--style");
         if (si >= 0 && si + 1 < args.Length)
             Settings.Current.Style = args[si + 1].Equals("floating", StringComparison.OrdinalIgnoreCase) ? IslandStyle.Floating : IslandStyle.Classic;
+        // --anim elastic --motion expressive --collapse smooth: estilo, intensidade e recolhimento desta corrida.
+        T? Pick<T>(string flag) where T : struct, Enum
+        {
+            int at = Array.IndexOf(args, flag);
+            return at >= 0 && at + 1 < args.Length && Enum.TryParse<T>(args[at + 1], true, out var v) ? v : null;
+        }
+        if (Pick<IslandAnim>("--anim") is { } style) Settings.Current.IslandAnim = style;
+        if (Pick<MotionIntensity>("--motion") is { } force) Settings.Current.MotionIntensity = force;
+        if (Pick<CollapseMode>("--collapse") is { } speed) Settings.Current.CollapseSpeed = speed;
         // --look: dá para fotografar cada tema sem depender do que está salvo (nada é gravado no settings.json).
         if (LookOf(args) is { } look) Settings.Current.Look = look;
         // --welcome: fotografa a primeira execução (o aviso de boas-vindas) sem mexer no WelcomeDone do usuário.
@@ -700,6 +709,13 @@ public partial class App : Application
             Settings.Current.Modules["focus"] = true;
             Svc.Focus.Watch.Start();
         }
+        // --page também liga o módulo: antes, uma seção desligada por padrão saía fotografada como o Início.
+        if (Settings.Ephemeral && shot.Page is { } wanted) Settings.Current.Modules[wanted.Split('=')[0]] = true;
+        // --demo: dados de mentira em todas as seções. --battery N|N+|none: nível (o + é "carregando") ou PC sem bateria.
+        if (args.Contains("--demo")) Demo.Fill();
+        int bi = Array.IndexOf(args, "--battery");
+        if (bi >= 0 && bi + 1 < args.Length)
+            Demo.Battery(int.TryParse(args[bi + 1].TrimEnd('+'), out int level) ? Math.Clamp(level, 0, 100) : -1, args[bi + 1].EndsWith('+'));
         // --live-media: uma faixa de mentira tocando, para fotografar a capa e o espectro na pílula.
         if (args.Contains("--live-media"))
         {
@@ -750,6 +766,8 @@ public partial class App : Application
                 // Sem esta espera o realce dela saía 0x0 no dump e não havia o que comparar com o do Volume.
                 if (shot.Hover && shot.Page == "home") await Task.Delay(800);
                 win.UpdateLayout();
+                // Com dados de mentira a foto espera a entrada das linhas e dos medidores terminar.
+                if (args.Contains("--demo")) { await Task.Delay(1600); win.UpdateLayout(); }
                 // --scroll: as páginas longas (o Início tem duas fileiras abaixo da dobra) precisam de um PNG rolado.
                 int sc = Array.IndexOf(args, "--scroll");
                 if (sc >= 0 && sc + 1 < args.Length && double.TryParse(args[sc + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var offset))
@@ -807,7 +825,7 @@ public partial class App : Application
     async void RunOffscreenCycle(string dir, bool cover, string? page)
     {
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        var win = new IslandWindow { RenderOnly = true, WindowStartupLocation = WindowStartupLocation.Manual,
+        var win = new IslandWindow { RenderOnly = true, StressTransitions = true, WindowStartupLocation = WindowStartupLocation.Manual,
             Left = -20000, Top = -20000 };
         int code = 0;
         try
@@ -823,9 +841,10 @@ public partial class App : Application
             }
             win.ShotPage(page ?? "home");
             win.UpdateLayout();
-            foreach (var (state, count) in new[] { ("abrir", 4), ("inverter", 2), ("reabrir", 16), ("fechar", 16) })
+            foreach (var (state, count) in new[] { ("abrir", 4), ("inverter", 2), ("reabrir", 16), ("trocar", 10), ("fechar", 16) })
             {
-                win.CycleToggle();
+                if (state == "trocar") win.ShowPage(page == "media" ? "home" : "media");
+                else win.CycleToggle();
                 for (int i = 0; i < count; i++)
                 {
                     await Task.Delay(32);

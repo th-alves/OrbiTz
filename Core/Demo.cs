@@ -1,0 +1,78 @@
+namespace TzIsland;
+
+/// <summary>
+/// Harness <c>--demo</c>: preenche os serviços com dados de mentira para fotografar cada seção cheia, sem rede, som,
+/// Bluetooth ou agente nenhum. Só roda na sessão isolada (<see cref="Settings.Ephemeral"/>): nunca toca no perfil real.
+/// </summary>
+static class Demo
+{
+    /// <summary>Com dados de mentira, as varreduras de rede, Bluetooth, telas e bateria não os substituem pelos reais.</summary>
+    public static bool On { get; private set; }
+
+    public static void Fill()
+    {
+        if (!Settings.Ephemeral) return;
+        On = true;
+        var now = DateTime.Now;
+
+        Battery(76, false);
+        Svc.Network.WifiOn = Svc.Network.Connected = true;
+        Svc.Network.Ssid = "Casa 5G"; Svc.Network.Bars = 4;
+        Svc.Bluetooth.RadioOn = true;
+        Svc.Bluetooth.Devices.AddRange(new[]
+        {
+            new BtDevice("d1", "Galaxy Buds2", 82, BtKind.Earbuds), new BtDevice("d2", "MX Master 3S", 45, BtKind.Mouse),
+            new BtDevice("d3", "Controle Xbox", 14, BtKind.Gamepad)
+        });
+        Svc.Brightness.Devices.Add(new DisplayDevice { Name = "Tela interna", IsInternal = true, Max = 100, Cur = 70 });
+
+        MixerApp App(string key, string name, float volume, bool active, bool muted = false, bool system = false) =>
+            new() { Key = key, Name = name, Volume = volume, Active = active, Muted = muted, IsSystem = system };
+        Svc.Mixer.Fixture(new[]
+        {
+            App("a", "Spotify", .72f, true), App("b", "Google Chrome", .5f, true),
+            App("c", "Discord", .9f, false, true), App("#system", "Sons do sistema", .35f, false, system: true)
+        }, new[] { new MixerDevice("1", "Alto-falantes (Realtek Audio)", true), new MixerDevice("2", "Fones (Galaxy Buds2)", false) });
+
+        Settings.Current.AmbienceLevels["rain"] = .7;
+        Settings.Current.AmbienceFadeMinutes = 30;
+        Svc.Ambience.Fixture("rain", "fire");
+
+        AgentStatus Agent(string id, string name, string letter, string color, AgentState state, string message, double? progress = null,
+            double? session = null, double? week = null, string note = "") => new()
+        {
+            Id = id, Name = name, Letter = letter, ColorHex = color, State = state, Message = message, Progress = progress,
+            UsageSession = session, UsageWeekly = week, Note = note
+        };
+        Svc.Agents.Fixture = new[]
+        {
+            Agent("claude", "Claude Code", "C", "#D97757", AgentState.Working, "Editando IslandWindow.cs", 62, 48, 31),
+            Agent("codex", "OpenAI Codex", "X", "#10A37F", AgentState.NeedsInput, "Aprovar a execução dos testes"),
+            Agent("cursor", "Cursor", "▲", "#C9C9C9", AgentState.Idle, "Aberto", note: "Detectado pelo processo.")
+        };
+
+        void Mail(string source, string title, string text, int minutes, bool important = false) =>
+            Hub.Inbox.Add(new InboxItem { Source = source, Title = title, Text = text, Time = now.AddMinutes(-minutes), Important = important });
+        Mail("Bateria", "Bateria baixa", "18% restantes.", 4, true);
+        Mail("Slack", "Marina Costa", "Subi a versão nova do layout, dá uma olhada quando puder?", 12);
+        Mail("Slack", "Canal produto", "Reunião movida para as 16h.", 38);
+        Mail("Agenda", "Reunião de equipe em 10 min", "Sala 2, 14:30 às 15:30.", 55);
+
+        Svc.Tasks.Add("Revisar proposta do cliente", 0, TaskRepeat.None, now.Date.AddHours(17));
+        Svc.Tasks.Add("Enviar relatório semanal", 1, TaskRepeat.Weekly, now.Date.AddDays(1).AddHours(9));
+        Svc.Tasks.Add("Comprar café", 2);
+        Svc.Calendar.AddLocal(new CalEvent { Title = "Reunião de equipe", Start = now.Date.AddHours(14.5), End = now.Date.AddHours(15.5), Location = "Sala 2" });
+        Svc.Calendar.AddLocal(new CalEvent { Title = "Dentista", Start = now.Date.AddDays(1).AddHours(10), End = now.Date.AddDays(1).AddHours(11) });
+
+        Svc.Dictation.Fixture("Bom dia, segue o resumo da reunião de hoje com os próximos passos", "e as datas de entrega");
+    }
+
+    /// <summary>Bateria de mentira; <paramref name="percent"/> negativo = PC sem bateria.</summary>
+    public static void Battery(int percent, bool charging)
+    {
+        if (!Settings.Ephemeral) return;
+        On = true;
+        var b = Svc.Battery;
+        b.HasBattery = percent >= 0; b.Percent = percent; b.Charging = charging;
+    }
+}

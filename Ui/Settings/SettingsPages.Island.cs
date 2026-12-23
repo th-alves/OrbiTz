@@ -45,6 +45,13 @@ sealed partial class SettingsPage
         Switch(glass, "Sombra externa", "Halo escuro em volta da ilha aberta. Só no formato Flutuante.", () => S.WindowShadow, v => S.WindowShadow = v,
             SettingsChange.Look, "halo", () => S.Style == IslandStyle.Floating);
 
+        var top = Section("Topo da ilha aberta");
+        var battery = Switch(top, "Nível da bateria", "", () => S.ShowBattery, v => S.ShowBattery = v,
+            SettingsChange.Service, "notebook carga anel porcentagem", () => Svc.Battery.HasBattery);
+        _syncs.Add(() => battery.SetHelp(Svc.Battery.HasBattery
+            ? "Anel ao lado da data. Fica verde carregando e vermelho abaixo de 20%."
+            : "Este PC não tem bateria, então o anel já fica escondido."));
+
         SizeSection();
         PositionSection();
     }
@@ -424,7 +431,7 @@ sealed partial class SettingsPage
         var always = Section("Sempre à vista");
         Row(always, "Música e vídeo", "Capa e espectro ficam na ilha recolhida enquanto algo estiver tocando.",
             keys: "mídia espectro capa thumbnail", icon: SettingsUi.IconBadge("music"));
-        Row(always, "Timers", "Timer, Pomodoro e Cronômetro mostram o tempo à esquerda e a borda laranja em volta da ilha.",
+        Row(always, "Timers", "Timer, Pomodoro e Cronômetro mostram o tempo e a borda laranja em volta da ilha. Com música tocando, o tempo passa para a direita.",
             keys: "cronômetro pomodoro foco", icon: SettingsUi.IconBadge("timer"));
 
         var room = Section("Quando houver espaço");

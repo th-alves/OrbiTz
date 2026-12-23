@@ -44,6 +44,9 @@ public sealed class AmbienceService
     /// <summary>Segundos que faltam para o fade-out, ou null se não houver timer armado.</summary>
     public double? SecondsToFade => _fadeAt == null ? null : Math.Max(0, (_fadeAt.Value - DateTime.Now).TotalSeconds);
 
+    /// <summary>Harness (--demo): marca sons como ligados sem abrir a saída de áudio.</summary>
+    internal void Fixture(params string[] ids) { _on.UnionWith(ids); Rearm(); }
+
     public void Toggle(string id)
     {
         if (_on.Remove(id)) { _mix.Layer(id).Target = 0; }

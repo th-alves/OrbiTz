@@ -5,7 +5,7 @@ O app usa o **Velopack** para instalar e se atualizar (substitui o Inno Setup). 
 ## O que já está no código
 - `App.xaml.cs`: `VelopackApp.Build().SetAutoApplyOnStartup(true).Run()` é a **primeira** linha do `OnStartup`.
 - `Services/UpdateService.cs`: usa `UpdateManager` + `GithubSource` (`https://github.com/th-alves/TzIsland`).
-  - verifica a cada N horas (Configurações > Atualizações), baixa o pacote em segundo plano e avisa na ilha;
+  - verifica a cada N horas (Configurações > Geral), baixa o pacote em segundo plano e avisa na ilha;
   - "Atualizar agora" encerra o app e o `Update.exe` do Velopack aplica e reabre;
   - `SetAutoApplyOnStartup(true)` aplica automaticamente o pacote baixado na próxima abertura.
 - Em `dotnet run` (sem instalação Velopack) as atualizações ficam desativadas com o motivo na tela.
@@ -49,7 +49,7 @@ Próxima versão = aumentar `<Version>` no `.csproj`, repetir o passo 2 e public
 Repositório privado: defina `TZISLAND_GH_TOKEN` (token com leitura de Releases) antes de abrir o app.
 
 ## 5. Testar o fluxo de atualização
-Instale a versão anterior pelo Setup, publique o Release novo e use Configurações > Atualizações > "Verificar agora"
+Instale a versão anterior pelo Setup, publique o Release novo e use Configurações > Geral > "Procurar agora"
 (ou espere o intervalo). O app baixa, avisa na ilha e aplica em "Atualizar agora" ou ao reabrir.
 
 O que precisa ser conferido, na ordem (é o caminho que todo usuário existente percorre):
@@ -76,7 +76,7 @@ desenvolvimento não é Velopack e as atualizações ficam desativadas nela.
 
 São dois caminhos, para dois problemas diferentes:
 
-**a) Uma pessoa voltou de uma versão ruim.** Configurações > Atualizações > **Voltar para a versão X**
+**a) Uma pessoa voltou de uma versão ruim.** Configurações > Geral > **Voltar para a versão X**
 (aparece quando o app sabe de onde veio). O app baixa o pacote cheio daquela versão direto do Release,
 confere o pacote, apaga o pacote mais novo que estivesse baixado e aplica no fechamento. A versão de onde
 se voltou fica **retida** (`UpdateHoldVersion` no `settings.json`), senão a próxima verificação a aplicaria

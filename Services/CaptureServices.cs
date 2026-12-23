@@ -366,6 +366,8 @@ public sealed class DictationService
     public string Hypothesis { get; private set; } = "";
     public string? Error { get; private set; }
     public event Action? Changed;
+    /// <summary>Harness (--demo): texto de mentira, sem microfone.</summary>
+    internal void Fixture(string text, string hypothesis) { Text = text; Hypothesis = hypothesis; Listening = true; _ = _requests.Request(true); }
     public Task StartAsync() => Requested ? Task.CompletedTask : StartRequestedAsync();
 
     async Task StartRequestedAsync()

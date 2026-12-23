@@ -31,7 +31,7 @@ baixa da internet. Este documento diz o que está coberto hoje e o que ainda nã
   - **Portátil** funciona entre computadores e perfis do Windows. Leva ajustes, notas, tarefas, agenda,
     históricos de foco e água e referências da bandeja. Exclui o cofre `clipboard.bin`, o formato legado
     `clipboard.json` e todas as entradas de imagens em `clips/`. Usa o mesmo esquema 2 do backup local.
-  - Em **Configurações → Diagnóstico → Dados**, use **Importar sem fixados…** para recuperar os demais dados
+  - Em **Configurações → Privacidade e dados → Backup**, use **Importar sem fixados…** para recuperar os demais dados
     de um backup local de outro perfil, inclusive se o cofre não puder ser aberto. A restauração seletiva
     mantém os itens fixados já existentes no destino e aguarda o reinício do aplicativo para aplicar os dados.
   - A bandeja, os atalhos e os caminhos das pastas monitoradas guardam referências ao computador de

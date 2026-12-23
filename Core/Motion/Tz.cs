@@ -17,9 +17,13 @@ public static class Tz
         public const double HalfHeight = 9.55;   // meia altura do olho aberto, com o traço
         public const double WideHeight = 12.05;  // meia altura arregalado (abertura 1,4)
         public const double Edge = 1.1;          // traço branco que arredonda de leve as pontas da lâmina
-        public const double Radius = 36;         // raio do rosto: a ponta de fora fica a 3/4 da borda, então o giro já a encurta
-        public const double Turn = 0.55;         // giro máximo (seno): acima disso a ponta de fora passa para trás do rosto
-        public const double Nod = 0.36;          // giro vertical máximo (seno): acima disso um olhar em diagonal desfaz a inclinação de um dos olhos
+        // Rosto da ilha: largo e pouco girado. O par anda quase inteiro; o olho da ponta só afina de leve, sem parecer cortado.
+        public const double Radius = 64;
+        public const double Turn = 0.29;         // giro máximo (seno)
+        public const double Nod = 0.20;          // giro vertical máximo (seno)
+        // Bolinha do cometa: a esfera está à vista, então o olho da borda encurta com ela. A ponta de fora fica a 3/4
+        // da borda; com mais giro ela passaria para trás do rosto.
+        public const double BallRadius = 36, BallTurn = 0.55, BallNod = 0.36;
         public const double Far = 0.95;          // olhar mais distante ao seguir um alvo (fração do giro)
         public const double BlinkTime = 0.17;    // piscada natural (s)
         public const double BlinkMin = 2.6;      // intervalo entre piscadas naturais com a ilha aberta (s)
@@ -165,6 +169,8 @@ public static class Tz
     public static class Glide
     {
         public const double Duration = 0.5, Fast = 0.3, Reveal = 0.3, Delay = 0.12, Mini = 0.25;
+        public const double Peak = 1.0 / 49;             // quanto a curva passa do alvo
+        public const double Cascade = 0.03, CascadeY = 12; // blocos da página ao abrir: defasagem (s) e subida (DIP)
 
         // A coordenada horizontal da Bézier é tempo, não o parâmetro da curva.
         public static double Progress(double time, bool fade, double? initialSlope)
@@ -295,6 +301,7 @@ public static class Tz
         public static readonly SpringSpec Sheet = new(300, 19);             // folhas e painéis
         public static readonly SpringSpec Liquid = new(300, 24, 0.002);      // preenchimento em onda (blocos do foco)
         public static readonly SpringSpec Exit = new(640, 50);              // saídas rápidas
+        public static readonly SpringSpec PageOut = new(1500, 78, 0.02);    // página que sai do palco (~100 ms)
         public static readonly SpringSpec Settle = new(170, 24);            // assentamentos longos e discretos
         public static readonly SpringSpec Pill = new(420, 38);              // pílula (mini/balão) ao aparecer e sumir
         public static readonly SpringSpec Dismiss = new(420, 34);            // conteúdo que recolhe junto com a forma
@@ -306,7 +313,7 @@ public static class Tz
     {
         public const double Edge = 0.02;      // o raio entra depois da forma
         public const double Content = 0.03;   // conteúdo depois da forma
-        public const double PageIn = 0.07;    // a página antiga sai antes da nova entrar
+        public const double PageIn = 0.06;    // a página antiga sai antes da nova entrar
         public const double Stagger = 0.05;   // cascata
         public const double Wave = 0.028;     // propagação de preenchimento (bloco a bloco)
         public const double CollapseEdge = 0.02;  // recolher: altura entra depois da largura

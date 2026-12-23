@@ -21,6 +21,16 @@ public sealed class AnimProfile
     public double RevealBase, RevealStep, RevealY = 18, RevealScale = 0.94;
     // Recolher
     public double CK, CC, CShapeDelay, COK, COC, SOut = 0.96, CSK, CSC, YOut = 8, MiniDelay;
+
+    /// <summary>Quanto uma mola passa do alvo, como fração do percurso (0 = não passa).</summary>
+    public static double Overshoot(double k, double c)
+    {
+        double z = c / (2 * Math.Sqrt(k));
+        return z >= 1 ? 0 : Math.Exp(-Math.PI * z / Math.Sqrt(1 - z * z));
+    }
+
+    /// <summary>Altura ao recolher: a pílula tem ~36 DIP e uma sobra de poucos % do percurso já a amassaria.</summary>
+    public static double FirmDamping(double k, double c) => Math.Max(c, 1.7 * Math.Sqrt(k));
 }
 
 public static class AnimProfiles
@@ -28,25 +38,25 @@ public static class AnimProfiles
     public static readonly AnimProfile Fluid = new()
     {
         Name = "Fluida", Hint = "O padrão: a forma se abre em molas diferentes (morph) e os cartões entram em cascata.",
-        WK = 320, WC = 24, HK = 250, HC = 25, RK = 260, RC = 26,
-        ODelay = 0.07, OK = 360, OC = 36, SStart = 0.94, SDelay = 0.03, SK = 240, SC = 17, YStart = 14, YDelay = 0.03, YK = 240, YC = 20,
+        WK = 320, WC = 28, HK = 250, HC = 25, RK = 260, RC = 26,
+        ODelay = 0.07, OK = 360, OC = 36, SStart = 0.94, SDelay = 0.03, SK = 240, SC = 22, YStart = 14, YDelay = 0.03, YK = 240, YC = 20,
         RevealBase = 0.10, RevealStep = 0.055, RevealY = 18, RevealScale = 0.94,
         CK = 340, CC = 30, CShapeDelay = 0.05, COK = 700, COC = 52, SOut = 0.96, CSK = 420, CSC = 34, YOut = 8, MiniDelay = 0.12
     };
 
     public static readonly AnimProfile Elastic = new()
     {
-        Name = "Elástica", Hint = "Passa um pouco do tamanho e volta, como uma mola de verdade (estilo Alcove). Os cartões \"pipocam\".",
-        WK = 250, WC = 17.4, HK = 220, HC = 17, RK = 240, RC = 17, HDelay = 0.02,
-        ODelay = 0.06, OK = 320, OC = 30, SStart = 0.88, SDelay = 0.02, SK = 200, SC = 12, YStart = 22, YDelay = 0.02, YK = 200, YC = 15,
-        RevealBase = 0.09, RevealStep = 0.065, RevealY = 26, RevealScale = 0.86,
-        CK = 300, CC = 20, CShapeDelay = 0.04, COK = 700, COC = 52, SOut = 0.94, CSK = 380, CSC = 26, YOut = 10, MiniDelay = 0.10
+        Name = "Elástica", Hint = "Abre na largura, desce um pouco além e volta, como uma mola de verdade. Os cartões chegam logo atrás.",
+        WK = 270, WC = 24.6, HK = 210, HC = 18, RK = 230, RC = 19, HDelay = 0.03,
+        ODelay = 0.06, OK = 320, OC = 32, SStart = 0.9, SDelay = 0.03, SK = 220, SC = 19, YStart = 20, YDelay = 0.03, YK = 210, YC = 18,
+        RevealBase = 0.09, RevealStep = 0.055, RevealY = 24, RevealScale = 0.9,
+        CK = 310, CC = 25, CShapeDelay = 0.04, COK = 700, COC = 52, SOut = 0.94, CSK = 380, CSC = 26, YOut = 10, MiniDelay = 0.10
     };
 
     public static readonly AnimProfile Crystal = new()
     {
-        Name = "Cristal", Hint = "Desliza devagar e sem quicar, com o conteúdo aparecendo só depois que a forma se assenta. Elegante e calma.",
-        WK = 150, WC = 24.5, HK = 130, HC = 22.8, RK = 140, RC = 23.7,
+        Name = "Cristal", Hint = "Desdobra na largura e depois na altura, devagar e sem quicar. O conteúdo só aparece com a forma quase pronta.",
+        WK = 170, WC = 26, HK = 130, HC = 22.8, RK = 120, RC = 21.9, HDelay = 0.05,
         ODelay = 0.16, OK = 160, OC = 25, SStart = 0.975, SDelay = 0.10, SK = 150, SC = 24, YStart = 10, YDelay = 0.10, YK = 150, YC = 24,
         RevealBase = 0.20, RevealStep = 0.045, RevealY = 10, RevealScale = 0.975,
         CK = 230, CC = 30, CShapeDelay = 0.06, COK = 400, COC = 40, SOut = 0.985, CSK = 300, CSC = 34, YOut = 6, MiniDelay = 0.16
@@ -64,10 +74,10 @@ public static class AnimProfiles
     public static readonly AnimProfile Bubble = new()
     {
         Name = "Bolha", Hint = "Cresce como uma bolha e o conteúdo surge de dentro, do centro para fora, cartão por cartão.",
-        WK = 190, WC = 14.3, HK = 190, HC = 14.3, RK = 120, RC = 13,
-        ODelay = 0.10, OK = 260, OC = 28, SStart = 0.72, SDelay = 0.05, SK = 170, SC = 11, YStart = 0, YDelay = 0, YK = 200, YC = 20,
-        RevealBase = 0.12, RevealStep = 0.05, RevealY = 0, RevealScale = 0.7,
-        CK = 260, CC = 19, CShapeDelay = 0.03, COK = 700, COC = 52, SOut = 0.8, CSK = 380, CSC = 26, YOut = 0, MiniDelay = 0.10
+        WK = 200, WC = 21.2, HK = 240, HC = 20.4, RK = 110, RC = 15, RDelay = 0.03,
+        ODelay = 0.09, OK = 280, OC = 30, SStart = 0.8, SDelay = 0.04, SK = 190, SC = 18, YStart = 0, YDelay = 0, YK = 200, YC = 20,
+        RevealBase = 0.10, RevealStep = 0.045, RevealY = 0, RevealScale = 0.82,
+        CK = 280, CC = 24, CShapeDelay = 0.03, COK = 700, COC = 52, SOut = 0.86, CSK = 380, CSC = 30, YOut = 0, MiniDelay = 0.10
     };
 
     public static AnimProfile Get(IslandAnim a)
@@ -93,19 +103,22 @@ public static class AnimProfiles
         double c = quiet ? 1.15 : 0.94;      // amortecimento (sobe junto no Discreto: menos sobra)
         double delay = quiet ? 1.20 : 0.90;
         double stag = quiet ? 0.60 : 1.15;   // defasagem da cascata
+        // Discreto nunca passa do amortecimento crítico: além dele a mola não fica mais calma, só arrasta no fim.
+        double Damp(double rigidity, double damping) =>
+            quiet ? Math.Min(damping * c, Math.Max(2 * Math.Sqrt(rigidity * k), damping * Math.Sqrt(k))) : damping * c;
         return new AnimProfile
         {
             Name = p.Name, Hint = p.Hint,
-            WK = p.WK * k, WC = p.WC * c, HK = p.HK * k, HC = p.HC * c, RK = p.RK * k, RC = p.RC * c,
+            WK = p.WK * k, WC = Damp(p.WK, p.WC), HK = p.HK * k, HC = Damp(p.HK, p.HC), RK = p.RK * k, RC = Damp(p.RK, p.RC),
             HDelay = p.HDelay * delay, RDelay = p.RDelay * delay,
-            ODelay = p.ODelay * delay, OK = p.OK * k, OC = p.OC * c,
-            SStart = 1 - (1 - p.SStart) * amp, SDelay = p.SDelay * delay, SK = p.SK * k, SC = p.SC * c,
-            YStart = p.YStart * amp, YDelay = p.YDelay * delay, YK = p.YK * k, YC = p.YC * c,
+            ODelay = p.ODelay * delay, OK = p.OK * k, OC = Damp(p.OK, p.OC),
+            SStart = 1 - (1 - p.SStart) * amp, SDelay = p.SDelay * delay, SK = p.SK * k, SC = Damp(p.SK, p.SC),
+            YStart = p.YStart * amp, YDelay = p.YDelay * delay, YK = p.YK * k, YC = Damp(p.YK, p.YC),
             RevealBase = p.RevealBase * delay, RevealStep = p.RevealStep * stag,
             RevealY = p.RevealY * amp, RevealScale = 1 - (1 - p.RevealScale) * amp,
-            CK = p.CK * k, CC = p.CC * c, CShapeDelay = p.CShapeDelay * delay,
-            COK = p.COK * k, COC = p.COC * c,
-            SOut = 1 - (1 - p.SOut) * amp, CSK = p.CSK * k, CSC = p.CSC * c,
+            CK = p.CK * k, CC = Damp(p.CK, p.CC), CShapeDelay = p.CShapeDelay * delay,
+            COK = p.COK * k, COC = Damp(p.COK, p.COC),
+            SOut = 1 - (1 - p.SOut) * amp, CSK = p.CSK * k, CSC = Damp(p.CSK, p.CSC),
             YOut = p.YOut * amp, MiniDelay = p.MiniDelay * delay
         };
     }

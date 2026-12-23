@@ -16,6 +16,7 @@ public sealed class NetworkService
 
     public async Task RefreshAsync()
     {
+        if (Demo.On) return;
         try
         {
             await Radio.RequestAccessAsync();

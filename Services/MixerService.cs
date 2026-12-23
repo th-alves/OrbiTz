@@ -37,16 +37,25 @@ public sealed class MixerService
     static readonly Dictionary<string, ImageSource?> IconCache = new(StringComparer.OrdinalIgnoreCase);
 
     public string DeviceName { get; private set; } = "";
-    public bool HasDevice => _dev != null;
+    public bool HasDevice => _dev != null || _fixture != null;
     public IReadOnlyList<MixerApp> Apps { get; private set; } = Array.Empty<MixerApp>();
     public IReadOnlyList<MixerDevice> Devices { get; private set; } = Array.Empty<MixerDevice>();
+
+    float? _fixture;   // volume geral de mentira (--demo)
+    /// <summary>Harness (--demo): apps e saídas sem tocar no áudio do PC. Não é usado pelo app.</summary>
+    internal void Fixture(IReadOnlyList<MixerApp> apps, IReadOnlyList<MixerDevice> devices)
+    {
+        Apps = apps; Devices = devices;
+        DeviceName = devices.FirstOrDefault(d => d.IsDefault)?.Name ?? "";
+        _fixture = .64f;
+    }
 
     MMDeviceEnumerator En => _en ??= new MMDeviceEnumerator();
 
     /// <summary>Relê o dispositivo padrão e as sessões de áudio (e, se pedido, a lista de saídas).</summary>
     public void Refresh(bool devices)
     {
-        if (_stopped) return;
+        if (_stopped || _fixture != null) return;
         try
         {
             var d = En.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
@@ -160,7 +169,7 @@ public sealed class MixerService
     // ---------------- Volume geral (dispositivo padrão)
     public float MasterVolume
     {
-        get { try { return _dev?.AudioEndpointVolume.MasterVolumeLevelScalar ?? 0; } catch { return 0; } }
+        get { try { return _dev?.AudioEndpointVolume.MasterVolumeLevelScalar ?? _fixture ?? 0; } catch { return 0; } }
         set { try { if (_dev != null) _dev.AudioEndpointVolume.MasterVolumeLevelScalar = Math.Clamp(value, 0f, 1f); } catch (Exception e) { Log.Write(e); } }
     }
 

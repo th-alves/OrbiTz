@@ -55,7 +55,6 @@ public sealed partial class IslandWindow : Window, IFrameSink
     /// <summary>Altura da captura guardada para a faixa do cabeçalho (só o topo, não a ilha inteira).</summary>
     const double HeaderBand = BannerHeight + 26;
     readonly Shapes.Rectangle _tint = new(), _sheen = new() { IsHitTestVisible = false };
-    readonly TranslateTransform _sheenShift = new();       // paralaxe do reflexo conforme o cursor (0 no centro)
     readonly Shapes.Path _outline = new() { IsHitTestVisible = false, StrokeThickness = 0.8 };
     // Borda interna: mesmo contorno da externa, traço 2× e recortada pelo preenchimento → só a metade de dentro aparece,
     // dando espessura de vidro sem pintar por fora da silhueta.
@@ -527,10 +526,6 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _layers.Children.Add(_innerRim);
         _layers.Children.Add(_edge);          // por cima da borda de vidro e do HUD: o tempo continua à vista
         _edge.Source = EdgeValue;
-        // O reflexo mantém a compensação de escala do palco (_frostScale, do laço acima) e ganha a paralaxe do cursor.
-        var sheenTf = new TransformGroup();
-        sheenTf.Children.Add(_frostScale); sheenTf.Children.Add(_sheenShift);
-        _sheen.RenderTransform = sheenTf;
         _innerRim.Stroke = InnerRimBrush;
         _innerRim.StrokeThickness = 1.6;
         _innerRim.Visibility = Visibility.Collapsed;
@@ -671,10 +666,10 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _island.MouseEnter += (_, _) => { _collapseT.Stop(); PeekCurious(); if (_st == St.Collapsed && S.ExpandOnHover && !_noExpand) { _hoverT.Interval = TimeSpan.FromMilliseconds(S.HoverDelayMs); _hoverT.Start(); } };
         _island.MouseWheel += OnIslandWheel;
         _island.MouseDown += OnIslandMiddle;
-        _island.MouseLeave += (_, _) => { ResetSheen(); _hoverT.Stop(); if (_st == St.Expanded) ArmCollapse(); };
+        _island.MouseLeave += (_, _) => { _hoverT.Stop(); if (_st == St.Expanded) ArmCollapse(); };
         // No canvas inteiro, não só no corpo: mexer o mouse na barra lateral também é uso (antes a barra não
         // renovava a atividade e a ilha recolhia por inatividade com o ponteiro em cima dela).
-        _root.PreviewMouseMove += (_, e) => { _activity = DateTime.Now; FollowSheen(e.GetPosition(_island)); };
+        _root.PreviewMouseMove += (_, e) => _activity = DateTime.Now;
         _island.PreviewMouseDown += OnPreviewDown;
         _island.MouseLeftButtonDown += (_, e) => { _mouseDown = true; _downPos = e.GetPosition(this); };
         _island.MouseMove += OnIslandMove;
@@ -1155,6 +1150,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
     /// <summary>A cápsula só existe (e só recebe clique) com a ilha aberta.</summary>
     bool RailOn => _st == St.Expanded;
 
+    /// <summary>Abrindo ou trocando de página: o corpo ainda muda de largura e a barra anda com a borda dele.</summary>
+    bool RailLoose => RailOn && _phase == Phase.Entering;
+
     /// <summary>Respiro do topo no modo Flutuante (o Clássico cola na borda). Corpo e barra partem do mesmo ponto.</summary>
     double BodyTop => Floating ? 10 : 0;
 
@@ -1422,7 +1420,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     int _rgnL = -1, _rgnT = -1, _rgnR = -1, _rgnB = -1, _rgnRad = -1;
     int _rgnRailH;                   // altura da cápsula na região: a barra encolhe com poucos módulos
     bool _rgnDetached;               // região de cartão solto (sem os ombros do notch)
-    bool _rgnMovingRail, _rgnRail;                   // a região inclui a cápsula da barra?
+    bool _rgnRailLoose, _rgnRail;                   // a região inclui a cápsula da barra?
     Window? _shadowWin;              // janela do halo (click-through), ver EnsureShadowWindow
     IntPtr _shadowHwnd;              // HWND dela, guardado: montar WindowInteropHelper por quadro alocava à toa
 
@@ -1444,8 +1442,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (r <= l || b <= t) return;                                     // região inválida (meio do overshoot): mantém a anterior
         bool rail = RailOn;
         int railH = rail ? (int)Math.Round(Math.Min(h, RailDip) * dpi) : 0;
-        if (l == _rgnL && t == _rgnT && r == _rgnR && b == _rgnB && rad == _rgnRad && rail == _rgnRail && railH == _rgnRailH && _movingRail == _rgnMovingRail && Detached == _rgnDetached) return;   // nada mudou: não recria a região
-        _rgnL = l; _rgnT = t; _rgnR = r; _rgnB = b; _rgnRad = rad; _rgnRail = rail; _rgnRailH = railH; _rgnMovingRail = _movingRail; _rgnDetached = Detached;
+        if (l == _rgnL && t == _rgnT && r == _rgnR && b == _rgnB && rad == _rgnRad && rail == _rgnRail && railH == _rgnRailH && RailLoose == _rgnRailLoose && Detached == _rgnDetached) return;   // nada mudou: não recria a região
+        _rgnL = l; _rgnT = t; _rgnR = r; _rgnB = b; _rgnRad = rad; _rgnRail = rail; _rgnRailH = railH; _rgnRailLoose = RailLoose; _rgnDetached = Detached;
         Native.SetWindowRgn(_hwnd, BuildHitRgn(dpi, w, h, left, top), true);   // o sistema passa a ser dono da região
         SuppressFrame();
         // O SetWindowRgn não apaga o que saiu da região: a área antiga continua com os pixels de antes até a
@@ -1508,7 +1506,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         {
             // A cápsula é uma segunda forma: entra na região com o próprio topo e altura (ver PlaceRail).
             double railH = RailDip;
-            if (_movingRail)
+            if (RailLoose)
             {
                 // O trilho percorre a margem direita sem recriar a região a cada quadro.
                 rects.Add(new Int32Rect((int)Math.Floor((left + w - RailW) * dpi), (int)Math.Floor(top * dpi),
@@ -1601,7 +1599,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // movem o cursor e o texto. Antes, este atalho global da barra lateral "engolia" as setas do editor.
         if (TypingInText(e.OriginalSource)) return;
         // Controles que consomem ↑/↓ (minutos/segundos do Timer): o atalho de trocar de página não age neles.
-        if (e.Key is Key.Up or Key.Down && (OwnsArrows(Keyboard.FocusedElement) || OwnsArrows(e.OriginalSource))) return;
+        if (e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown && (OwnsArrows(Keyboard.FocusedElement) || OwnsArrows(e.OriginalSource))) return;
         // Modo de edição: ↑/↓ no ícone em foco movem o ícone na barra, como nas listas de Configurações. Sem foco na
         // barra, as setas continuam trocando de página como sempre.
         if (_edit && (e.Key is Key.Up or Key.Down))
@@ -1780,6 +1778,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         {
             _lastAnim = S.IslandAnim;
             _lastIntensity = S.MotionIntensity;
+            _layAnim = null;
             Dispatcher.InvokeAsync(PreviewAnim, DispatcherPriority.Background);
         }
         if (S.DynamicCoverColor != _coverColorOn)
@@ -2256,7 +2255,11 @@ public sealed partial class IslandWindow : Window, IFrameSink
             _phase = Phase.Entering;
             _movingRail = true;
             if (Fluid) { _w.Glide(w); _h.Glide(h); }
-            else { _w.To(w); _h.To(h); }
+            else
+            {
+                var p = AnimProfiles.Get(S.IslandAnim);
+                _w.To(w, 0, p.WK, p.WC); _h.To(h, 0, p.HK, p.HC);
+            }
         }
         else { _w.Snap(w); _h.Snap(h); }
         Frame();
@@ -2289,15 +2292,14 @@ public sealed partial class IslandWindow : Window, IFrameSink
         {
             if (c == next.View || (prev != null && c == prev.View)) continue;
             MotionEngine.Stop(c, UIElement.OpacityProperty);       // o callback da saída tira a página do palco
-            if (_pageHost.Children.Contains(c)) { _pageHost.Children.Remove(c); Motion.Rest(c, 1, 0); }
+            Unstage(c);
         }
         if (_pageHost.Children.Contains(next.View))
         {
             // A página de destino ainda estava saindo (A → B → A): encerra a saída antes de reusá-la, senão ela
             // seria adicionada duas vezes (exceção) e a saída antiga removeria a página que acabou de entrar.
             MotionEngine.Stop(next.View, UIElement.OpacityProperty);
-            if (_pageHost.Children.Contains(next.View)) _pageHost.Children.Remove(next.View);
-            Motion.Rest(next.View, 1, 0);
+            Unstage(next.View);
         }
         var order = _navBtns.Keys.ToList();
         _dir = prev != null && order.IndexOf(id) < order.IndexOf(_pageId ?? id) ? -1 : 1;
@@ -2308,18 +2310,21 @@ public sealed partial class IslandWindow : Window, IFrameSink
         }
         EndCoverFlight();
         _pageId = id;
+        bool glide = animate && S.Animate && (!RenderOnly || StressTransitions) && RailOn;
+        var leaving = glide && prev?.View != next.View ? prev?.View : null;
+        if (leaving != null) SendPageOut(leaving);
+        double wasW = _exp.Width, wasH = _exp.Height;
         long tFit = PageClock();
         FitPage(animate);
+        // O palco já tem a medida da página nova e é centrado: a que sai continua onde estava na tela.
+        if (leaving != null && wasW > 0 && wasH > 0)
+            leaving.Margin = new Thickness((_exp.Width - wasW) / 2, 0, (_exp.Width - wasW) / 2, _exp.Height - wasH);
         PageElapsed(id, "fit", tFit);
         if (!_pageHost.Children.Contains(next.View)) _pageHost.Children.Add(next.View);
-        if (prev != null && prev.View != next.View)
+        if (!glide && prev != null && prev.View != next.View)
         {
-            // A página anterior sai do palco na hora: as páginas não têm fundo opaco, então mantê-la durante a
-            // entrada da nova deixava o conteúdo antigo visível atrás da ilha. Sai antes de Shown(): se o Shown
-            // lançar, o palco já ficou só com a página nova.
             MotionEngine.Stop(prev.View, UIElement.OpacityProperty);
-            if (_pageHost.Children.Contains(prev.View)) _pageHost.Children.Remove(prev.View);
-            Motion.Rest(prev.View, 1, 0);
+            Unstage(prev.View);
         }
         // se esta página já estava ligada como "convidada" (um cartão dela mora na página anterior), não liga duas vezes
         long tShown = PageClock();
@@ -2328,19 +2333,42 @@ public sealed partial class IslandWindow : Window, IFrameSink
 
         // Troca de seção coordenada em todos os estilos: a página nova desliza na direção da barra, o fade entra
         // junto e os blocos chegam em cascata. As tracks são independentes: interromper no meio retargeta, sem saltar.
-        if (animate && S.Animate && (!RenderOnly || StressTransitions) && RailOn)
+        if (glide)
         {
+            double wait = prev != null ? Tz.Delays.PageIn : 0;
             MotionEngine.Jump(next.View, UIElement.OpacityProperty, 0);
             Motion.SetSlide(next.View, Tz.Dist.RevealY * _dir);
-            MotionEngine.To(next.View, UIElement.OpacityProperty, 1, Tz.Springs.Fade);
-            Motion.SlideTo(next.View, 0);
+            MotionEngine.To(next.View, UIElement.OpacityProperty, 1, Tz.Springs.Fade, wait);
+            Motion.SlideTo(next.View, 0, wait);
             // O contêiner já desliza. Os blocos entram sem somar outro deslocamento.
-            Motion.RevealPage(next, 0, Tz.Delays.Wave, 0, 1);
+            Motion.RevealPage(next, wait, Tz.Delays.Wave, 0, 1);
         }
         else Motion.Rest(next.View, 1, 0);
         MoveDot();
         SyncGuests();
         _loop.Kick();
+    }
+
+    /// <summary>
+    /// Saída curta da página anterior, na direção da troca. As páginas não têm fundo: ela some em ~100 ms, quase toda
+    /// antes de a nova aparecer. O tamanho fica preso ao que era, para a troca de largura da ilha não remontá-la.
+    /// </summary>
+    void SendPageOut(FrameworkElement view)
+    {
+        view.Width = view.ActualWidth; view.Height = view.ActualHeight;
+        view.IsHitTestVisible = false;
+        Motion.SlideTo(view, -Tz.Dist.ExitY * _dir);
+        MotionEngine.To(view, UIElement.OpacityProperty, 0, Tz.Springs.PageOut, 0, () => Unstage(view));
+    }
+
+    /// <summary>Tira a página do palco e desfaz o que a saída prendeu nela.</summary>
+    void Unstage(FrameworkElement view)
+    {
+        _pageHost.Children.Remove(view);
+        view.ClearValue(WidthProperty); view.ClearValue(HeightProperty);
+        view.ClearValue(MarginProperty);
+        view.ClearValue(IsHitTestVisibleProperty);
+        Motion.Rest(view, 1, 0);
     }
 
     void FinishTransition()
@@ -2351,7 +2379,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             if (c != cur)
             {
                 MotionEngine.Stop(c, UIElement.OpacityProperty);
-                _pageHost.Children.Remove(c);
+                Unstage(c);
             }
     }
 
@@ -2492,6 +2520,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         StopBlink();
         _carry.Children.Clear();          // portadores de uma transição anterior não sobrevivem a uma nova
         var prev = _st; _st = s;
+        _layAnim = null;
         _carryArt = (prev == St.Collapsed && s == St.Expanded) || (prev == St.Expanded && s == St.Collapsed);
         if (!_carryArt) RestoreCover();
         if (s != St.Expanded) ResetGaze();
@@ -2513,9 +2542,6 @@ public sealed partial class IslandWindow : Window, IFrameSink
         ResizeCanvas();          // expandir/balão precisam do canvas grande antes da foto
         UpdateRegion();          // a cápsula da barra entra/sai da região junto com o estado
         SyncGlassTimer();
-        // Recolhida também é vidro: sem uma foto nova, a pílula mostrava o conteúdo de quando ela abriu (o nome de um
-        // app ao fundo ficava congelado atrás do vidro). A captura roda fora do caminho da animação.
-        if (!exp && !RenderOnly) Dispatcher.InvokeAsync(CaptureBackdrop, DispatcherPriority.Background);
         if (!exp && prev == St.Expanded && _pageActive) { _pageActive = false; if (CurrentPage() is { } open) PageHidden(_pageId!, open); }
         if (!exp && prev == St.Expanded) { DropHiddenPages(); if (_edit) ExitEdit(); HideGuests(); }
         if (exp && prev != St.Expanded)
@@ -2531,10 +2557,11 @@ public sealed partial class IslandWindow : Window, IFrameSink
                     if (!_pageHost.Children.Contains(cur.View)) _pageHost.Children.Add(cur.View);
                     _pageActive = true; PageShown(_pageId!, cur);
                     Motion.Rest(cur.View, 1, 0);
-                    if (anim && !Fluid && !resumeContent)
+                    if (anim && !resumeContent)
                     {
                         var rp = AnimProfiles.Get(S.IslandAnim);
-                        Motion.RevealPage(cur, rp.RevealBase, rp.RevealStep, rp.RevealY, rp.RevealScale);
+                        if (Fluid) Motion.RevealPage(cur, Tz.Glide.Delay, Tz.Glide.Cascade, Tz.Glide.CascadeY, 1);
+                        else Motion.RevealPage(cur, rp.RevealBase, rp.RevealStep, rp.RevealY, rp.RevealScale);
                         CarryFromMini(cur);
                     }
                 }
@@ -2589,14 +2616,16 @@ public sealed partial class IslandWindow : Window, IFrameSink
             {
                 // Recolher: o conteúdo some primeiro (rápido) e só então a forma encolhe — nada fica espremido.
                 bool banner = s == St.Banner;
-                double k = banner ? 360 : fastOut ? Math.Min(P.CK * 2.35, 1400) : P.CK, c = banner ? 24 : fastOut ? P.CC * 1.65 : P.CC;
+                // O balão abre com as molas do estilo escolhido, como a ilha.
+                double k = banner ? P.WK : fastOut ? Math.Min(P.CK * 2.35, 1400) : P.CK, c = banner ? P.WC : fastOut ? P.CC * 1.65 : P.CC;
                 bool stagger = s == St.Collapsed && !fastOut;
                 double shapeDelay = stagger ? P.CShapeDelay : 0;
                 // Peso da forma: a largura fecha primeiro, a altura entra logo depois e o raio fecha por último.
                 _w.To(w, shapeDelay, k, c);
-                _h.To(h, shapeDelay + (stagger ? Tz.Delays.CollapseEdge : 0), k, c);
+                if (banner) _h.To(h, P.HDelay, P.HK, P.HC);
+                else _h.To(h, shapeDelay + (stagger ? Tz.Delays.CollapseEdge : 0), k, AnimProfile.FirmDamping(k, c));
                 _r.To(r, shapeDelay + (stagger ? Tz.Delays.CollapseRadius : 0), k, c);
-                if (fastOut) { _expO.To(0, 0, Tz.Springs.Rapid); _expS.To(P.SOut, 0, Tz.Springs.RapidScale); }
+                if (fastOut) { _expO.To(0, 0, Tz.Springs.Rapid); _expS.To(P.SOut, 0, P.CSK * 1.6, P.CSC * 1.3); }
                 else { _expO.To(0, 0, P.COK, P.COC); _expS.To(P.SOut, 0, P.CSK, P.CSC); }
                 _expY.To(P.YOut, 0, Tz.Springs.Dismiss);
                 _miniO.To(s == St.Collapsed ? 1 : 0, s == St.Collapsed ? (fastOut ? 0.02 : P.MiniDelay) : 0, Tz.Springs.Pill);
@@ -2800,7 +2829,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     /// <summary>Um clique de abrir/recolher, animado, para o harness exercitar o ciclo de verdade.</summary>
     internal bool StressTransitions { get; init; }
     internal bool ShelfExitComplete => CurrentPage() is ShelfPage shelf && !shelf.PanelVisible(1 - shelf.Tab);
-    internal bool SoakSettled => _phase == Phase.Settled;
+    internal bool SoakSettled => _phase == Phase.Settled && _pageHost.Children.Count <= 1;
 
     internal void CheckSoakState(string? page, bool visible = true)
     {
@@ -3122,6 +3151,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
     // ---------------- Animation frame step ----------------
     // (o antigo Soft aplicava BlurEffect de software a cada quadro — removido: opacidade basta e é barata)
 
+    AnimProfile? _layAnim;      // perfil da transição em curso: EnsureLayout roda por quadro e não pode criar outro
+
     /// <summary>
     /// Tamanho de LAYOUT da ilha. Em transição é o maior dos dois estados: mede-se uma vez, no começo dela, e a ilha —
     /// com a página dentro — não volta ao layout a cada quadro (antes, Width/Height por quadro re-arranjavam a página
@@ -3131,11 +3162,17 @@ public sealed partial class IslandWindow : Window, IFrameSink
     {
         var (tw, th, _) = Target(_st);
         tw = Math.Max(1, tw); th = Math.Max(1, th);
-        if (RailOn && Fluid && _phase != Phase.Settled)
+        if (_st != St.Collapsed && _phase != Phase.Settled)
         {
-            // Reserva o pico da curva (1/49 do percurso) antes de criar a região nativa.
-            tw += Math.Ceiling(tw / 49);
-            th += Math.Ceiling(th / 49);
+            // Reserva o pico do movimento antes de criar a região nativa: sem isto ela cortava a sobra das molas.
+            double px = Tz.Glide.Peak, py = px;
+            if (!Fluid || !RailOn)
+            {
+                var p = _layAnim ??= AnimProfiles.Get(S.IslandAnim);
+                px = AnimProfile.Overshoot(p.WK, p.WC); py = AnimProfile.Overshoot(p.HK, p.HC);
+            }
+            tw += Math.Ceiling(tw * px);
+            th += Math.Ceiling(th * py);
         }
         double w = _phase == Phase.Settled ? tw : Math.Max(tw, _layW);
         double h = _phase == Phase.Settled ? th : Math.Max(th, _layH);
@@ -3208,7 +3245,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
             // Estado final: a raiz é redesenhada do zero uma vez, com a região já no tamanho do repouso. Sem isto
             // sobrava o desenho da transição (a "superfície antiga") nas bordas da silhueta nova.
             _settledPainted = true;
+            // Recolhida também é vidro e precisa de foto nova. Só no repouso: a captura no meio do morph engasgava o recolhimento.
             if (_st == St.Expanded) QueueGlassCapture();
+            else if (!RenderOnly) Dispatcher.InvokeAsync(CaptureBackdrop, DispatcherPriority.Background);
             _island.InvalidateVisual();
             _root.InvalidateVisual();
             RepaintWindow();
@@ -3223,7 +3262,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         {
             // A curva da forma pode fechar antes do fade, sobretudo numa inversão.
             double room = Math.Min(w / Math.Max(1, PageWidth), h / Math.Max(1, PageHeight));
-            double u = Math.Clamp((room - .55) / .45, 0, 1);
+            double u = Math.Clamp((room - .45) / .47, 0, 1);
             reveal *= u * u * (3 - 2 * u);
         }
         _exp.Opacity = reveal;
@@ -3238,18 +3277,22 @@ public sealed partial class IslandWindow : Window, IFrameSink
             : Math.Clamp(1 - (PageWidth - w) / (2 * RailW), 0, 1);
         _railHost.Opacity = reveal * near * near * (3 - 2 * near);
         _railScale.ScaleX = _railScale.ScaleY = _expS.Value;
-        if (_movingRail && _phase == Phase.Settled)
+        if (settledNow)
         {
             _movingRail = false;
             UpdateRegion();
         }
-        _railShift.X = _movingRail ? (w - PageWidth) / 2 : 0;
+        // Na sobra da mola o corpo empurra a barra, em vez de passar por baixo dela.
+        double push = (w - PageWidth) / 2;
+        _railShift.X = _movingRail ? push : RailLoose ? Math.Max(0, push) : 0;
         _railShift.Y = _expY.Value;
         // A foto da barra fica parada em relação à tela, como a da ilha, enquanto a cápsula desliza.
         _railPhotoShift.X = -_railShift.X; _railPhotoShift.Y = -_railShift.Y;
         _railBirth.ScaleX = S.Animate && !SystemMotion.Snap
             ? Tz.Edge.RailBirth + (1 - Tz.Edge.RailBirth) * _railHost.Opacity : 1;
-        _expScale.ScaleX = _expScale.ScaleY = _expS.Value;
+        // O conteúdo cresce e encolhe com a largura da forma: sem isto ela só destapava uma página já no tamanho final.
+        double fit = _phase == Phase.Settled || _movingRail ? 1 : Math.Min(1, w / Math.Max(1, PageWidth));
+        _expScale.ScaleX = _expScale.ScaleY = _expS.Value * fit;
         _expShift.Y = _expY.Value;
         UpdateCoverFlight(h);
         // O fade usa opacidade. Só sinalize a ocultação real depois do voo da capa,
@@ -3325,23 +3368,6 @@ public sealed partial class IslandWindow : Window, IFrameSink
 
     bool GestureOk => S.CollapsedGestures && _st == St.Collapsed && !_noExpand;
     static bool CtrlDown => Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl);
-
-    /// <summary>O reflexo do material acompanha o cursor de leve (antes do texto: mora no palco do vidro).</summary>
-    void FollowSheen(Point p)
-    {
-        if (S.Look == IslandLook.SolidBlack || S.BlurAmount <= 0 || !IsLoaded) return;
-        double w = Math.Max(1, _island.ActualWidth);
-        double n = Math.Clamp((p.X - w / 2) / (w / 2), -1, 1);
-        _sheenShift.X = n * (S.Look == IslandLook.LiquidGlass ? 16 : 9);
-    }
-
-    /// <summary>Ponteiro saiu da ilha: o reflexo volta devagar ao centro (sem estalo).</summary>
-    void ResetSheen()
-    {
-        if (Math.Abs(_sheenShift.X) < 0.01) return;
-        if (S.Animate && !SystemMotion.Reduced) MotionEngine.To(_sheenShift, TranslateTransform.XProperty, 0, Tz.Springs.Fade);
-        else MotionEngine.Jump(_sheenShift, TranslateTransform.XProperty, 0);
-    }
 
     void OnIslandMove(object sender, MouseEventArgs e)
     {
@@ -3851,19 +3877,19 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // O horário ocupa o centro: a faixa ao vivo encosta nas bordas para não passar por baixo dos números.
         _liveL.Margin = m == Live.None ? new Thickness(18, 0, 0, 0) : new Thickness(10, 0, 0, 0);
         _liveR.Margin = m == Live.None ? new Thickness(0, 0, 18, 0) : new Thickness(0, 0, 10, 0);
-        _miniEq.Margin = new Thickness(0, 0, both ? 8 : 0, 0);
+        _miniEq.Margin = new Thickness(both ? 8 : 0, 0, 0, 0);
         if (m == Live.Media) { _liveL.Children.Add(_mIcon); _liveR.Children.Add(_miniEq); }
-        else if (m == Live.Timer) AddTimer();
+        else if (m == Live.Timer) AddTimer(_liveL);
         else if (m == Live.Agenda) { _liveL.Children.Add(_aIcon); _liveL.Children.Add(_aTitle); _liveR.Children.Add(_aTime); }
         else if (m == Live.Download) { _liveL.Children.Add(_dIcon); _liveR.Children.Add(_dText); }
-        // Com os dois, o tempo fica à esquerda e a mídia à direita, com a capa encostada na borda.
-        else if (both) { AddTimer(); _liveR.Children.Add(_miniEq); _liveR.Children.Add(_mIcon); }
+        // Com os dois, a mídia fica inteira à esquerda (capa e espectro) e o tempo à direita.
+        else if (both) { _liveL.Children.Add(_mIcon); _liveL.Children.Add(_miniEq); AddTimer(_liveR); }
 
-        // O tempo vai sempre no canto esquerdo; o tipo e o andamento são da borda.
-        void AddTimer()
+        // Sozinho, o tempo vai no canto esquerdo; o tipo e o andamento são da borda.
+        void AddTimer(Panel side)
         {
-            _liveL.Children.Add(_tText);
-            _liveL.Children.Add(_tExtra);
+            side.Children.Add(_tText);
+            side.Children.Add(_tExtra);
         }
     }
 

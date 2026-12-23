@@ -49,7 +49,7 @@ public sealed class SettingsWindow : Window
     public static readonly string[] PageIds = Defs.Select(d => d.Id).ToArray();
 
     // Régua da moldura.
-    const double WindowRadius = 16, TitleBarH = 46, SidebarW = 247, SidebarRadius = 24;
+    const double WindowRadius = 8, TitleBarH = 46, SidebarW = 247, SidebarRadius = 24;
     const double NavRowH = 32, NavRadius = 10, NavIcon = 16, NavHeadH = 22, NavGroupGap = 10, NavMaxGap = 4;
     const double FramePad = 16, ContentGap = 24, ContentMaxW = 920;
 
@@ -159,7 +159,7 @@ public sealed class SettingsWindow : Window
         shell.Margin = new Thickness(1);   // o conteúdo fica 1 DIP adentro do rim
         var root = new Grid { Background = K.Bg };
         root.Children.Add(shell);
-        root.Children.Add(new FrameLine { Stroke = RimEdge(), Radius = WindowRadius, IsHitTestVisible = false });
+        root.Children.Add(_frame);
         Content = root;
 
         _apply.Tick += (_, _) => Flush();
@@ -328,7 +328,12 @@ public sealed class SettingsWindow : Window
     sealed class FrameLine : FrameworkElement
     {
         public Brush? Stroke { get; init; }
-        public double Radius { get; init; } = 15.5;
+        double _radius = WindowRadius;
+        public double Radius
+        {
+            get => _radius;
+            set { if (_radius != value) { _radius = value; InvalidateVisual(); } }
+        }
 
         protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
         {
@@ -347,13 +352,20 @@ public sealed class SettingsWindow : Window
         }
     }
 
+    // O raio é o do DWM (8 DIP). Maior que ele, a moldura deixava uma ponta escura do lado de fora em cada canto.
+    readonly FrameLine _frame = new() { Stroke = RimEdge(), IsHitTestVisible = false };
+
     // Canto pelo DWM (atributo 33), não por região: SetWindowRgn recorta em degraus de 1 px.
     void ApplyCorners()
     {
         if (_hwnd == IntPtr.Zero) return;
         // Maximizada o Windows não arredonda: o arco cortaria a barra de título encostada na borda da tela.
         int pref = WindowState == WindowState.Maximized ? 1 : 2;   // 1 = DONOTROUND, 2 = ROUND
-        try { Native.DwmSetWindowAttribute(_hwnd, 33, ref pref, 4); }
+        try
+        {
+            bool round = Native.DwmSetWindowAttribute(_hwnd, 33, ref pref, 4) == 0 && pref == 2;
+            _frame.Radius = round ? WindowRadius : 0;   // o Windows 10 recusa o atributo e deixa a janela reta
+        }
         catch (Exception e) { Log.Write(e); }
     }
 

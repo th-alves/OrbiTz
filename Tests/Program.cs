@@ -331,6 +331,7 @@ static class Program
         Springs();
         ReduceMotion();
         Intensity();
+        BatteryRingTests();
         Notch();
         HitRegion();
         Silhouette();
@@ -2058,6 +2059,18 @@ static class Program
         finally { s.Animations = oldAnim; SystemMotion.Reduced = oldRed; }
     }
 
+    static void BatteryRingTests()
+    {
+        Console.WriteLine("anel da bateria");
+        Check("PC sem bateria nunca mostra o anel", !AyaHeader.ShowsBattery(false, true) && !AyaHeader.ShowsBattery(false, false));
+        Check("notebook mostra, e a opção desliga", AyaHeader.ShowsBattery(true, true) && !AyaHeader.ShowsBattery(true, false));
+        Check("ligado por padrão", new AppSettings().ShowBattery);
+        System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(typeof(RingGauge).TypeHandle);
+        Check("o anel de uso não congela a cor de destaque", !K.Accent.IsFrozen);
+        Check("cor: carregando, fim da carga e normal", AyaHeader.BatteryInk(10, true) is SolidColorBrush { Color: { G: > 0xC0, R: < 0x60 } }
+            && AyaHeader.BatteryInk(20, false) == K.Red && AyaHeader.BatteryInk(21, false) == K.Accent);
+    }
+
     static void Intensity()
     {
         Console.WriteLine("intensidade");
@@ -2074,6 +2087,28 @@ static class Program
         Check("Discreto aproxima da identidade", Math.Abs(1 - dis.SStart) < Math.Abs(1 - nat.SStart));
         Check("Discreto encurta a cascata", dis.RevealStep < nat.RevealStep);
         Check("Expressivo alonga a cascata", exp.RevealStep > nat.RevealStep);
+        try
+        {
+            foreach (var (label, level) in AnimProfiles.AllIntensity)
+            {
+                s.MotionIntensity = level;
+                foreach (var (name, style) in AnimProfiles.All)
+                {
+                    var p = AnimProfiles.Get(style);
+                    double wide = AnimProfile.Overshoot(p.WK, p.WC), tall = AnimProfile.Overshoot(p.HK, p.HC),
+                        shut = AnimProfile.Overshoot(p.CK, AnimProfile.FirmDamping(p.CK, p.CC));
+                    // Largura: a barra lateral fica a 6 DIP do corpo. Altura: há folga embaixo. Pílula: não pode amassar.
+                    Check($"{name}/{label}: sobra contida", wide < 0.07 && tall < 0.13 && shut < 0.01, $"{wide:P1} {tall:P1} {shut:P1}");
+                    if (level == MotionIntensity.Discreet)
+                        Check($"{name}/{label}: não arrasta", p.WC <= 2 * Math.Sqrt(p.WK) + 0.1 && p.CC <= 2 * Math.Sqrt(p.CK) + 0.1, $"{p.WC:0.#} {p.CC:0.#}");
+                }
+            }
+        }
+        finally { s.MotionIntensity = old; }
+        var over = new Spring(0).To(1, 0, 210, 18);
+        double top = 0;
+        for (int i = 0; i < 400; i++) { over.Step(0.004); top = Math.Max(top, over.Value); }
+        Check("Overshoot prevê o pico da mola", Math.Abs(top - 1 - AnimProfile.Overshoot(210, 18)) < 0.002, $"{top - 1:P2}");
         Check("estilo inválido cai no Fluid", AnimProfiles.Get((IslandAnim)99).Name == AnimProfiles.Fluid.Name);
     }
 

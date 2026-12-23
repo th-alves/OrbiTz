@@ -767,3 +767,13 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Harness:** `--tab <id>|all`, `--search`, `--win LxA`, `--live-media` e `repouso.txt`.
 - ✅ **Medido:** 0 animações vivas com a janela parada nas 14 páginas; fotos a 100%, 125% e 200% e na janela mínima (940×560) sem corte.
 - ⚠️ **Não verificado:** com mouse e teclado de verdade: arrastar módulos, gravar um atalho, F11, exportar e importar backup, busca de cidade pela rede. Também o aviso de compromisso com música tocando e a troca de monitor.
+
+## Etapa 89 — Seções no mesmo desenho, animações mais fluidas e bateria de verdade
+
+- ✅ **Oito seções redesenhadas:** Ambientação, Notificações, Produtividade, Mixer, Sistema, Agentes de IA, Espelho e Ditado usam a barra superior de Início, Mídia, Foco e Prateleira (título, bateria, data, hora, alfinete). Cada uma tem um elemento próprio: discos de som com o volume no anel, faders verticais (`Ui/VFader.cs`), azulejos de conexão, anel de estado por agente, palco de câmera e onda de voz (`Ui/Pages/VoiceWave.cs`). `AiPage`, `MirrorPage`, `DictationPage` e `InboxPage` ganharam arquivo próprio.
+- ✅ **Bateria:** o anel ao lado da data era só enfeite. Agora mostra o nível (verde carregando, vermelho até 20%), some sozinho em PC sem bateria e pode ser desligado em Aparência (`ShowBattery`).
+- ✅ **Animações:** o conteúdo cresce e encolhe junto com a forma, os cinco estilos têm caráter distinto e sobra controlada (`AnimProfile.Overshoot`), a página antiga sai em ~100 ms antes de a nova entrar, o balão segue o estilo escolhido e o corpo empurra a barra lateral em vez de passar por baixo dela.
+- ✅ **Corrigido:** a região da janela cortava a sobra das molas; a capa aparecia dobrada no fim do voo; a foto do vidro era tirada no meio do recolhimento; o reflexo dos olhos abria uma faixa na ponta da ilha recolhida e o olho da ponta era cortado; o anel de uso dos agentes congelava o acento e a próxima troca de cor falhava; canto dos Ajustes passando da borda da janela.
+- ✅ **Ilha recolhida:** com mídia e timer juntos, capa e espectro ficam à esquerda e o tempo à direita.
+- ✅ **Harness:** `--demo`, `--battery`, `--anim`, `--motion`, `--collapse`; `--page` liga o módulo na sessão isolada.
+- ⚠️ **Não verificado:** câmera, ditado e mixer com aparelhos de verdade nas telas novas; arraste dos faders com o mouse; canto dos Ajustes numa tela real.

@@ -90,10 +90,42 @@ public static class AyaKit
         return b;
     }
 
-    public static FrameworkElement TitleLeft(string icon, string title)
+    /// <summary>Barra superior padrão das seções: ícone e título à esquerda; ações próprias antes do alfinete.</summary>
+    public static AyaHeader Header(string icon, string title, params UIElement[] extraRight) =>
+        new("", TitleLeft(icon, title), extraRight);
+
+    /// <summary>Ícone num disco com a cor da seção bem suave (estado, tipo de item, origem de um aviso).</summary>
+    public static Border Badge(string icon, Brush ink, double size = 34, double iconSize = 16) =>
+        Badge(Ico.Make(icon, iconSize, ink, 1.7), ink, size);
+
+    public static Border Badge(FrameworkElement icon, Brush ink, double size = 34)
+    {
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        icon.VerticalAlignment = VerticalAlignment.Center;
+        return new Border
+        {
+            Width = size, Height = size, CornerRadius = new CornerRadius(size / 2), Background = Soft(ink), Child = icon,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+    }
+
+    /// <summary>Etiqueta de estado: texto na cor dele sobre a mesma cor, suave.</summary>
+    public static Border Tag(string text, Brush ink) => new()
+    {
+        Background = Soft(ink), CornerRadius = new CornerRadius(10), Height = 20, Padding = new Thickness(9, 0, 9, 0),
+        VerticalAlignment = VerticalAlignment.Center, Child = K.Lbl(text, 11, ink, true)
+    };
+
+    /// <summary>Fio vertical entre colunas, como no Início.</summary>
+    public static Border Divider() => new() { Width = 1, Background = K.Stroke, IsHitTestVisible = false };
+
+    public static FrameworkElement TitleLeft(string icon, string title) =>
+        TitleLeft(Ico.Make(icon, 14, K.Fg, 1.8), title);
+
+    public static FrameworkElement TitleLeft(FrameworkElement icon, string title)
     {
         var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        sp.Children.Add(Ico.Make(icon, 14, K.Fg, 1.8).Vc());
+        sp.Children.Add(icon.Vc());
         sp.Children.Add(K.T(title, K.CompactTitleSize, K.Fg, true).M(7, 0, 0, 0).Vc());
         return sp;
     }
@@ -101,12 +133,14 @@ public static class AyaKit
 
 /// <summary>
 /// Barra superior das páginas: à esquerda o título (ou um elemento próprio, como a pílula do Início); à direita
-/// o anel verde, a data, o relógio, o botão de fixar a ilha e a marca do app. O relógio só corre entre Start/Stop
+/// o anel da bateria (só em PC com bateria), a data, o relógio, o botão de fixar a ilha e a marca do app. O relógio só corre entre Start/Stop
 /// (a página chama em Shown/Hidden), então página fechada não acorda a UI.
 /// </summary>
 public sealed class AyaHeader : Grid
 {
     readonly TextBlock _title, _date, _clock;
+    readonly RingArc _level = new() { Width = 16, Height = 16, Thickness = 2.4 };
+    readonly Border _battery;
     readonly Button _pin;
     readonly DispatcherTimer _t = new();
     bool _active;
@@ -128,11 +162,12 @@ public sealed class AyaHeader : Grid
             Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Right
         };
-        right.Children.Add(new Ellipse
+        _battery = new Border
         {
-            Width = 15, Height = 15, Stroke = K.Accent, StrokeThickness = 2,
-            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, K.Gap / 2, 0)
-        });
+            Child = _level, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(2), Margin = new Thickness(0, 0, K.Gap / 2 - 2, 0)
+        };
+        right.Children.Add(_battery);
         _date = K.T("", 12, K.Dim).Vc();
         right.Children.Add(_date);
         _clock = K.Num("", 13, K.Fg).M(14, 0, 0, 0).Vc();
@@ -159,6 +194,7 @@ public sealed class AyaHeader : Grid
         right.Children.Add(SettingsWindow.LogoMark(20, 5).M(10, 0, 0, 0).Vc());
         Children.Add(right.At(col: 1));
         SyncPin();
+        SyncBattery(false);
     }
 
     public void SetTitle(string t) => _title.Text = t;
@@ -172,9 +208,11 @@ public sealed class AyaHeader : Grid
         _active = true;
         Tick();
         _t.Tick += OnTick; _t.Start();
-        _onSettings = _ => SyncPin();
+        _onSettings = _ => { SyncPin(); SyncBattery(false); };
         Settings.ChangedKind += _onSettings;
+        Svc.Battery.Changed += OnBattery;
         SyncPin();
+        SyncBattery(false);
     }
 
     public void Stop()
@@ -182,6 +220,7 @@ public sealed class AyaHeader : Grid
         if (!_active) return;
         _active = false;
         _t.Stop(); _t.Tick -= OnTick;
+        Svc.Battery.Changed -= OnBattery;
         if (_onSettings != null) { Settings.ChangedKind -= _onSettings; _onSettings = null; }
     }
 
@@ -197,6 +236,30 @@ public sealed class AyaHeader : Grid
         _clock.Text = now.ToString("HH:mm", CultureInfo.InvariantCulture);
         var s = now.ToString("ddd dd MMM yyyy", AyaKit.Pt).Replace(".", "");
         _date.Text = s.Length > 0 ? char.ToUpper(s[0], AyaKit.Pt) + s[1..] : s;
+    }
+
+    void OnBattery() => SyncBattery(true);
+    internal static bool ShowsBattery(bool hasBattery, bool wanted) => hasBattery && wanted;
+    // K.Green é apelido do acento: o verde vem do mesmo medidor usado em Dispositivos.
+    static readonly Brush Charge = Frozen(BatteryRing.LevelColor(1));
+    static Brush Frozen(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
+    internal static Brush BatteryInk(int percent, bool charging) => charging ? Charge : percent <= 20 ? K.Red : K.Accent;
+
+    /// <summary>Verde carregando, vermelho no fim da carga, o acento no resto. Sem bateria (ou desligado) o anel some.</summary>
+    void SyncBattery(bool animate)
+    {
+        var b = Svc.Battery;
+        bool show = ShowsBattery(b.HasBattery, Settings.Current.ShowBattery);
+        _battery.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show) return;
+        var ink = BatteryInk(b.Percent, b.Charging);
+        if (!ReferenceEquals(_level.Stroke, ink)) { _level.Stroke = ink; _level.InvalidateVisual(); }
+        double level = Math.Clamp(b.Percent / 100.0, 0, 1);
+        if (animate && Settings.Current.Animate) MotionEngine.To(_level, RingArc.ValueProperty, level, Tz.Springs.Settle);
+        else MotionEngine.Jump(_level, RingArc.ValueProperty, level);
+        string text = $"Bateria: {b.Percent}%" + (b.Charging ? " · carregando" : "");
+        _battery.ToolTip = text;
+        AutomationProperties.SetName(_battery, text);
     }
 
     void SyncPin()

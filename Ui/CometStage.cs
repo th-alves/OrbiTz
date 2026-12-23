@@ -172,7 +172,7 @@ public sealed class CometStage : FrameworkElement
 
         if (watcher)
         {
-            _eyes = new EyeInk();
+            _eyes = new EyeInk(EyeBall.Ball);
             // Quase preta como a ilha, com a luz entrando por cima para ler como esfera.
             var body = new RadialGradientBrush(new GradientStopCollection
             {
@@ -251,7 +251,7 @@ public sealed class CometStage : FrameworkElement
         dc.DrawEllipse(null, _ballEdge, _center, r - 0.5, r - 0.5);   // meia espessura para dentro
         dc.Pop();
         // Sem Rise: a bolinha é redonda e usa o giro vertical inteiro.
-        _eyes.Draw(dc, _center.X, _center.Y, w.LookX, w.LookY, w.Openness, 0, 0, r * WatcherFace / Tz.Eyes.Radius);
+        _eyes.Draw(dc, _center.X, _center.Y, w.LookX, w.LookY, w.Openness, 0, 0, r * WatcherFace / Tz.Eyes.BallRadius);
     }
 
     // Depois da batida t passa de 1: a pose satura no ponto de batida e a cauda escorre para dentro da ilha.

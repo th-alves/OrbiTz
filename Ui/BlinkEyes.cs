@@ -24,8 +24,11 @@ internal sealed class EyeInk
     readonly PathFigure[] _figures = new PathFigure[2];
     readonly BezierSegment[][] _segments = new BezierSegment[2][];
 
-    public EyeInk()
+    readonly EyeBall.Face _face;
+
+    public EyeInk(EyeBall.Face face)
     {
+        _face = face;
         for (int side = 0; side < 2; side++)
         {
             _figures[side] = new PathFigure { IsClosed = true };
@@ -47,7 +50,7 @@ internal sealed class EyeInk
             + (1 - EmberOpen) * Math.Max(wide, happy));
         for (int side = 0; side < 2; side++)
         {
-            EyeBall.Contour(side, lookX, lookY, openness, happy, squint, points);
+            EyeBall.Contour(side, lookX, lookY, openness, happy, squint, points, _face);
             for (int i = 0; i < EyeBall.Points; i++)
                 points[i] = new Point(faceX + points[i].X * scale * squeeze, faceY + points[i].Y * scale);
             Shape(side, points);
@@ -122,7 +125,7 @@ internal sealed class BlinkEyes : FrameworkElement
     const double LowStrip = 0.9;    // faixa mais baixa que o desenho (aberta, 12): encolhe para sobrar curso vertical
     const double MaxRoom = 6;       // curso vertical máximo (escala 1): olhar para baixo não joga o par na borda
     const double GrinReach = 0.4;   // a ponta da risada passa isto da meia largura aberta (DIP na escala 1)
-    readonly EyeInk _ink = new();
+    readonly EyeInk _ink = new(EyeBall.Front);
     double _openness = 1;
     double _lookX, _lookY;
     double _happy, _squint;
@@ -174,10 +177,15 @@ internal sealed class BlinkEyes : FrameworkElement
         double room = Math.Clamp(height / 2 + Overhang - half * scale, 0, MaxRoom * scale);
         double lookY = _lookY * EyeBall.Rise(room, scale);
 
-        // Com o relógio dividindo a ilha com mídia a largura aperta: o par se comprime para a tinta não sair dela.
+        // Com o relógio dividindo a ilha com mídia a largura aperta e a tinta não pode sair dela.
         // A ponta arregalada passa 1 DIP da meia largura aberta, e a da risada um pouco menos.
-        double reach = (EyeBall.Reach(_lookX) + Math.Max(wide, GrinReach * _happy)) * scale;
-        double squeeze = reach > width / 2 ? width / 2 / reach : 1;
-        _ink.Draw(dc, width / 2, height / 2, _lookX, lookY, open, _happy, _squint, scale, squeeze);
+        double edge = Math.Max(wide, GrinReach * _happy), side = width / 2 / scale - edge;
+        // Primeiro o olhar anda menos; só se nem de frente o par couber é que ele se comprime.
+        double front = EyeBall.Reach(0), full = EyeBall.Reach(1);
+        double most = Math.Clamp((side - front) / (full - front), 0, 1);
+        double lookX = Math.Clamp(_lookX, -most, most);
+        double reach = EyeBall.Reach(lookX);
+        double squeeze = reach > side ? Math.Max(0, side) / reach : 1;
+        _ink.Draw(dc, width / 2, height / 2, lookX, lookY, open, _happy, _squint, scale, squeeze);
     }
 }

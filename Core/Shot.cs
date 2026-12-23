@@ -17,6 +17,8 @@ namespace TzIsland;
 ///   TzIsland.exe --shot pasta\ --matrix [--state expanded]     (4 DPIs × Clássico/Flutuante)
 ///   TzIsland.exe --shot pasta\ --comet [--intensity discreet|natural|expressive] [--accent id] [--style classic]
 ///       (abertura com cometa, offscreen: quadros e folha-escuro/claro.png)
+///   TzIsland.exe --shot pasta\ --state expanded --page mixer --demo [--battery 15|80+|none]   (seção com dados de mentira)
+///   TzIsland.exe --shot pasta\ --cycle pasta\ --offscreen [--anim fluid|elastic|crystal|precise|bubble] [--motion discreet|natural|expressive] [--collapse instant|fast|smooth]
 ///   TzIsland.exe --shot pasta\ --eyes [--scale 2]             (olhos da pílula, offscreen: folha-olhos.png)
 ///   TzIsland.exe --shot pasta\ --comet --live                  (na tela: capturas, custo e interrupções em comet.txt)
 /// A janela é criada fora do fluxo normal (sem mutex, sem bandeja, sem serviços) e fecha ao terminar.

@@ -28,6 +28,8 @@ public sealed partial class IslandWindow
         _flyingCover.Art.ImageSource = null;
     }
 
+    const double Handoff = .08;     // fração do percurso em que a capa em voo e a parada se revezam
+
     void UpdateCoverFlight(double height)
     {
         if (!_carryArt) return;
@@ -54,7 +56,8 @@ public sealed partial class IslandWindow
         }
 
         double t = CoverProgress(height, S.CollapsedHeight, PageHeight);
-        double alpha = Math.Clamp(Math.Min(t, 1 - t) * 6, 0, 1);
+        // Sai e chega antes de trocar de dono: o cruzamento de opacidade só acontece com as duas capas no mesmo lugar.
+        double alpha = Math.Clamp(Math.Min(t, 1 - t) / Handoff, 0, 1);
         if (alpha == 0) { RestoreCover(); return; }
         if (_flightStart != thumb || _flightEnd != slot)
         {
@@ -63,6 +66,8 @@ public sealed partial class IslandWindow
             _flightEnd = slot;
         }
 
+        t = Math.Clamp((t - Handoff) / (1 - 2 * Handoff), 0, 1);
+        t = t * t * (3 - 2 * t);
         // Medir os centros evita aumentar o diâmetro do vinil durante sua rotação.
         Point a = thumb.TranslatePoint(new Point(thumb.ActualWidth / 2, thumb.ActualHeight / 2), _layers);
         Point b = slot.TranslatePoint(new Point(slot.ActualWidth / 2, slot.ActualHeight / 2), _layers);

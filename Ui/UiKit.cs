@@ -596,8 +596,10 @@ sealed class EdgeFadeAdorner : Adorner
         if (h < 40 || (!Top && !Bottom)) return;
         double f = Math.Min(26, h * 0.14);
         var c = K.BgColor;
-        if (Top) dc.DrawRectangle(Fade(c, 255, 0), null, new Rect(0, 0, w, f));
-        if (Bottom) dc.DrawRectangle(Fade(c, 0, 255), null, new Rect(0, h - f, w, f));
+        // Na ilha o fundo é vidro: a cor cheia aparecia como uma tarja escura no pé da lista.
+        byte full = (byte)(Window.GetWindow(AdornedElement) is IslandWindow ? 150 : 255);
+        if (Top) dc.DrawRectangle(Fade(c, full, 0), null, new Rect(0, 0, w, f));
+        if (Bottom) dc.DrawRectangle(Fade(c, 0, full), null, new Rect(0, h - f, w, f));
     }
 
     static Brush Fade(Color c, byte from, byte to)
@@ -1024,7 +1026,8 @@ public sealed class RingGauge : FrameworkElement
     {
         var p = new Pen(b, t);
         if (round) { p.StartLineCap = PenLineCap.Round; p.EndLineCap = PenLineCap.Round; }
-        if (p.CanFreeze) p.Freeze();
+        // Congelar a caneta congela o pincel dela: com o acento, a próxima troca de cor do app lançava.
+        if (b.IsFrozen) p.Freeze();
         return p;
     }
 
