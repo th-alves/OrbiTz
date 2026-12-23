@@ -11,6 +11,10 @@ public sealed partial class IslandWindow
     DateTime _captureFailAt;
     /// <summary>Recaptura periódica do vidro enquanto a ilha está aberta (2 Hz: ~4 ms de captura+desfoque cada).</summary>
     readonly DispatcherTimer _glassLive = new() { Interval = TimeSpan.FromMilliseconds(500) };
+    /// <summary>Recolhida a ilha não refaz a foto sozinha: quando as janelas de trás mudam, espera a animação do Windows
+    /// (minimizar leva ~250 ms) e fotografa uma vez. Sem isto a pílula guardava o navegador já minimizado.</summary>
+    readonly DispatcherTimer _glassBehind = new() { Interval = TimeSpan.FromMilliseconds(280) };
+    bool _captureAgain;   // pediram outra foto com uma em andamento: a de agora pode ser anterior à mudança
     int _blurGen;     // geração do desfoque: um resultado atrasado de uma captura antiga é descartado
 
     // O pool pode devolver um vetor maior. Só os pixels válidos entram na comparação.
@@ -84,6 +88,8 @@ public sealed partial class IslandWindow
         }
     }
 
+    bool _noExclusion;           // já avisado no log
+
     /// <summary>
     /// Captura a tela atrás da ilha para o vidro. A própria ilha (pill, banner ou conteúdo ainda saindo) entrava na captura e
     /// aparecia borrada ao fundo, como "ilhas duplicadas". Agora a janela fica excluída da captura só durante o instante da foto.
@@ -92,7 +98,8 @@ public sealed partial class IslandWindow
     {
         // Offscreen não há tela atrás: a cópia sairia preta e diferente a cada execução. O PNG do harness fica
         // sem o vidro capturado (o tint, o grão e a borda continuam lá) — de propósito, para ser determinístico.
-        if (!CanCaptureGlass || _capturing) return;
+        if (!CanCaptureGlass || _hopping) return;      // trocando de formato o pescoço sairia na foto; EndHop pede outra
+        if (_capturing) { _captureAgain = true; return; }
         _capturing = true;
         bool excluded = false;
         IntPtr shadowHwnd = _shadowWin is { IsVisible: true } ? _shadowHwnd : IntPtr.Zero;
@@ -101,8 +108,15 @@ public sealed partial class IslandWindow
             try { excluded = Native.SetWindowDisplayAffinity(_hwnd, 0x11); } catch { }
             // O halo está em outra janela: sem excluí-la também, a sombra entraria na foto e ficaria no vidro.
             if (shadowHwnd != IntPtr.Zero) { try { Native.SetWindowDisplayAffinity(shadowHwnd, 0x11); } catch { } }
-            if (excluded) await Task.Delay(60);      // dá tempo ao DWM de aplicar a exclusão antes da cópia
-            if (!CanCaptureGlass) return;
+            // Sem a exclusão a foto pegaria a própria ilha, com o vidro velho dentro: ele nunca mais sairia de lá.
+            if (!excluded)
+            {
+                if (!_noExclusion) { _noExclusion = true; Log.Write("vidro: o Windows recusou excluir a ilha da captura; fica só a cor"); }
+                DropGlass();
+                return;
+            }
+            await Task.Delay(60);      // dá tempo ao DWM de aplicar a exclusão antes da cópia
+            if (!CanCaptureGlass || _hopping) return;
             var key = GlassKey;
             double dpi = key.dpi;
             if (!Native.GetWindowRect(_hwnd, out var rc)) return;
@@ -137,13 +151,77 @@ public sealed partial class IslandWindow
             if (shadowHwnd != IntPtr.Zero) { try { Native.SetWindowDisplayAffinity(shadowHwnd, 0); } catch { } }
             if (excluded) { try { Native.SetWindowDisplayAffinity(_hwnd, 0); } catch { } }   // volta a aparecer em prints e gravações
             _capturing = false;
+            if (_captureAgain)
+            {
+                _captureAgain = false;
+                _ = Dispatcher.InvokeAsync(CaptureBackdrop, DispatcherPriority.Background);
+            }
         }
+    }
+
+    /// <summary>
+    /// Harness (--shot --behind claro|escuro|foto): offscreen não há tela atrás, então o vidro recebe uma foto sintética e
+    /// passa pelo mesmo desfoque, pela mesma medida de luminância e pelo mesmo tom.
+    /// </summary>
+    internal void ShotBehind(string kind)
+    {
+        if (S.Look == IslandLook.SolidBlack || S.BlurAmount <= 0) return;
+        _shotBehind = true; _blurGen++;
+        double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX, k = dpi / 2;
+        double w = PageWidth + GlassPad * 2, h = PageHeight + S.BlurAmount;
+        var art = new DrawingVisual();
+        using (var dc = art.RenderOpen())
+        {
+            var page = kind switch { "claro" => Color.FromRgb(255, 255, 255), "escuro" => Color.FromRgb(24, 26, 32), _ => Color.FromRgb(74, 120, 176) };
+            dc.DrawRectangle(new SolidColorBrush(page), null, new Rect(0, 0, w, h));
+            if (kind == "foto")
+            {
+                dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(255, 176, 92), Color.FromRgb(72, 46, 140), 30), null, new Rect(0, 0, w, h));
+                dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(255, 240, 200)), null, new Point(w * .3, h * .35), 90, 70);
+                dc.DrawEllipse(new SolidColorBrush(Color.FromRgb(20, 60, 90)), null, new Point(w * .75, h * .8), 160, 80);
+            }
+            else
+                for (double y = 14; y < h; y += 22)     // linhas de texto da página de trás
+                    dc.DrawRectangle(new SolidColorBrush(kind == "claro" ? Color.FromRgb(40, 40, 48) : Color.FromRgb(190, 196, 210)), null,
+                        new Rect(30, y, w * (.35 + .5 * Math.Abs(Math.Sin(y))), 7));
+        }
+        var photo = new RenderTargetBitmap((int)(w * k), (int)(h * k), 96 * k, 96 * k, PixelFormats.Pbgra32);
+        photo.Render(art);
+        bool liquid = S.Look == IslandLook.LiquidGlass;
+        double sat = liquid ? LiquidSaturation : 1;
+        _backdrop.Source = GlassBlur.BoxBlur(photo, Math.Max(.1, S.BlurAmount * (liquid ? 1.25 : 0.9)) * k, photo.PixelHeight, sat, out double body);
+        _headerBlur.Source = GlassBlur.BoxBlur(photo, Math.Max(30, S.BlurAmount * 2.6) * k,
+            (int)Math.Ceiling(HeaderBand * photo.PixelWidth / w), sat, out double head);
+        _glassLum = Math.Max(body, head);
+        ApplyGlassTone();
+        SyncGlassFrame();
+        UpdateHeaderFrost();
+        UpdateLayout();
+    }
+
+    /// <summary>Uma janela atrás da ilha abriu, fechou, minimizou, mudou de lugar ou de tamanho.</summary>
+    void GlassBehindChanged()
+    {
+        if (!CanCaptureGlass) return;
+        _glassBehind.Stop(); _glassBehind.Start();     // minimizar tudo dispara vários eventos: vale o último
+    }
+
+    /// <summary>Sem foto confiável, o vidro fica só com o tint; nunca com uma foto velha.</summary>
+    void DropGlass()
+    {
+        _blurGen++;
+        _backdrop.Source = null; _headerBlur.Source = null;
+        _glassStamp = null; _glassKey = null;
+        _glassLum = UnknownLuminance;
+        ApplyGlassTone();
+        UpdateHeaderFrost();
     }
 
     (IslandLook look, double amount, double dpi, double width, double height) GlassKey =>
         (S.Look, S.BlurAmount, VisualTreeHelper.GetDpi(this).DpiScaleX, PageWidth, PageHeight);
 
-    bool CanCaptureGlass => !_closed && !RenderOnly && IsVisible && !_asleep && _hwnd != IntPtr.Zero
+    bool _shotBehind;        // harness: a foto é a sintética, a tela de verdade não entra
+    bool CanCaptureGlass => !_closed && !RenderOnly && !_shotBehind && IsVisible && !_asleep && _hwnd != IntPtr.Zero
         && S.Look != IslandLook.SolidBlack && S.BlurAmount > 0;
 
     bool LiveGlass => CanCaptureGlass && _st == St.Expanded;
@@ -200,8 +278,8 @@ public sealed partial class IslandWindow
             _backdrop.Source = null; _headerBlur.Source = null;
             _glassStamp = null;
             _glassKey = null;                       // a próxima foto (ou o próximo tema) desfoca de novo
-            _glassLum = 0.25;
-            SyncRailMaterial();
+            _glassLum = UnknownLuminance;
+            ApplyGlassTone();
             SyncGlassFrame();
             UpdateHeaderFrost();
             return;
@@ -224,16 +302,17 @@ public sealed partial class IslandWindow
         double ratio = src.PixelWidth / Math.Max(1.0, PageWidth + GlassPad * 2);
         int band = (int)Math.Ceiling(HeaderBand * ratio);
         BitmapSource bk, hd;
-        double lum;
+        double lum, headLum;
         try
         {
             // O desfoque sai da thread de UI (CPU pura, sem efeito do WPF). A faixa do cabeçalho repete a MESMA
             // foto recortada no topo, com desfoque muito mais forte: recortada, só a linha do título é processada.
             // A foto principal devolve também a luminância média: o vidro adapta o peso do tint ao fundo (9.2).
-            (bk, hd, lum) = await Task.Run(() =>
+            (bk, hd, lum, headLum) = await Task.Run(() =>
             {
                 var b = GlassBlur.BoxBlur(src, back * k, src.PixelHeight, sat, out double l);
-                return (b, GlassBlur.BoxBlur(src, head * k, band, sat), l);
+                var t = GlassBlur.BoxBlur(src, head * k, band, sat, out double hl);
+                return (b, t, l, hl);
             });
         }
         catch (Exception e) { Log.Write(e); return; }
@@ -241,7 +320,8 @@ public sealed partial class IslandWindow
         _backdrop.Source = bk; _headerBlur.Source = hd;
         _glassKey = key;
         _glassStamp = stamp;
-        _glassLum = BlendLuminance(_glassLum, lum);
+        // Vale a parte mais clara: a barra branca de um navegador escuro fica justo atrás do título e da pílula.
+        _glassLum = BlendLuminance(_glassLum, Math.Max(lum, headLum));
         ApplyGlassTone();
         SyncGlassFrame();
         UpdateHeaderFrost();

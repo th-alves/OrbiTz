@@ -39,6 +39,7 @@ public static class Svc
     static readonly Lazy<LyricsService> _lyrics = L<LyricsService>();
     static readonly Lazy<ClipboardService> _clipboard = L<ClipboardService>();
     static readonly Lazy<MixerService> _mixer = L<MixerService>();
+    static readonly Lazy<SysStats> _stats = L<SysStats>();
 
     public static MediaService Media => _media.Value;
     public static BatteryService Battery => _battery.Value;
@@ -64,6 +65,7 @@ public static class Svc
     public static LyricsService Lyrics => _lyrics.Value;
     public static ClipboardService Clipboard => _clipboard.Value;
     public static MixerService Mixer => _mixer.Value;
+    public static SysStats Stats => _stats.Value;
 
     static readonly object Gate = new();
     static DispatcherTimer? _secondaryT;
@@ -207,6 +209,7 @@ public static class Svc
                      () => StopIfCreated(_media, () => Media.Stop()), () => StopIfCreated(_lyrics, () => Lyrics.Stop()),
                      () => StopIfCreated(_updates, () => Updates.Stop()), () => StopIfCreated(_mixer, () => Mixer.Stop()),
                      () => StopIfCreated(_audio, () => Audio.Stop()), () => StopIfCreated(_battery, () => Battery.Stop()),
+                     () => StopIfCreated(_stats, () => Stats.Dispose()),
                      Eco.Stop })
             try { stop(); } catch (Exception e) { Log.Write(e); }
     }

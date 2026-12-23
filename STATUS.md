@@ -818,3 +818,16 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Versão 4.4.0 no `OrbiTz.csproj`**, com a Etapa 93: é a primeira com o nome novo.
 - ✅ **`release.ps1` esvazia `publish\` antes de gerar:** sobras de builds antigas iam no pacote (253 arquivos na 4.3.0), e um `TzIsland.exe` ali impediria a migração dos dados. O pacote cheio cai de 181 MB para 106 MB.
 - ⚠️ **Falta depois de publicar:** atualizar uma 4.3.0 pelo feed do GitHub.
+
+## Etapa 95 — Início editável, chiclete na troca de formato e vidro sem fantasma
+
+- ✅ **Vidro sem janela fantasma:** minimizar, restaurar ou trocar a janela de trás refaz a foto; sem foto nova o vidro fica sem fundo, nunca com o antigo. Harness `--glass-live`.
+- ✅ **Opacidade do Liquid e do Dark (`ToneFor`):** faixa mais larga, e sobre fundo claro o tint sobe até o texto ficar legível. A prévia dos Ajustes usa a mesma conta.
+- ✅ **Recolhida menor:** de 60% (90×22) para cima no controle único e até 90×20 nos campos separados; o conteúdo ao vivo encolhe junto.
+- ✅ **Barra superior:** ícone, alfinete e lápis à esquerda; data, hora e bateria à direita. O lápis só existe no Início.
+- ✅ **Início editável (`HomeBoard`, `HomeTiles`):** até 4 widgets por aba, com remover, vaga e galeria. Novos: Relógio mundial, Sistema, Timer rápido, Notas, Atalhos, Som, Ambientação e Bateria.
+- ✅ **Configurações pela marca:** o ícone do OrbiTz no topo de cada página abre as Configurações, com dica. A engrenagem saiu da barra lateral e só volta se todos os módulos estiverem desligados.
+- ✅ **Ctrl+Alt+E edita o Início:** abre a ilha já na edição dos widgets e, de novo, conclui. Era Ctrl+Alt+Espaço, que outros programas ocupam; quem estava no padrão antigo muda sozinho (ajustes v8). Dá para trocar em Ajustes → Atalhos. Harness `--home-edit`.
+- ✅ **Ctrl+Alt+Home traz a ilha de volta:** o app registrava Ctrl+Shift+Home, então o atalho prometido não respondia e o de seleção de texto parava em todos os programas. A combinação agora mora só em `Hotkeys.Rescue`.
+- ✅ **Chiclete na troca Clássico/Flutuante (`StyleHop`):** a ilha descola ou gruda de verdade. Harness `--hop [--open]`.
+- ⚠️ **Não verificado:** edição com o mouse de verdade (o teste aperta os botões por código); troca de formato em dois monitores com DPIs diferentes.

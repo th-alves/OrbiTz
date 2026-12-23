@@ -35,6 +35,7 @@ public sealed partial class IslandWindow
 
     void SetEdgeGap(double gap)
     {
+        if (_hopping) return;            // na troca de formato quem dita a distância é o StyleHop
         gap = Floating || RenderOnly ? 0 : Math.Max(0, gap);
         if (Math.Abs(gap - _edgeGap) < 0.01) return;
         _edgeGap = gap;
@@ -60,6 +61,7 @@ public sealed partial class IslandWindow
     void BeginBond()
     {
         _gluing = false;
+        EndHop();
         if (Floating || RenderOnly || !S.Animate || SystemMotion.Snap || _hwnd == IntPtr.Zero) return;
         try
         {
@@ -182,8 +184,106 @@ public sealed partial class IslandWindow
     /// <summary>Ilha escondida ou fechando, mesmo com o botão apertado: sem quadros nada terminaria, então acaba na hora.</summary>
     void FinishBond()
     {
+        EndHop();
         if (_gluing) EndGlue();
         else if (_bonding) StopBond();
+    }
+
+    // ---------------- Troca de formato (Clássico <-> Flutuante) ----------------
+    sealed class HopSink : IFrameSink
+    {
+        readonly IslandWindow _w;
+        public HopSink(IslandWindow w) { _w = w; }
+        public bool Step(double dt) => _w.HopStep(dt);
+    }
+
+    StyleHop? _hop;
+    HopSink? _hopSink;
+    bool _hopping;
+    double _hopEdge;                  // distância da JANELA até a borda: só a posição livre longe do topo é diferente de zero
+    IslandStyle _shownStyle = Settings.Current.Style;
+    /// <summary>Corpo e barra andam juntos por transformação: nem a janela nem o layout se mexem por quadro.</summary>
+    readonly TranslateTransform _hopShift = new();
+
+    /// <summary>
+    /// O formato mudou nos Ajustes. Chamado ANTES de reaplicar o layout: o pescoço copia o material de agora e a
+    /// primeira passada já sai com a ilha no lugar em que ela estava, sem salto.
+    /// </summary>
+    void StartHop()
+    {
+        if (_shownStyle == S.Style) return;
+        _shownStyle = S.Style;
+        if (RenderOnly || !S.Animate || SystemMotion.Snap || _hwnd == IntPtr.Zero || !IsVisible || _asleep || _moving) { EndHop(); return; }
+        try
+        {
+            if (_gluing || _bonding) return;          // a volta por mola já está mexendo na ilha
+            _hop ??= new StyleHop(_bond);
+            bool fresh = !_hopping;
+            if (fresh)
+            {
+                _bondArea = default;
+                _hopEdge = ReadGap(out _);
+            }
+            _neck ??= new EdgeNeckWindow(_bond);
+            if (fresh) _neck.Dress(NeckFill(), _outline.Stroke);
+            _hopping = true;
+            _hop.Start(Floating, fresh, _hopEdge);
+            _neck.Busy = true;
+            // A margem nova e o deslocamento que a compensa entram no mesmo quadro: mostrar a janela do pescoço desenha
+            // na hora, e só com o deslocamento a ilha aparecia 10 DIP acima.
+            _island.Margin = new Thickness(0, BodyTop, 0, 0);
+            PlaceRail();
+            UpdateLayout();
+            PlaceHop();
+            HideShadow();
+            MotionHost.Attach(_hopSink ??= new HopSink(this));
+        }
+        catch (Exception e) { Log.Write(e); EndHop(); }
+    }
+
+    /// <summary>Põe a ilha e o pescoço na distância atual.</summary>
+    void PlaceHop()
+    {
+        _edgeGap = _hopEdge + _hop!.Gap;
+        _hopShift.Y = _hop.Gap - BodyTop;
+        double w = Math.Max(1, _w.Value), h = Math.Max(1, _h.Value), ear = HitRegion.Ear(h) * _hop.Ears;
+        double corner = Math.Max(0, -HopShoulder(ear, HitRegion.NotchBottom(_r.Value, w, h, ear))), body = w / 2 - ear;
+        if (!Native.GetWindowRect(_hwnd, out var rc)) return;
+        double cx = ((rc.Left + rc.Right) / 2.0 - _bondArea.Left) / _bondDpi;
+        // Largura fixa (a cheia): com os ombros sumindo o corpo muda a cada quadro, e redimensionar uma janela em camadas custa.
+        _neck!.Follow(_bondArea, _bondDpi, _hwnd, cx, Math.Max(_layW, w) / 2);
+        _neck.Update(cx, _edgeGap, body, corner);
+    }
+
+    /// <summary>Na troca o canto chega redondo ao respiro do Flutuante (10), antes da distância usada no arraste (12).</summary>
+    double HopShoulder(double ear, double round) => EdgeBond.Shoulder(_edgeGap, ear, round, Tz.Bond.Rest - 1);
+
+    bool HopStep(double dt)
+    {
+        if (!_hopping) return false;
+        bool more = _hop!.Step(dt, _hopEdge);
+        PlaceHop();
+        if (_layW > 1) ApplyShape(Math.Max(1, _w.Value), Math.Max(1, _h.Value));
+        if (more) return true;
+        // Região, halo e foto do vidro: fora do passo do relógio. Outra troca pode ter começado nesse meio-tempo.
+        Dispatcher.InvokeAsync(() => { if (_hopping && _hop!.Settled) EndHop(); });
+        return false;
+    }
+
+    void EndHop()
+    {
+        if (!_hopping) return;
+        if (_hopSink != null) MotionHost.Detach(_hopSink);
+        _hop!.End();
+        _hopping = false;
+        _hopShift.Y = 0;
+        if (_neck is { IsVisible: true } n) { n.Busy = false; n.Clear(_closed); }
+        if (_closed) return;
+        _edgeGap = Floating ? 0 : ReadGap(out _);      // a posição também pode ter mudado no mesmo ajuste
+        if (_layW > 1) ApplyShape(Math.Max(1, _w.Value), Math.Max(1, _h.Value));
+        UpdateRegion();
+        SyncShadowWindow(true);
+        CaptureBackdrop();                   // a ilha parou em outra altura da tela
     }
 
     /// <summary>Outra posição foi pedida no meio da volta: ela vale, e a volta não grava nada.</summary>
@@ -200,6 +300,8 @@ public sealed partial class IslandWindow
         if (!e.Cancel) FinishBond();     // antes de o HWND morrer: a posição da volta ainda precisa ser lida e gravada
     }
 
+    internal bool Hopping => _hopping;
+    internal double HopGap => _hopping ? _hop!.Gap : BodyTop;
     internal bool NeckVisible => _neck is { IsVisible: true };
 
     /// <summary>

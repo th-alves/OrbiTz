@@ -67,8 +67,8 @@ sealed partial class SettingsPage
                 S.ExpandedWidth = Math.Clamp(AppSettings.DefaultExpandedWidth * pct / 100, Placement.ManualMinWidth, Placement.ManualMaxWidth);
                 S.ExpandedHeight = Math.Clamp(AppSettings.DefaultExpandedHeight * pct / 100, Placement.ManualMinHeight, Placement.ManualMaxHeight);
             }, 100, "%", SettingsChange.Layout, preview: true, keys: "largura altura dimensões escala");
-        var closed = Slider(size, "Ilha recolhida", "", 95, 240,
-            () => Math.Clamp(S.CollapsedWidth / d.CollapsedWidth * 100, 95, 240),
+        var closed = Slider(size, "Ilha recolhida", "", 60, 240,
+            () => Math.Clamp(S.CollapsedWidth / d.CollapsedWidth * 100, 60, 240),
             pct =>
             {
                 S.CollapsedWidth = Math.Clamp(d.CollapsedWidth * pct / 100, Placement.ManualMinCollapsedWidth, Placement.ManualMaxCollapsedWidth);

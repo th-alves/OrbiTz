@@ -117,7 +117,7 @@ sealed class EdgeNeckWindow : Window
     void Neck(DrawingContext dc)
     {
         double f = EdgeBond.Fillet(_gap);
-        double n = Math.Min(EdgeBond.Half(_gap, _body, _corner) * _bond.Joint, Math.Max(0, _body - _corner - f));
+        double n = Math.Min(EdgeBond.Half(_gap, _body, _corner, _bond.Reach) * _bond.Joint, Math.Max(0, _body - _corner - f));
         double under = _gap + Tz.Bond.Under;      // entra por baixo da ilha: cobre o quadro de atraso entre as duas janelas
         var arc = new Size(Math.Max(0.01, f), Math.Max(0.01, f));
         var fill = new StreamGeometry();
@@ -144,7 +144,7 @@ sealed class EdgeNeckWindow : Window
     {
         double k = _bond.Tip;
         if (k <= 0) return;
-        double m = Tz.Bond.MinHalf * k, b = m + Tz.Bond.FilletMax * k, h = Tz.Bond.Reach / 2 * k;
+        double m = Tz.Bond.MinHalf * k, b = m + Math.Min(Tz.Bond.FilletMax, _bond.Reach / 2) * k, h = _bond.Reach / 2 * k;
         double tip = y + dir * h, back = y - dir;      // base rasa: num atraso ela não pode aparecer como um bloco sobre a ilha
         var g = new StreamGeometry();
         using (var c = g.Open())

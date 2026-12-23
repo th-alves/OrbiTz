@@ -1132,6 +1132,7 @@ static class Program
         IsolateTests();
         CometTests();
         BondTests();
+        StyleHopTests();
         FaultTests();
         MixerTests();
         EnduranceTests();
@@ -1142,6 +1143,11 @@ static class Program
         ShotInk();
         PlacementTests();
         FitSizes();
+        CollapsedLimits();
+        HomeBoardTests();
+        HomeEditTests();
+        WorldClockTests();
+        HomeSettingsCompat();
         UpdatePlanTests();
         BootGuardTests();
         ErrorAlertTests();
@@ -2950,7 +2956,7 @@ static class Program
             LoadSettings(new AppSettings { SettingsVersion = 0, ExpandOnClick = true, ExpandOnHover = true });
             Check("v0: ExpandOnClick desliga o hover", Settings.Current.ExpandOnClick && !Settings.Current.ExpandOnHover);
             Check("v0: defaults novos aplicados (620×290, flutuante, mídia ligada, versão 7)",
-                Settings.Current.SettingsVersion == 7 && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290
+                Settings.Current.SettingsVersion == 8 && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290
                 && Settings.Current.Style == IslandStyle.Floating && Settings.Current.IsOn("media"));
             LoadSettings(new AppSettings { SettingsVersion = 0, ExpandOnClick = false, ExpandOnHover = false });
             Check("v0: sem clique nem hover religa o clique", Settings.Current.ExpandOnClick && !Settings.Current.ExpandOnHover);
@@ -2961,20 +2967,20 @@ static class Program
                 Check($"v{version}: HomeOrder é resetada para a ordem padrão dos cartões",
                     Settings.Current.HomeOrder.SequenceEqual(HomeWidgets.All.Select(w => w.Id)));
                 Check($"v{version}: RepairMedia religa a mídia e a versão passa de 5",
-                    Settings.Current.SettingsVersion == 7 && Settings.Current.Modules.TryGetValue("media", out var mediaOn) && mediaOn);
+                    Settings.Current.SettingsVersion == 8 && Settings.Current.Modules.TryGetValue("media", out var mediaOn) && mediaOn);
             }
 
             LoadSettings(new AppSettings { SettingsVersion = 3, Style = IslandStyle.Classic, ExpandedWidth = 500, ExpandedHeight = 350 });
             Check("v3: sem tamanho manual adota o formato flutuante", Settings.Current.Style == IslandStyle.Floating);
             // O passo v4 sobe a altura para 430, mas o passo v7 em seguida normaliza para 620×290 quando !ManualSize.
             Check("v3: passo v4 é seguido pelo padrão 620×290 do v7",
-                Settings.Current.SettingsVersion == 7 && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290);
+                Settings.Current.SettingsVersion == 8 && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290);
 
             foreach (int version in new[] { 4, 5, 6 })
             {
                 LoadSettings(new AppSettings { SettingsVersion = version, ManualSize = false, ExpandedWidth = 700, ExpandedHeight = 450 });
                 Check($"v{version}: sem tamanho manual normaliza para 620×290 na v7",
-                    Settings.Current.SettingsVersion == 7 && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290);
+                    Settings.Current.SettingsVersion == 8 && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290);
             }
 
             foreach (int version in new[] { 3, 4, 5, 6 })
@@ -2982,7 +2988,7 @@ static class Program
                 LoadSettings(new AppSettings { SettingsVersion = version, ManualSize = true, Style = IslandStyle.Classic, ExpandedWidth = 500, ExpandedHeight = 200 });
                 Check($"v{version}: com ManualSize preserva tamanho e estilo escolhidos",
                     Settings.Current.ManualSize && Settings.Current.Style == IslandStyle.Classic
-                    && Settings.Current.ExpandedWidth == 500 && Settings.Current.ExpandedHeight == 200 && Settings.Current.SettingsVersion == 7);
+                    && Settings.Current.ExpandedWidth == 500 && Settings.Current.ExpandedHeight == 200 && Settings.Current.SettingsVersion == 8);
             }
 
             LoadSettings(new AppSettings { SettingsVersion = 7, ManualSize = false, ExpandedWidth = 100, ExpandedHeight = 100 });
@@ -2992,13 +2998,21 @@ static class Program
                 $"{Settings.Current.ExpandedWidth}×{Settings.Current.ExpandedHeight}");
 
             int screens = System.Windows.Forms.Screen.AllScreens.Length;
+            LoadSettings(new AppSettings { SettingsVersion = 7, ToggleHotkey = "Ctrl+Alt+Space" });
+            Check("v8: o atalho padrão antigo vira Ctrl+Alt+E", Settings.Current.ToggleHotkey == "Ctrl+Alt+E" && Settings.Current.SettingsVersion == 8);
+            LoadSettings(new AppSettings { SettingsVersion = 7, ToggleHotkey = "Ctrl+Alt+J" });
+            Check("v8: atalho escolhido pelo usuário fica", Settings.Current.ToggleHotkey == "Ctrl+Alt+J");
+            LoadSettings(new AppSettings { SettingsVersion = 7, ToggleHotkey = "Ctrl+Alt+Space", DictationHotkey = "Ctrl+Alt+E" });
+            Check("v8: não repete um atalho já dado ao ditado", Settings.Current.ToggleHotkey == "Ctrl+Alt+Space");
+            LoadSettings(new AppSettings { SettingsVersion = 8, ToggleHotkey = "Ctrl+Alt+Space" });
+            Check("v8: quem voltar para Ctrl+Alt+Espaço depois mantém", Settings.Current.ToggleHotkey == "Ctrl+Alt+Space");
             LoadSettings(new AppSettings { SettingsVersion = 7, Monitor = 999 });
             Check("monitor fora da faixa é limitado ao último disponível", Settings.Current.Monitor == Math.Max(0, screens - 1), $"{Settings.Current.Monitor} de {screens}");
             LoadSettings(new AppSettings { SettingsVersion = 7, Monitor = -5 });
             Check("monitor negativo é trazido para o primeiro", Settings.Current.Monitor == 0);
 
             LoadSettings(new AppSettings { SettingsVersion = 5, Modules = new() { ["media"] = false } });
-            Check("v5: escolha de mídia desligada é preservada", !Settings.Current.IsOn("media") && Settings.Current.SettingsVersion == 7);
+            Check("v5: escolha de mídia desligada é preservada", !Settings.Current.IsOn("media") && Settings.Current.SettingsVersion == 8);
 
             LoadSettings(new AppSettings
             {
@@ -3055,7 +3069,7 @@ static class Program
                 !ReferenceEquals(Settings.Current, beforeReset) && Settings.Current.BannerSeconds == 4
                 && Settings.Current.City == "São Paulo" && !Settings.Current.ManualSize
                 && Settings.Current.ExpandedWidth == 620 && Settings.Current.ExpandedHeight == 290
-                && Settings.Current.Style == IslandStyle.Floating && Settings.Current.SettingsVersion == 7);
+                && Settings.Current.Style == IslandStyle.Floating && Settings.Current.SettingsVersion == 8);
         }
         finally
         {
@@ -3129,7 +3143,10 @@ static class Program
         Check("o segundo atalho igual fica repetido", Hotkeys.StateOf(Hotkeys.Toggle) == HotkeyState.Active
             && Hotkeys.StateOf(Hotkeys.Capture) == HotkeyState.Repeated && calls == 1);
         Hotkeys.Clear();
-        Hotkeys.Keep(3, 0x24);
+        Check("os atalhos fixos são Ctrl+Alt+Home e Ctrl+Shift+M",
+            Native.TryParseHotkey(Hotkeys.Rescue, out uint rescueMod, out uint rescueKey) && (rescueMod, rescueKey) == (3u, 0x24u)
+            && Native.TryParseHotkey(Hotkeys.Stats, out uint statsMod, out uint statsKey) && (statsMod, statsKey) == (6u, 0x4Du));
+        Hotkeys.Keep(rescueMod, rescueKey);
         Hotkeys.Register(Hotkeys.Toggle, "Ctrl+Alt+Home", true, Ok);
         Check("atalho igual a um fixo da ilha fica repetido", Hotkeys.StateOf(Hotkeys.Toggle) == HotkeyState.Repeated);
         Check("combinações do sistema e Shift com letra não viram atalho",
@@ -4463,6 +4480,62 @@ static class Program
         }
     }
 
+    /// <summary>Troca Clássico <-> Flutuante: a mesma ligação do arraste, puxada por mola.</summary>
+    static void StyleHopTests()
+    {
+        Console.WriteLine("troca de formato");
+        foreach (double dt in new[] { 1 / 144.0, 1 / 60.0, 1 / 30.0 })
+        {
+            string hz = $"{1 / dt:0} Hz";
+            var bond = new EdgeBond();
+            var hop = new StyleHop(bond);
+            hop.Start(off: true, fresh: true, edge: 0);
+            Check($"{hz}: parte encostada, com os ombros inteiros", bond.Linked && hop.Gap == 0 && hop.Ears == 1);
+            int cuts = 0, joins = 0, steps = 0; double top = 0; bool was = true;
+            void Run()
+            {
+                cuts = joins = steps = 0; top = 0; was = bond.Linked;
+                while (hop.Step(dt, 0) && steps++ < 2000)
+                {
+                    top = Math.Max(top, hop.Gap);
+                    if (was && !bond.Linked) cuts++;
+                    if (!was && bond.Linked) joins++;
+                    was = bond.Linked;
+                }
+            }
+            Run();
+            Check($"{hz}: descola rompendo uma vez e assenta no respiro do Flutuante", cuts == 1 && joins == 0 && !bond.Linked
+                && Math.Abs(hop.Gap - Tz.Bond.Rest) < .01 && hop.Ears < .01, $"rompeu {cuts}, religou {joins}, parou em {hop.Gap:0.00}");
+            Check($"{hz}: a puxada cabe na folga da região de clique", top >= Tz.Bond.HopReach && top < Tz.Bond.Rest + Tz.Bond.HopRoom, $"máximo {top:0.0}");
+            Check($"{hz}: descolar termina em até 1,2 s", steps * dt <= 1.2, $"{steps * dt:0.00} s");
+            hop.End();
+            Check($"{hz}: ao terminar, a ligação volta às medidas do arraste", bond.Reach == Tz.Bond.Reach && bond.Contact == Tz.Bond.Contact);
+
+            hop.Start(off: false, fresh: true, edge: 0);
+            Check($"{hz}: cola partindo solta", !bond.Linked && hop.Gap == Tz.Bond.Rest);
+            Run();
+            Check($"{hz}: cola ligando uma vez e assenta na borda", joins == 1 && cuts == 0 && bond.Linked && hop.Gap < .06 && steps * dt <= 1.2,
+                $"ligou {joins}, parou em {hop.Gap:0.00}, {steps * dt:0.00} s");
+
+            // Desistir no meio: segue da distância em que está, sem salto, e termina no último formato.
+            hop.Start(off: true, fresh: true, edge: 0);
+            for (int i = 0; i * dt < .15; i++) hop.Step(dt, 0);
+            double mid = hop.Gap;
+            hop.Start(off: false, fresh: false, edge: 0);
+            Check($"{hz}: inverter no meio não salta", hop.Gap == mid && mid > 0);
+            Run();
+            Check($"{hz}: inverter no meio volta à borda", bond.Linked && hop.Gap < .06);
+
+            // Ilha solta no meio da tela: só a forma muda.
+            hop.Start(off: true, fresh: true, edge: 200);
+            for (int i = 0; i < 400 && hop.Step(dt, 200); i++) if (bond.Linked) cuts = -1;
+            Check($"{hz}: longe da borda não há pescoço", !bond.Linked && bond.Tip == 0 && cuts != -1);
+            hop.End();
+        }
+        Check("capa da pílula: cheia a partir de 28 DIP e menor abaixo", IslandWindow.PillArt(36) == 22 && IslandWindow.PillArt(28) == 22
+            && IslandWindow.PillArt(20) == 14 && IslandWindow.PillArt(5) == 8);
+    }
+
     static void BondTests()
     {
         Console.WriteLine("descolar e grudar: pescoço, ruptura e contato");
@@ -4905,11 +4978,257 @@ static class Program
 
         var minuscula = new AppSettings { ManualSize = true, ExpandedWidth = 500, ExpandedHeight = 300, CollapsedWidth = 360, CollapsedHeight = 56 };
         OrbiTz.Placement.FitManualSizes(minuscula, new Int32Rect(0, 0, 300, 10), 1);
-        Check("numa tela menor que o mínimo, fica no mínimo", minuscula.CollapsedWidth == 300 && minuscula.CollapsedHeight == 28, $"{minuscula.CollapsedWidth}x{minuscula.CollapsedHeight}");
+        Check("numa tela menor que o mínimo, fica no mínimo", minuscula.CollapsedWidth == 300 && minuscula.CollapsedHeight == 20, $"{minuscula.CollapsedWidth}x{minuscula.CollapsedHeight}");
 
         var jaCabe = new AppSettings { ManualSize = true, ExpandedWidth = 600, ExpandedHeight = 300, CollapsedWidth = 200, CollapsedHeight = 36 };
         changed = OrbiTz.Placement.FitManualSizes(jaCabe, new Int32Rect(0, 0, 1920, 1080), 1);
         Check("sem excesso, nada muda e devolve false", !changed && jaCabe.ExpandedWidth == 600);
+    }
+
+    static void CollapsedLimits()
+    {
+        Console.WriteLine("limites da recolhida");
+        Check("mínimo da recolhida é 90x20", OrbiTz.Placement.ManualMinCollapsedWidth == 90 && OrbiTz.Placement.ManualMinCollapsedHeight == 20);
+        Check("mínimo fica acima do tamanho degenerado", OrbiTz.Placement.ManualMinCollapsedHeight > IslandHealth.MinSide);
+        var full = new Int32Rect(0, 0, 1920, 1080);
+        var no = new AppSettings { ManualSize = true, CollapsedWidth = 90, CollapsedHeight = 20 };
+        Check("90x20 no modo livre não é alterado", !OrbiTz.Placement.FitManualSizes(no, full, 1.25) && no.CollapsedWidth == 90 && no.CollapsedHeight == 20);
+        var abaixo = new AppSettings { ManualSize = true, CollapsedWidth = 40, CollapsedHeight = 5 };
+        OrbiTz.Placement.FitManualSizes(abaixo, full, 1);
+        Check("abaixo do mínimo sobe para 90x20", abaixo.CollapsedWidth == 90 && abaixo.CollapsedHeight == 20, $"{abaixo.CollapsedWidth}x{abaixo.CollapsedHeight}");
+    }
+
+    /// <summary>O lápis do Início do começo ao fim, pelos mesmos botões que o usuário aperta.</summary>
+    static void HomeEditTests()
+    {
+        Console.WriteLine("edição do Início");
+        if (Application.Current == null) _ = new Application();
+        string previousDir = Settings.DataDir;
+        bool previousEphemeral = Settings.Ephemeral;
+        string dir = TempDir(); Directory.CreateDirectory(dir);
+        HomePage? page = null;
+        bool previousSession = Svc.Media.HasSession;
+        try
+        {
+            Settings.Ephemeral = true;
+            Settings.DataDir = dir;
+            Settings.Load();
+            Settings.Current.HomeDaily = Settings.Current.HomeWork = null;
+            page = new HomePage();
+            Svc.Media.HasSession = true;
+            page.Shown();
+
+            IEnumerable<DependencyObject> Walk(DependencyObject node)
+            {
+                yield return node;
+                foreach (var child in LogicalTreeHelper.GetChildren(node).OfType<DependencyObject>())
+                    foreach (var inner in Walk(child)) yield return inner;
+            }
+            List<System.Windows.Controls.Button> Named(string start) => Walk(page!.View).OfType<System.Windows.Controls.Button>()
+                .Where(b => System.Windows.Automation.AutomationProperties.GetName(b).StartsWith(start, StringComparison.Ordinal)).ToList();
+            void Click(string start) => Named(start).First().RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            string Board(int tab) => string.Join(",", HomeBoard.Get(tab));
+
+            string Tips(System.Windows.DependencyObject root) => string.Join("|", Walk(root).OfType<System.Windows.Controls.Button>().Select(b => b.ToolTip as string));
+            Check("topo do Início: configurações, fixar e lápis, cada um com a sua dica",
+                Tips(page.View).Contains("Abrir configurações|Fixar ilha aberta|Editar widgets do Início"), Tips(page.View));
+            string plain = Tips(new AyaHeader("Foco"));
+            Check("as outras páginas têm a marca e o alfinete, sem o lápis",
+                plain.StartsWith("Abrir configurações|", StringComparison.Ordinal) && !plain.Contains("Editar"), plain);
+            page.BeginEdit();
+            Check("o atalho entra na mesma edição do lápis", page.Editing && page.KeepOpen && Named("Remover ").Count == 4);
+            page.FinishEdit();
+            Check("e conclui sem prender a ilha", !page.Editing && !page.KeepOpen && Board(0) == "media,calendar,weather,water");
+            Check("fora da edição não há botão de remover", Named("Remover ").Count == 0 && !page.Editing);
+            Click("Editar widgets");
+            Check("o lápis mostra quatro botões de remover", page.Editing && Named("Remover ").Count == 4);
+            Click("Remover Tempo");
+            Check("remover grava e deixa uma vaga na mesma posição",
+                Board(0) == "media,calendar,water" && Named("Remover ").Count == 3 && Named("Adicionar widget na posição 3").Count == 1, Board(0));
+            Click("Adicionar widget na posição 3");
+            Check("a galeria não oferece o que já está no quadro",
+                Named("Mídia.").Count == 0 && Named("Água.").Count == 0 && Named("Tempo.").Count == 1 && Named("Sistema.").Count == 1);
+            page.StepBack();
+            Check("Esc fecha a galeria e continua editando", page.Editing && Named("Sistema.").Count == 0);
+            Click("Adicionar widget na posição 3");
+            Click("Sistema.");
+            Check("o escolhido entra no lugar do removido", Board(0) == "media,calendar,system,water", Board(0));
+            Check("com quatro não há onde adicionar", Named("Adicionar widget").Count == 0);
+
+            page.SelectTab(1);
+            Click("Remover Tarefas");
+            Check("cada aba guarda os seus", Board(1) == "pomodoro,calendar,shelf" && Board(0) == "media,calendar,system,water", Board(1));
+            page.SelectTab(0);
+            bool ticking = page.MediaTimerRunning;
+            Click("Remover Mídia");
+            Check("sem o widget de mídia o timer dele para", ticking && !page.MediaTimerRunning);
+            foreach (var name in new[] { "Remover Calendário", "Remover Sistema", "Remover Água" }) Click(name);
+            page.StepBack();
+            page.SelectTab(1);
+            Check("Esc encerra a edição nas duas abas", !page.Editing && Named("Remover ").Count == 0);
+            page.SelectTab(0);
+            Check("a aba pode ficar vazia e oferece a escolha", Board(0) == "" && Named("Escolher widgets").Count == 1);
+            Click("Escolher widgets");
+            Check("a aba vazia abre a galeria", page.Editing && Named("Mídia.").Count == 1);
+            page.Hidden();
+            Check("fechar a ilha encerra a edição", !page.Editing);
+            page.Shown();
+            Settings.Current.HomeDaily = new() { "timer", "notes" };
+            Settings.Apply(SettingsChange.Service);
+            Check("um backup restaurado remonta o quadro", Named("Iniciar timer de").Count == 3);
+
+            // Todo widget do catálogo abre, atualiza e fecha sem erro.
+            long before = Diagnostics.Errors;
+            foreach (var chunk in HomeBoard.All.Chunk(HomeBoard.Max))
+            {
+                page.ShotTiles(0, chunk.Select(w => w.Id).ToArray());
+                page.Hidden(); page.Shown();
+            }
+            Check("os 15 widgets abrem e fecham sem erro", Diagnostics.Errors == before, $"{Diagnostics.Errors - before} erro(s)");
+        }
+        finally
+        {
+            page?.Hidden();
+            Svc.Media.HasSession = previousSession;
+            Settings.Ephemeral = true;
+            Settings.DataDir = previousDir;
+            Settings.Load();
+            Settings.Ephemeral = previousEphemeral;
+            try { Directory.Delete(dir, true); } catch { }
+        }
+    }
+
+    static void HomeBoardTests()
+    {
+        Console.WriteLine("widgets do Início");
+        string previousDir = Settings.DataDir;
+        bool previousEphemeral = Settings.Ephemeral;
+        string dir = TempDir(); Directory.CreateDirectory(dir);
+        try
+        {
+            Settings.Ephemeral = true;
+            Settings.DataDir = dir;
+            Settings.Load();
+            Check("catálogo sem id repetido e padrões existentes",
+                HomeBoard.All.Select(w => w.Id).Distinct().Count() == HomeBoard.All.Length
+                && HomeBoard.Default(0).Concat(HomeBoard.Default(1)).All(id => HomeBoard.Find(id).Id == id));
+            Settings.Current.HomeDaily = Settings.Current.HomeWork = null;
+            Check("null usa o padrão da aba",
+                HomeBoard.Get(0).SequenceEqual(new[] { "media", "calendar", "weather", "water" })
+                && HomeBoard.Get(1).SequenceEqual(new[] { "pomodoro", "tasks", "calendar", "shelf" }));
+            Check("ids das abas", HomeBoard.TabId(0) == "daily" && HomeBoard.TabId(1) == "work");
+            var resolved = HomeBoard.Resolve(new() { "water", "nao-existe", null!, "water", "media", "tasks", "notes", "sound" }, HomeBoard.Default(0));
+            Check("descarta desconhecidos, nulos e repetidos, com teto de 4",
+                resolved.SequenceEqual(new[] { "water", "media", "tasks", "notes" }), string.Join(",", resolved));
+            Check("lista vazia continua vazia", HomeBoard.Resolve(new(), HomeBoard.Default(0)).Count == 0);
+            var available = HomeBoard.Available(new[] { "media", null, "nao-existe" });
+            Check("disponíveis são todos menos os usados, na ordem da galeria",
+                available.Select(w => w.Id).SequenceEqual(HomeBoard.All.Where(w => w.Id != "media").Select(w => w.Id)));
+
+            Settings.Ephemeral = false;
+            var kinds = new List<SettingsChange>();
+            void OnKind(SettingsChange kind) => kinds.Add(kind);
+            Settings.ChangedKind += OnKind;
+            try
+            {
+                HomeBoard.Save(0, new[] { null, "notes", "notes", null, "sound" });
+                HomeBoard.Save(1, new string?[] { null, null });
+            }
+            finally { Settings.ChangedKind -= OnKind; }
+            Check("salvar avisa só os serviços", kinds.SequenceEqual(new[] { SettingsChange.Service, SettingsChange.Service }));
+            Settings.Flush();
+            AtomicFile.Reset();
+            Settings.Load();
+            Check("salvar ignora nulos e persiste", HomeBoard.Get(0).SequenceEqual(new[] { "notes", "sound" }), string.Join(",", HomeBoard.Get(0)));
+            Check("aba esvaziada continua vazia depois de reabrir", Settings.Current.HomeWork is { Count: 0 } && HomeBoard.Get(1).Count == 0);
+        }
+        finally
+        {
+            Settings.Ephemeral = true;
+            Settings.DataDir = previousDir;
+            Settings.Ephemeral = previousEphemeral;
+            AtomicFile.Reset();
+            Directory.Delete(dir, true);
+        }
+    }
+
+    static void WorldClockTests()
+    {
+        Console.WriteLine("relógio mundial");
+        var previous = Settings.Current.WorldClocks;
+        bool previousEphemeral = Settings.Ephemeral;
+        try
+        {
+            Settings.Ephemeral = true;
+            string Ids() => string.Join(",", WorldClock.Get().Select(c => c.Id));
+            Settings.Current.WorldClocks = null;
+            Check("padrão é Nova York, Londres e Tóquio", Ids() == "newyork,london,tokyo", Ids());
+            Settings.Current.WorldClocks = new() { "paris", "nao-existe", "paris", null! };
+            Check("sempre três cidades, sem repetir", Ids() == "paris,newyork,london", Ids());
+            Check("todos os fusos existem neste Windows",
+                WorldClock.All.All(c => TimeZoneInfo.TryFindSystemTimeZoneById(c.Zone, out _))
+                && WorldClock.All.Select(c => c.Id).Distinct().Count() == WorldClock.All.Length);
+
+            Settings.Current.WorldClocks = new() { "newyork", "london", "tokyo" };
+            WorldClock.Next(0);
+            Check("troca pula a cidade em uso", Ids() == "losangeles,london,tokyo", Ids());
+            WorldClock.Next(0);
+            Check("próxima posição livre depois de Londres", Ids() == "lisbon,london,tokyo", Ids());
+            bool unique = true;
+            for (int i = 0; i < WorldClock.All.Length * 3; i++)
+            {
+                WorldClock.Next(i % WorldClock.Count);
+                unique &= WorldClock.Get().Distinct().Count() == WorldClock.Count;
+            }
+            Check("trocas em volta completa nunca repetem", unique);
+            string before = Ids();
+            WorldClock.Next(-1); WorldClock.Next(WorldClock.Count);
+            Check("posição inválida não muda nada", Ids() == before);
+
+            var utc = new DateTime(2026, 6, 15, 12, 0, 0, DateTimeKind.Utc);
+            var today = utc.ToLocalTime().Date;
+            foreach (var city in WorldClock.All)
+            {
+                var (time, offset) = WorldClock.At(city, utc);
+                if (offset == (time.Date - today).Days && offset is >= -1 and <= 1) continue;
+                Check($"DayOffset de {city.Name}", false, $"{time:s} {offset}");
+            }
+            var tokyo = WorldClock.At(WorldClock.All.First(c => c.Id == "tokyo"), new DateTime(2026, 6, 15, 16, 0, 0, DateTimeKind.Utc));
+            Check("Tóquio está 9 h à frente do UTC", tokyo.Time == new DateTime(2026, 6, 16, 1, 0, 0), tokyo.Time.ToString("s"));
+            Check("DayOffset é relativo ao dia do PC",
+                tokyo.DayOffset == (tokyo.Time.Date - new DateTime(2026, 6, 15, 16, 0, 0, DateTimeKind.Utc).ToLocalTime().Date).Days);
+            var missing = WorldClock.At(new WorldClock.City("x", "X", "Fuso Que Não Existe"), utc);
+            var empty = WorldClock.At(default, utc);
+            Check("fuso ausente não lança e mostra UTC", missing.Time == utc && empty.Time == utc);
+        }
+        finally
+        {
+            Settings.Current.WorldClocks = previous;
+            Settings.Ephemeral = previousEphemeral;
+        }
+    }
+
+    static void HomeSettingsCompat()
+    {
+        Console.WriteLine("campos novos: JSON antigo e backup");
+        var old = JsonSerializer.Deserialize<AppSettings>("{\"SettingsVersion\":7}", Settings.JsonOpt)!;
+        Check("JSON antigo sem os campos novos fica nulo", old.HomeDaily == null && old.HomeWork == null && old.WorldClocks == null);
+
+        string root = TempDir(), dir = Path.Combine(root, "dados");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string nulls = Path.Combine(root, "nulos.zip");
+            CreateBackupZip(nulls, ("settings.json", "{\"HomeDaily\":null,\"HomeWork\":null,\"WorldClocks\":null}"));
+            Check("backup aceita nulo nos campos novos", Backup.ImportFrom(nulls, dir) == 1);
+            string dirty = Path.Combine(root, "sujos.zip");
+            CreateBackupZip(dirty, ("settings.json", "{\"HomeDaily\":[null,\"futuro\"],\"WorldClocks\":[null]}"));
+            Check("backup aceita itens que a leitura descarta", Backup.ImportFrom(dirty, dir) == 1);
+            string wrong = Path.Combine(root, "tipo.zip");
+            CreateBackupZip(wrong, ("settings.json", "{\"HomeDaily\":{}}"));
+            Check("backup recusa tipo errado nos campos novos", Backup.ImportFrom(wrong, dir) == 0);
+        }
+        finally { Directory.Delete(root, true); }
     }
 
     static void UpdatePlanTests()
@@ -4972,17 +5291,17 @@ static class Program
     static void RailHugTests()
     {
         Console.WriteLine("barra de seções");
-        // A cápsula encolhe até o conteúdo: 20 de margem + 3 × 36 de ícone + 40 da engrenagem.
-        Check("poucos módulos encolhem a barra", OrbiTz.IslandWindow.RailHeightFor(3, 356) == 168,
+        // A cápsula encolhe até o conteúdo: 20 de margem + 3 × 36 de ícone.
+        Check("poucos módulos encolhem a barra", OrbiTz.IslandWindow.RailHeightFor(3, 356) == 128,
             $"{OrbiTz.IslandWindow.RailHeightFor(3, 356)}");
         Check("dez módulos ocupam a barra inteira", OrbiTz.IslandWindow.RailHeightFor(10, 356) == 356);
         Check("muitos módulos param no tamanho da ilha", OrbiTz.IslandWindow.RailHeightFor(20, 356) == 356);
-        Check("sem módulo ainda cabe a engrenagem", OrbiTz.IslandWindow.RailHeightFor(0, 356) == 60);
-        Check("um módulo cabe no mínimo (engrenagem + ícone)", OrbiTz.IslandWindow.RailHeightFor(1, 356) == 96);
+        Check("sem módulo nenhum a engrenagem continua na barra", OrbiTz.IslandWindow.RailHeightFor(0, 356) == 60);
+        Check("um módulo ocupa só o próprio ícone", OrbiTz.IslandWindow.RailHeightFor(1, 356) == 56);
         Check("conta negativa não estoura", OrbiTz.IslandWindow.RailHeightFor(-3, 356) == 60);
         Check("ilha menor que o conteúdo devolve a altura da ilha", OrbiTz.IslandWindow.RailHeightFor(3, 100) == 100);
         // Centrada: a sobra da altura vai metade em cima, metade embaixo. Cheia, não desce nada.
-        Check("barra curta fica centrada na ilha", OrbiTz.IslandWindow.RailOffsetFor(3, 356) == 94,
+        Check("barra curta fica centrada na ilha", OrbiTz.IslandWindow.RailOffsetFor(3, 356) == 114,
             $"{OrbiTz.IslandWindow.RailOffsetFor(3, 356)}");
         Check("barra cheia não desce", OrbiTz.IslandWindow.RailOffsetFor(10, 356) == 0);
         Check("barra só com a engrenagem também centra", OrbiTz.IslandWindow.RailOffsetFor(0, 100) == 20);
@@ -5922,12 +6241,33 @@ static class Program
                 IslandWindow.AllowLiveGlass(expandedAndVisible, quiet, paused) == (mask == 1));
         }
 
-        var solid = IslandWindow.ToneFor(IslandLook.SolidBlack, 0.8);
+        var solid = IslandWindow.ToneFor(IslandLook.SolidBlack, 0.85, 0.8);
         Check("tema opaco não depende do fundo", solid == new IslandWindow.GlassTone(1, 1, 1, 0));
-        IslandWindow.GlassTone dark0 = IslandWindow.ToneFor(IslandLook.DarkGlass, 0), dark1 = IslandWindow.ToneFor(IslandLook.DarkGlass, 1);
-        IslandWindow.GlassTone liquid0 = IslandWindow.ToneFor(IslandLook.LiquidGlass, 0), liquid1 = IslandWindow.ToneFor(IslandLook.LiquidGlass, 1);
-        Check("fundo mais claro reforça o peso do vidro",
-            dark1.Tint > dark0.Tint && dark1.Sheen > dark0.Sheen && liquid1.Tint > liquid0.Tint && liquid1.Rim > liquid0.Rim);
+        IslandWindow.GlassTone dark0 = IslandWindow.ToneFor(IslandLook.DarkGlass, 0.85, 0), dark1 = IslandWindow.ToneFor(IslandLook.DarkGlass, 0.85, 1);
+        IslandWindow.GlassTone liquid0 = IslandWindow.ToneFor(IslandLook.LiquidGlass, 0.85, 0), liquid1 = IslandWindow.ToneFor(IslandLook.LiquidGlass, 0.85, 1);
+        Check("fundo mais claro reforça o tint e a borda e apaga o reflexo",
+            dark1.Tint > dark0.Tint && dark1.Sheen < dark0.Sheen && liquid1.Tint > liquid0.Tint && liquid1.Rim > liquid0.Rim && liquid1.Sheen < liquid0.Sheen);
+        Check("a foto do vidro não deixa fresta para a tela nítida",
+            new[] { dark0, dark1, liquid0, liquid1 }.All(t => t.Backdrop == 1));
+        foreach (var look in new[] { IslandLook.LiquidGlass, IslandLook.DarkGlass })
+        {
+            double Cover(double o, double l) => IslandWindow.ToneFor(look, o, l).Tint;
+            var steps = Enumerable.Range(1, 100).Select(i => i / 100.0).ToArray();
+            Check($"{look}: subir a opacidade sempre cobre mais, em qualquer fundo",
+                new[] { 0.0, 0.25, 0.5, 0.75, 1.0 }.All(l => steps.Zip(steps.Skip(1)).All(p => Cover(p.Second, l) > Cover(p.First, l))));
+            Check($"{look}: a cobertura não salta quando o fundo clareia",
+                new[] { 0.01, 0.5, 0.85, 1.0 }.All(o => steps.Zip(steps.Skip(1)).All(p => Cover(o, p.Second) - Cover(o, p.First) is >= 0 and < 0.05)));
+            // Contraste do texto branco sobre a página branca: vidro pronto = foto × (1 − tint) + tint escuro.
+            double Contrast(double o)
+            {
+                double v = 1 - Cover(o, 1) * (1 - 14 / 255.0), lin = v <= 0.04045 ? v / 12.92 : Math.Pow((v + 0.055) / 1.055, 2.4);
+                return 1.05 / (lin + 0.05);
+            }
+            Check($"{look}: texto branco legível sobre página branca no padrão e em 30%", Contrast(0.85) >= 7 && Contrast(0.30) >= 4.5,
+                $"85%: {Contrast(0.85):0.0}:1 · 30%: {Contrast(0.30):0.0}:1");
+        }
+        Check("Dark cobre mais que o Liquid no mesmo valor", new[] { 0.01, 0.5, 1 }.All(o => new[] { 0, 0.5, 1.0 }.All(l =>
+            IslandWindow.ToneFor(IslandLook.DarkGlass, o, l).Tint > IslandWindow.ToneFor(IslandLook.LiquidGlass, o, l).Tint)));
         Check("pesos do vidro ficam entre 0 e 1",
             new[] { dark0, dark1, liquid0, liquid1 }.All(t =>
                 t.Tint is > 0 and <= 1 && t.Backdrop is > 0 and <= 1 && t.Sheen is > 0 and <= 1 && t.Rim is > 0 and <= 1));

@@ -526,6 +526,17 @@ public partial class App : Application
             { Settings.Current.ExpandedWidth = sw; Settings.Current.ExpandedHeight = sh; }
         }
 
+        // --pill 90x20: o mesmo para a recolhida.
+        int pi = Array.IndexOf(args, "--pill");
+        if (pi >= 0 && pi + 1 < args.Length)
+        {
+            var wh = args[pi + 1].Split('x');
+            if (wh.Length == 2
+                && double.TryParse(wh[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var pw)
+                && double.TryParse(wh[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var ph))
+            { Settings.Current.CollapsedWidth = pw; Settings.Current.CollapsedHeight = ph; }
+        }
+
         // --cycle pasta: abre e recolhe a ilha de verdade N vezes, captura a TELA em cada estado e mede o resto
         // preto que sobra fora da silhueta (a região do HWND não repinta sozinha).
         int cyc = Array.IndexOf(args, "--cycle");
@@ -537,6 +548,17 @@ public partial class App : Application
             return;
         }
 
+        // --glass-live: minimizar a janela de trás não pode deixá-la no vidro (ver App.LiveChecks.cs).
+        if (args.Contains("--glass-prop")) { RunGlassProp(); return; }
+        if (args.Contains("--glass-live")) { RunGlassLive(shot.Dir); return; }
+        // --hop: trocar Clássico <-> Flutuante com a ilha parada, quadro a quadro (--open: com ela aberta).
+        int oi = Array.IndexOf(args, "--opacity"), blurAt = Array.IndexOf(args, "--blur");
+        if (oi >= 0 && oi + 1 < args.Length && double.TryParse(args[oi + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var op)) Settings.Current.Opacity = op / 100;
+        if (blurAt >= 0 && blurAt + 1 < args.Length && double.TryParse(args[blurAt + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var bl)) Settings.Current.BlurAmount = bl;
+        if (args.Contains("--hop")) { RunHop(shot.Dir, args.Contains("--open")); return; }
+
+        // --home-edit: atalho de edição do Início e a marca do topo, com o teclado da janela.
+        if (args.Contains("--home-edit")) { RunHomeEdit(shot.Dir); return; }
         // --bond: descolar/grudar na borda da tela, quadro a quadro, sem mexer no mouse.
         if (args.Contains("--bond")) { RunBond(shot.Dir, args.Contains("--open")); return; }
 
@@ -770,6 +792,9 @@ public partial class App : Application
             {
                 if (shot.Page != null) win.ShotPage(shot.Page);
                 // --wx 25|Nublado: preenche o bloco do clima com o dado de referência (o harness não tem rede).
+                // --behind claro|escuro|foto: o que está atrás do vidro (com --look liquid|dark, --opacity N, --blur N).
+                int be = Array.IndexOf(args, "--behind");
+                if (be >= 0 && be + 1 < args.Length) win.ShotBehind(args[be + 1]);
                 int wi = Array.IndexOf(args, "--wx");
                 if (wi >= 0 && wi + 1 < args.Length)
                 {
@@ -783,6 +808,20 @@ public partial class App : Application
                     && DateTime.TryParse(args[di + 1], CultureInfo.InvariantCulture, DateTimeStyles.None, out var shotDay))
                     win.ShotDate(shotDay);
                 win.ApplyShotState(shot.State);
+                // --tiles diario|trabalho:id,id…  e  --edit [galeria]: widgets do Início e o modo de edição, sem gravar.
+                int ti = Array.IndexOf(args, "--tiles");
+                if (ti >= 0 && ti + 1 < args.Length)
+                {
+                    var parts = args[ti + 1].Split(':');
+                    win.ShotTiles(parts[0] == "trabalho" ? 1 : 0, parts.Length > 1 ? parts[1].Split(',', StringSplitOptions.RemoveEmptyEntries) : Array.Empty<string>());
+                    await Task.Delay(900);      // a carga da máquina e as baterias chegam de outra thread
+                }
+                int ed = Array.IndexOf(args, "--edit");
+                if (ed >= 0)
+                {
+                    win.ShotEdit(ed + 1 < args.Length && args[ed + 1] == "galeria");
+                    await Task.Delay(900);      // os widgets entram em cascata
+                }
                 // --hover no Início: a linha do Brilho só entra depois da varredura de monitores (assíncrona).
                 // Sem esta espera o realce dela saía 0x0 no dump e não havia o que comparar com o do Volume.
                 if (shot.Hover && shot.Page == "home") await Task.Delay(800);

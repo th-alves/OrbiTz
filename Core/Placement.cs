@@ -49,7 +49,7 @@ public static class Placement
     /// medição do `--bench` precisam do mesmo limite — três cópias divergem na primeira mudança.
     /// </summary>
     public const double ManualMinWidth = 460, ManualMinHeight = 240;
-    public const double ManualMinCollapsedWidth = 140, ManualMinCollapsedHeight = 28;
+    public const double ManualMinCollapsedWidth = 90, ManualMinCollapsedHeight = 20;
     public const double ManualMaxWidth = 900, ManualMaxHeight = 520;
     public const double ManualMaxCollapsedWidth = 360, ManualMaxCollapsedHeight = 56;
 

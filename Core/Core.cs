@@ -177,6 +177,11 @@ public class AppSettings
     public Dictionary<string, bool> HomeHidden { get; set; } = new();
     /// <summary>Posição dos cartões arrastáveis: seção ("home", "system") =&gt; ids em ordem ("home.clock"). Cartão fora de toda lista fica na seção de origem.</summary>
     public Dictionary<string, List<string>> CardOrder { get; set; } = new();
+    /// <summary>Widgets do Início por aba (ids de HomeBoard). null = padrão; vazio = nenhum.</summary>
+    public List<string>? HomeDaily { get; set; }
+    public List<string>? HomeWork { get; set; }
+    /// <summary>Cidades do relógio mundial (ids de WorldClock). null = padrão.</summary>
+    public List<string>? WorldClocks { get; set; }
 
     // Ambientação
     public double AmbienceVolume { get; set; } = 0.7;
@@ -226,7 +231,7 @@ public class AppSettings
     public bool MicDnd { get; set; } = true;
     public string DictationLanguage { get; set; } = "pt-BR";
     public string DictationHotkey { get; set; } = "Ctrl+Alt+D";
-    public string ToggleHotkey { get; set; } = "Ctrl+Alt+Space";
+    public string ToggleHotkey { get; set; } = "Ctrl+Alt+E";
     /// <summary>Atalho global da captura rápida (nova nota sem abrir a ilha por inteiro). Vazio desliga.</summary>
     public string CaptureHotkey { get; set; } = "Ctrl+Alt+N";
     /// <summary>Rotinas salvas, uma por linha: "Nome = dnd on; page focus". Viram comandos na paleta (Ctrl+K).</summary>
@@ -408,6 +413,16 @@ public static class Settings
                 Current.ExpandedHeight = AppSettings.DefaultExpandedHeight;
             }
             Current.SettingsVersion = 7;
+            dirty = true;
+        }
+        if (Current.SettingsVersion < 8)
+        {
+            // Ctrl+Alt+Espaço é de outros programas em muitos PCs. Só quem ainda está no padrão antigo muda, e só
+            // se não deu Ctrl+Alt+E ao ditado ou à captura rápida.
+            const string now = "Ctrl+Alt+E";
+            if (Current.ToggleHotkey == "Ctrl+Alt+Space" && Current.DictationHotkey != now && Current.CaptureHotkey != now)
+                Current.ToggleHotkey = now;
+            Current.SettingsVersion = 8;
             dirty = true;
         }
         // Piso do controle proporcional (86% do padrão). Quem já tinha um tamanho menor salvo abria a ilha com o

@@ -163,12 +163,12 @@ sealed class IslandPreview : Grid
             return g;
         }
 
-        static Color Tint(double alpha, byte r, byte g, byte b) => Color.FromArgb((byte)Math.Round(255 * alpha), r, g, b);
+        double _cover = 1;
 
-        // Os mesmos pesos de IslandWindow.ApplyLook.
+        // O mesmo material da ilha: pincéis de ApplyLook e cobertura de ToneFor.
         public void Material(AppSettings s)
         {
-            double a = Math.Clamp(s.Opacity, 0.01, 1);
+            _cover = IslandWindow.ToneFor(s.Look, s.Opacity, IslandWindow.UnknownLuminance).Tint;
             _rim.Brush = s.Look switch
             {
                 IslandLook.LiquidGlass => IslandWindow.SpecularRim(72),
@@ -178,17 +178,12 @@ sealed class IslandPreview : Grid
             switch (s.Look)
             {
                 case IslandLook.LiquidGlass:
-                    _material = new LinearGradientBrush(new GradientStopCollection
-                    {
-                        new GradientStop(Tint(0.16 + 0.34 * a, 28, 30, 36), 0),
-                        new GradientStop(Tint(0.28 + 0.42 * a, 12, 13, 16), 0.55),
-                        new GradientStop(Tint(0.30 + 0.44 * a, 4, 5, 8), 1)
-                    }, 90);
+                    _material = IslandWindow.LiquidTint;
                     _sheen = SheenLiquid;
                     _sheenH = 64;
                     break;
                 case IslandLook.DarkGlass:
-                    _material = new SolidColorBrush(Tint(0.45 + 0.47 * a, 6, 6, 8));
+                    _material = IslandWindow.DarkTint;
                     _sheen = SheenDark;
                     _sheenH = 34;
                     break;
@@ -206,7 +201,9 @@ sealed class IslandPreview : Grid
             double h = (double)_owner.GetValue(BodyHProperty), top = (double)_owner.GetValue(TopProperty);
             if (ActualWidth <= 0 || w <= 1 || h <= 1) return;
             var shape = _owner._shape;
+            dc.PushOpacity(_cover);
             dc.DrawGeometry(_material, null, shape.Fill);
+            dc.Pop();
             if (_sheen != null)
             {
                 dc.PushClip(shape.Fill);

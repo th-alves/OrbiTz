@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace OrbiTz;
 
 /// <summary>CPU, RAM e atividade do disco (%) via chamadas nativas leves. Só amostra quando alguém chama Sample().</summary>
-public sealed class SysStats
+public sealed class SysStats : IDisposable
 {
     [StructLayout(LayoutKind.Sequential)]
     struct FT { public uint Lo, Hi; public ulong V => ((ulong)Hi << 32) | Lo; }
@@ -20,6 +20,7 @@ public sealed class SysStats
     [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern uint PdhOpenQuery(string? src, IntPtr user, out IntPtr q);
     [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern uint PdhAddEnglishCounter(IntPtr q, string path, IntPtr user, out IntPtr c);
     [DllImport("pdh.dll")] static extern uint PdhCollectQueryData(IntPtr q);
+    [DllImport("pdh.dll")] static extern uint PdhCloseQuery(IntPtr q);
     [DllImport("pdh.dll")] static extern uint PdhGetFormattedCounterValue(IntPtr c, uint fmt, IntPtr type, out PDH_VAL v);
     const uint PDH_FMT_DOUBLE = 0x200, PDH_FMT_NOCAP100 = 0x8000;
     IntPtr _pdhQ, _pdhIdle;
@@ -49,7 +50,37 @@ public sealed class SysStats
 
     public double Cpu, Ram, Disk;
 
+    readonly object _sync = new();   // amostra × Dispose
+    readonly object _gate = new();   // separado: pedir uma amostra não espera a que está rodando
+    Task? _sampling;
+    bool _disposed;
+
+    /// <summary>Amostra fora da UI. Pedido feito durante outra amostra devolve a mesma tarefa.</summary>
+    public Task SampleAsync()
+    {
+        lock (_gate)
+            return _sampling is { IsCompleted: false } ? _sampling : _sampling = Task.Run(Sample);
+    }
+
     public void Sample()
+    {
+        lock (_sync)
+        {
+            if (!_disposed) SampleCore();
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_sync)
+        {
+            _disposed = true;
+            if (_pdhQ != IntPtr.Zero) PdhCloseQuery(_pdhQ);   // fecha os contadores junto
+            _pdhQ = _pdhIdle = IntPtr.Zero;
+        }
+    }
+
+    void SampleCore()
     {
         try
         {

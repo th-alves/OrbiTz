@@ -109,15 +109,15 @@ sealed partial class SettingsPage
     public void Shortcuts()
     {
         var global = Section("Em qualquer app");
-        Hotkey(global, "Abrir a ilha", "Com ela aberta, liga e desliga a edição dos cartões.", Hotkeys.Toggle,
-            () => S.ToggleHotkey, v => S.ToggleHotkey = v, "editar cartões");
+        Hotkey(global, "Editar o Início", "Abre a ilha já na edição dos widgets. De novo, conclui.", Hotkeys.Toggle,
+            () => S.ToggleHotkey, v => S.ToggleHotkey = v, "abrir a ilha editar widgets adicionar");
         Hotkey(global, "Ditado", "Começa ou pausa o ditado por voz.", Hotkeys.Dictation,
             () => S.DictationHotkey, v => S.DictationHotkey = v, "voz fala");
         Hotkey(global, "Captura rápida", "Abre uma nota nova, com o cursor pronto.", Hotkeys.Capture,
             () => S.CaptureHotkey, v => S.CaptureHotkey = v, "anotação nota");
 
         var fixedKeys = Section("Fixos");
-        Fixed(fixedKeys, "Trazer a ilha de volta", "Ao topo do monitor principal.", "Ctrl+Alt+Home");
+        Fixed(fixedKeys, "Trazer a ilha de volta", "Ao topo do monitor principal.", Hotkeys.Rescue);
         Fixed(fixedKeys, "Paleta de comandos", "Com a ilha aberta.", "Ctrl+K");
         Fixed(fixedKeys, "Buscar ajuste", "Nesta janela.", "Ctrl+F");
         Fixed(fixedKeys, "Tela cheia", "Nesta janela.", "F11");
@@ -518,7 +518,7 @@ sealed partial class SettingsPage
         Info(section, "Estado", broken ? seen.Text : "Visível, nada a corrigir", broken ? K.Red : K.Fg, "sumiu invisível");
         Info(section, "Posição", island.Describe(), K.Dim, "monitor");
         Action<string> status = _ => { };
-        Row(section, "Trazer a ilha de volta", "Ao topo do monitor principal, como Ctrl+Alt+Home.", SettingsUi.MakeButton("Trazer", () =>
+        Row(section, "Trazer a ilha de volta", $"Ao topo do monitor principal, como {Hotkeys.Rescue}.", SettingsUi.MakeButton("Trazer", () =>
         {
             // Defeito detectado: conserta só ele. Visível mas não achada: o mesmo resgate do Ctrl+Alt+Home.
             var now = island.Health();

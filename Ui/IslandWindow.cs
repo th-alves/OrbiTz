@@ -74,12 +74,12 @@ public sealed partial class IslandWindow : Window, IFrameSink
     // A barra encolhe até o conteúdo: com poucos módulos, uma cápsula da altura inteira da ilha deixava um vão
     // vazio embaixo dos ícones. Com muitos módulos ela para na altura da ilha e a lista rola, como antes.
     public const double NavItemH = LensH + 4;    // botão de 32 + 2 de margem em cima e embaixo
-    public const double NavFootH = LensH + 8;    // separador de 8 + engrenagem
+    public const double NavFootH = LensH + 8;    // separador de 8 + engrenagem (só na barra sem nenhum módulo)
     public const double NavPadV = 20;            // margens do _navHost: 10 em cima, 10 embaixo
 
-    /// <summary>Altura da barra de seções: o conteúdo (ícones + engrenagem), sem passar da altura da ilha.</summary>
+    /// <summary>Altura da barra de seções: os ícones, sem passar da altura da ilha. Sem módulo nenhum sobra a engrenagem.</summary>
     public static double RailHeightFor(int icons, double max)
-        => Math.Min(Math.Max(0, max), Math.Max(NavPadV + NavFootH, NavPadV + Math.Max(0, icons) * NavItemH + NavFootH));
+        => Math.Min(Math.Max(0, max), NavPadV + (icons > 0 ? icons * NavItemH : NavFootH));
 
     /// <summary>Quanto a barra desce do topo da ilha: o que sobra da altura fica metade em cima, metade embaixo.</summary>
     public static double RailOffsetFor(int icons, double max)
@@ -380,6 +380,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             SyncGlassTimer();
             SyncMiniActivity();
             SyncShadowWindow(IsVisible);   // some junto com a ilha; volta alinhado na hora
+            if (IsVisible) GlassBehindChanged();      // escondida, a ilha não viu o que mudou atrás dela
         };
         Microsoft.Win32.PowerModeChangedEventHandler onPower =
             (_, e) => Dispatcher.InvokeAsync(() => SetAsleep(e.Mode == Microsoft.Win32.PowerModes.Suspend));
@@ -440,6 +441,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             if (_phase != Phase.Settled) return;
             CaptureBackdrop();   // já se recusa a rodar em paralelo e a repetir sem vidro
         };
+        _glassBehind.Tick += (_, _) => { _glassBehind.Stop(); CaptureBackdrop(); };
         _hudT.Tick += (_, _) => { _hudT.Stop(); FadeHud(false); };
         Action onRefresh = () => Dispatcher.InvokeAsync(RefreshMini); _onRefresh = onRefresh;
         Svc.Downloads.Changed += onRefresh; Svc.Calendar.Changed += onRefresh; Hub.HeldChanged += onRefresh;
@@ -484,6 +486,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         Content = new AdornerDecorator { Child = _root };
         // O halo da sombra é o conteúdo da janela dele (fora do clipe da ilha): ver EnsureShadowWindow.
         _shadowStage.Children.Add(_shadowImg);
+        _root.RenderTransform = _hopShift;
         _root.Children.Add(_island);
         _island.HorizontalAlignment = HorizontalAlignment.Center;
         _island.VerticalAlignment = VerticalAlignment.Top;
@@ -698,10 +701,15 @@ public sealed partial class IslandWindow : Window, IFrameSink
         var mTog = new MenuItem { Header = "Expandir / recolher" }; mTog.Click += (_, _) => { if (_st == St.Expanded) Collapse(); else Expand(); };
         var mPin = new MenuItem { Header = "Ilha fixa", IsCheckable = true, IsChecked = S.PinIsland };
         mPin.Click += (_, _) => { S.PinIsland = mPin.IsChecked; Settings.Apply(SettingsChange.Behavior); };
-        _island.ContextMenuOpening += (_, _) => mPin.IsChecked = S.PinIsland;   // o alfinete e as Configurações mudam a mesma opção
+        var mHome = new MenuItem { Header = "Editar widgets do Início" }; mHome.Click += (_, _) => EditHome();
+        _island.ContextMenuOpening += (_, _) =>
+        {
+            mPin.IsChecked = S.PinIsland;   // o alfinete e as Configurações mudam a mesma opção
+            mHome.Visibility = S.IsOn("home") ? Visibility.Visible : Visibility.Collapsed;
+        };
         var mEdit = new MenuItem { Header = "Editar cartões" }; mEdit.Click += (_, _) => { Expand(); EnterEdit(); };
         var mExit = new MenuItem { Header = "Sair do OrbiTz" }; mExit.Click += (_, _) => Application.Current.Shutdown();
-        menu.Items.Add(mTog); menu.Items.Add(mPin); menu.Items.Add(mEdit); menu.Items.Add(mCfg); menu.Items.Add(new Separator()); menu.Items.Add(mExit);
+        menu.Items.Add(mTog); menu.Items.Add(mPin); menu.Items.Add(mHome); menu.Items.Add(mEdit); menu.Items.Add(mCfg); menu.Items.Add(new Separator()); menu.Items.Add(mExit);
         _island.ContextMenu = menu;
 
         // Futuristic Apple gradient border glow
@@ -737,7 +745,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (RenderOnly) return;
         RegisterHotkeys();
         HookForeground();
-        if (S.Fullscreen != FullscreenMode.Keep || S.GameMode) _fsWatch.Start();
+        if (S.Fullscreen != FullscreenMode.Keep || S.GameMode || S.Look != IslandLook.SolidBlack && S.BlurAmount > 0) _fsWatch.Start();
         if (!Settings.Ephemeral)
             try { Native.AddClipboardFormatListener(_hwnd); } catch (Exception clipErr) { Log.Write(clipErr); }
         EnsureShadowWindow();
@@ -780,7 +788,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // Arrasto e morph escondem o halo: no arrasto quem move a janela é o loop do Windows e ele ficaria parado
         // no lugar antigo; no morph a janela muda de tamanho a cada quadro e a janela em camadas redesenha o halo
         // inteiro em software (+22 ms por quadro, medido no --bench). Ele volta quando a forma assenta.
-        if (_moving || !(_w.Settled && _h.Settled && _r.Settled)) { HideShadow(); return; }
+        if (_moving || _hopping || !(_w.Settled && _h.Settled && _r.Settled)) { HideShadow(); return; }
         // A pílula recolhida não projeta halo: ele sobe pela margem do topo (10 px) e, sobre um fundo claro, lia
         // como uma segunda forma escura atrás da pílula. O halo continua no painel aberto e no banner, onde é ele
         // que descola o cartão do fundo.
@@ -844,7 +852,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (msg == Native.WM_HOTKEY)
         {
             handled = true;
-            if (w.ToInt32() == 1) Toggle();
+            if (w.ToInt32() == 1) ToggleHomeEdit();
             else if (w.ToInt32() == 2 && S.IsOn("dictation") && (!_noExpand || Svc.Dictation.Requested))
             {
                 if (!_noExpand) OpenPage("dictation");
@@ -925,12 +933,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         Native.UnregisterHotKey(_hwnd, 5); Native.UnregisterHotKey(_hwnd, 6);
         var before = (Toggle: Hotkeys.StateOf(Hotkeys.Toggle), Dictation: Hotkeys.StateOf(Hotkeys.Dictation), Capture: Hotkeys.StateOf(Hotkeys.Capture));
         Hotkeys.Clear();
-        Hotkeys.Keep(0x0002 | 0x0004, 0x4D);
-        Hotkeys.Keep(0x0002 | 0x0001, 0x24);
-        Native.RegisterHotKey(_hwnd, 3, 0x0002 | 0x0004 | 0x4000, 0x4D);   // Ctrl+Shift+M: medidor de quadro
-        // Ctrl+Alt+Home: traz a ilha de volta. Fixo de propósito — é a saída de emergência de quem arrastou a ilha
-        // para um monitor que sumiu, e precisa existir mesmo com o ícone da bandeja oculto.
-        Native.RegisterHotKey(_hwnd, 5, 0x0002 | 0x0004 | 0x4000, 0x24);
+        RegisterFixedHotkeys();
         SyncPaletteHotkey();
         Hotkeys.Register(Hotkeys.Toggle, S.ToggleHotkey, true,
             (mod, vk) => Native.RegisterHotKey(_hwnd, 1, mod | 0x4000, vk), before.Toggle);
@@ -941,6 +944,26 @@ public sealed partial class IslandWindow : Window, IFrameSink
             (mod, vk) => Native.RegisterHotKey(_hwnd, 6, mod | 0x4000, vk), before.Capture);
     }
 
+    /// <summary>Os atalhos que o usuário não troca. A combinação reservada e a registrada são sempre a mesma.</summary>
+    internal void RegisterFixedHotkeys()
+    {
+        Fixed(3, Hotkeys.Stats);
+        // Fixo de propósito: é a saída de emergência de quem arrastou a ilha para um monitor que sumiu, e precisa
+        // existir mesmo com o ícone da bandeja oculto.
+        Fixed(5, Hotkeys.Rescue);
+
+        void Fixed(int id, string keys)
+        {
+            if (!Native.TryParseHotkey(keys, out uint mod, out uint vk)) return;
+            Hotkeys.Keep(mod, vk);
+            bool taken = !Native.RegisterHotKey(_hwnd, id, mod | 0x4000, vk);
+            // Só na mudança: o registro se repete a cada ajuste de comportamento.
+            if (taken && _fixedTaken.Add(id)) Log.Write($"atalho fixo {keys}: em uso por outro programa");
+            else if (!taken) _fixedTaken.Remove(id);
+        }
+    }
+
+    readonly HashSet<int> _fixedTaken = new();
     bool _hotkeysPaused;
 
     /// <summary>Ver <see cref="Hotkeys.Record"/>. Os fixos (medidor e resgate) continuam valendo.</summary>
@@ -1149,7 +1172,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     bool RailLoose => RailOn && _phase == Phase.Entering;
 
     /// <summary>Respiro do topo no modo Flutuante (o Clássico cola na borda). Corpo e barra partem do mesmo ponto.</summary>
-    double BodyTop => Floating ? 10 : 0;
+    double BodyTop => Floating ? Tz.Bond.Rest : 0;
 
     /// <summary>Altura e posição da cápsula, num lugar só: ela encolhe até o conteúdo e fica centrada na ilha.</summary>
     void PlaceRail()
@@ -1414,7 +1437,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     // sempre que a região muda.
     int _rgnL = -1, _rgnT = -1, _rgnR = -1, _rgnB = -1, _rgnRad = -1;
     int _rgnRailH;                   // altura da cápsula na região: a barra encolhe com poucos módulos
-    bool _rgnDetached;               // região de cartão solto (sem os ombros do notch)
+    bool _rgnDetached, _rgnHop;               // região de cartão solto (sem os ombros do notch)
     bool _rgnRailLoose, _rgnRail;                   // a região inclui a cápsula da barra?
     Window? _shadowWin;              // janela do halo (click-through), ver EnsureShadowWindow
     IntPtr _shadowHwnd;              // HWND dela, guardado: montar WindowInteropHelper por quadro alocava à toa
@@ -1437,8 +1460,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (r <= l || b <= t) return;                                     // região inválida (meio do overshoot): mantém a anterior
         bool rail = RailOn;
         int railH = rail ? (int)Math.Round(Math.Min(h, RailDip) * dpi) : 0;
-        if (l == _rgnL && t == _rgnT && r == _rgnR && b == _rgnB && rad == _rgnRad && rail == _rgnRail && railH == _rgnRailH && RailLoose == _rgnRailLoose && Detached == _rgnDetached) return;   // nada mudou: não recria a região
-        _rgnL = l; _rgnT = t; _rgnR = r; _rgnB = b; _rgnRad = rad; _rgnRail = rail; _rgnRailH = railH; _rgnRailLoose = RailLoose; _rgnDetached = Detached;
+        if (l == _rgnL && t == _rgnT && r == _rgnR && b == _rgnB && rad == _rgnRad && rail == _rgnRail && railH == _rgnRailH && RailLoose == _rgnRailLoose && Detached == _rgnDetached && _hopping == _rgnHop) return;   // nada mudou: não recria a região
+        _rgnL = l; _rgnT = t; _rgnR = r; _rgnB = b; _rgnRad = rad; _rgnRail = rail; _rgnRailH = railH; _rgnRailLoose = RailLoose; _rgnDetached = Detached; _rgnHop = _hopping;
         Native.SetWindowRgn(_hwnd, BuildHitRgn(dpi, w, h, left, top), true);   // o sistema passa a ser dono da região
         SuppressFrame();
         // O SetWindowRgn não apaga o que saiu da região: a área antiga continua com os pixels de antes até a
@@ -1495,6 +1518,14 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // A silhueta do modo (notch no Clássico, caixa arredondada no Flutuante) e a folga que devolve o degradê
         // da borda saem do HitRegion.Island: é a mesma chamada que o teste de cobertura confere pixel a pixel.
         var rects = HitRegion.Island(Floating, dpi, w, h, left, top, _r.Target, detached: Detached);
+        // Trocando de formato a ilha anda dentro da janela: uma faixa só, da borda até o ponto mais baixo da puxada, vale
+        // até ela parar (ver StartHop).
+        if (_hopping)
+        {
+            double right = RailOn ? RailLeft + RailW + 2 : left + w;
+            rects.Add(new Int32Rect((int)Math.Floor(left * dpi), 0, (int)Math.Ceiling((right - left) * dpi),
+                (int)Math.Ceiling((h + Tz.Bond.Rest + Tz.Bond.HopRoom) * dpi)));
+        }
         // A cápsula da barra é uma segunda ilha: entra na região como mais um retângulo arredondado (é o que faz os
         // ícones receberem clique e o vão entre as duas continuar atravessando para o app de baixo).
         if (RailOn)
@@ -1588,6 +1619,10 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // depois sim fecha a ilha. Antes, Esc no meio de uma anotação recolhia a ilha inteira.
         if (_st == St.Expanded && CurrentPage() is FocusPage { IsPickerOpen: true }
             && e.Key is Key.Escape or Key.Tab or Key.Up or Key.Down or Key.Left or Key.Right) return;
+        if (e.Key == Key.Escape && _st == St.Expanded && CurrentPage() is HomePage { Editing: true } home) { home.StepBack(); RestAfterHomeEdit(home); e.Handled = true; return; }
+        // Editando os widgets, Tab e setas andam entre os botões: trocar de página encerraria a edição.
+        if (_st == St.Expanded && CurrentPage() is HomePage { Editing: true }
+            && e.Key is Key.Tab or Key.Up or Key.Down or Key.PageUp or Key.PageDown) return;
         if (e.Key == Key.Escape && _st == St.Expanded && !S.PinIsland && !TypingInText(e.OriginalSource)) { Collapse(); e.Handled = true; return; }
         if (_st != St.Expanded) return;
         // Quem está escrevendo manda: dentro de um campo de texto (notas, tarefas, agenda) as setas, Tab e PageUp
@@ -1785,6 +1820,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         }
         // Só serviços leem: a ilha não se refaz. A faixa recolhida ainda lê agenda e download.
         if ((kind & ~SettingsChange.Service) == 0) { RefreshMini(); return; }
+        StartHop();              // antes do layout novo: a ilha sai de onde está
         if ((kind & (SettingsChange.Layout | SettingsChange.Look | SettingsChange.Behavior)) != 0) ApplySettings();
         if ((kind & (SettingsChange.Layout | SettingsChange.Behavior)) != 0) Place();
         if ((kind & SettingsChange.Behavior) != 0) { CheckFullscreen(); ResetEyesSchedule(); }
@@ -1863,6 +1899,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _exp.Width = PageWidth - 2 * Ear; _exp.Height = PageHeight;
         _mini.Width = Math.Max(1, CollapsedWidthNow - 2 * MiniEar); _mini.Height = S.CollapsedHeight;
         _banner.Width = bannerW - 2 * Ear;
+        FitPill();
         // A barra não mora mais dentro do corpo: o conteúdo usa a ilha inteira, com as duas margens iguais.
         // Margens iguais nos quatro lados (a grade do Início soma +4 no topo, ver CardBoard): os cartões ficam
         // quase encostados na borda, como na referência.
@@ -1891,9 +1928,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         //   Liquid Glass  vidro claro: gradiente luminoso, reflexo forte no topo, desfoque amplo.
         //   Dark Glass    vidro fumê: tint quase chapado e bem mais denso, reflexo discreto, desfoque curto.
         //   Solid Black   opaco: sem captura, sem reflexo, preto de sistema.
-        double a = Math.Clamp(S.Opacity, 0.01, 1);
+        // O peso do tint (Opacity de _tint) sai de ToneFor; os pincéis daqui são opacos e congelados.
         bool glass = S.Look != IslandLook.SolidBlack && S.BlurAmount > 0;
-        _backdrop.Opacity = 1;
         _backdrop.Visibility = glass ? Visibility.Visible : Visibility.Collapsed;
         // Liquid é vidro mais fino = borrão mais largo; Dark é fumê = borrão mais curto sobre um tint mais pesado.
         // O raio é aplicado no bitmap da captura (ApplyGlassBlur), não num efeito vivo no Image.
@@ -1909,19 +1945,13 @@ public sealed partial class IslandWindow : Window, IFrameSink
                 _outline.Stroke = Rim(18);
                 break;
             case IslandLook.DarkGlass:
-                _tint.Fill = new SolidColorBrush(Color.FromArgb((byte)Math.Round(255 * (0.45 + 0.47 * a)), 6, 6, 8));
+                _tint.Fill = DarkTint;
                 _sheen.Fill = new LinearGradientBrush(Color.FromArgb(14, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90);
                 _sheen.VerticalAlignment = VerticalAlignment.Top; _sheen.Height = 34; _sheen.Visibility = Visibility.Visible;
                 _outline.Stroke = Rim(26);
                 break;
             default:
-                _tint.Fill = new LinearGradientBrush(
-                    new GradientStopCollection
-                    {
-                        new GradientStop(Color.FromArgb((byte)Math.Round(255 * (0.16 + 0.34 * a)), 28, 30, 36), 0),
-                        new GradientStop(Color.FromArgb((byte)Math.Round(255 * (0.28 + 0.42 * a)), 12, 13, 16), 0.55),
-                        new GradientStop(Color.FromArgb((byte)Math.Round(255 * (0.30 + 0.44 * a)), 4, 5, 8), 1)
-                    }, 90);
+                _tint.Fill = LiquidTint;
                 _sheen.Fill = new LinearGradientBrush(
                     new GradientStopCollection
                     {
@@ -1941,6 +1971,31 @@ public sealed partial class IslandWindow : Window, IFrameSink
 
     /// <summary>Fundo do tema opaco: quase preto com o sopro de luz da referência (violeta no alto, lima na base).</summary>
     internal static readonly Brush SolidTint = MakeSolidTint();
+
+    /// <summary>Tint do Dark Glass: fumê chapado. A cobertura vem de <see cref="ToneFor"/>.</summary>
+    internal static readonly Brush DarkTint = MakeDarkTint();
+    /// <summary>Tint do Liquid Glass: o degradê é só de cor. Com um alfa por parada, o topo cobria a metade da base e o
+    /// título ficava lavado sobre uma janela clara.</summary>
+    internal static readonly Brush LiquidTint = MakeLiquidTint();
+
+    static Brush MakeDarkTint()
+    {
+        var b = new SolidColorBrush(Color.FromRgb(6, 6, 8));
+        b.Freeze();
+        return b;
+    }
+
+    static Brush MakeLiquidTint()
+    {
+        var g = new LinearGradientBrush(new GradientStopCollection
+        {
+            new GradientStop(Color.FromRgb(28, 30, 36), 0),
+            new GradientStop(Color.FromRgb(12, 13, 16), 0.55),
+            new GradientStop(Color.FromRgb(4, 5, 8), 1)
+        }, 90);
+        g.Freeze();
+        return g;
+    }
 
     static Brush MakeSolidTint()
     {
@@ -1996,25 +2051,37 @@ public sealed partial class IslandWindow : Window, IFrameSink
     /// <summary>Pesos do vidro (opacidades de tint/reflexo/foto/borda interna) em função da luminância do fundo.</summary>
     internal readonly record struct GlassTone(double Tint, double Backdrop, double Sheen, double Rim);
 
-    internal static GlassTone ToneFor(IslandLook look, double luminance)
+    /// <summary>
+    /// A opacidade escolhida dá a cobertura mínima do tema e o brilho máximo que o vidro pode ter. Sobre fundo escuro vale a
+    /// cobertura; sobre fundo claro ela sobe só o que falta para ficar abaixo desse teto. Assim o mesmo valor parece igual
+    /// sobre um editor preto e sobre uma página branca, e o texto claro continua legível.
+    /// A foto é sempre opaca: a fresta de 4 a 6% deixava ler, nítido, o texto da janela de trás.
+    /// </summary>
+    internal static GlassTone ToneFor(IslandLook look, double opacity, double luminance)
     {
-        double l = Math.Clamp(luminance, 0, 1);
-        return look switch
-        {
-            IslandLook.SolidBlack => new GlassTone(1, 1, 1, 0),
-            IslandLook.DarkGlass => new GlassTone(0.90 + 0.10 * l, 0.94 + 0.06 * l, 0.82 + 0.18 * l, 0.72 + 0.28 * l),
-            _ => new GlassTone(0.86 + 0.14 * l, 0.96 + 0.04 * l, 0.90 + 0.10 * l, 0.76 + 0.24 * l)
-        };
+        if (look == IslandLook.SolidBlack) return new GlassTone(1, 1, 1, 0);
+        double a = Math.Clamp(opacity, 0.01, 1), l = Math.Clamp(luminance, 0, 1);
+        bool dark = look == IslandLook.DarkGlass;
+        double cover = dark ? 0.40 + 0.56 * a : 0.12 + 0.72 * a;       // mínimo do tema
+        double ceiling = dark ? 0.40 - 0.33 * a : 0.48 - 0.28 * a;     // luminância máxima do vidro pronto
+        double tint = dark ? 0.025 : 0.05;                             // luminância do próprio tint
+        if (l > ceiling) cover = Math.Max(cover, (l - ceiling) / (l - tint));
+        // O reflexo é luz somada em cima: num fundo que já é claro ele só lavaria o topo.
+        double sheen = (dark ? 0.90 : 0.95) - 0.45 * l;
+        return new GlassTone(cover, 1, sheen, (dark ? 0.72 : 0.76) + (dark ? 0.28 : 0.24) * l);
     }
+
+    /// <summary>Luminância suposta enquanto não há foto do que está atrás.</summary>
+    internal const double UnknownLuminance = 0.25;
 
     /// <summary>Histerese de 0,02 na luminância medida: o fundo mudando devagar não pisca o peso do tint.</summary>
     internal static double BlendLuminance(double previous, double sample)
         => Math.Abs(sample - previous) < 0.02 ? previous : Math.Clamp(sample, 0, 1);
 
-    double _glassLum = 0.25;
+    double _glassLum = UnknownLuminance;
     void ApplyGlassTone()
     {
-        var t = ToneFor(S.Look, _glassLum);
+        var t = ToneFor(S.Look, S.Opacity, _glassLum);
         _tint.Opacity = t.Tint;
         _backdrop.Opacity = t.Backdrop;
         _sheen.Opacity = t.Sheen;
@@ -2079,21 +2146,16 @@ public sealed partial class IslandWindow : Window, IFrameSink
             if (_edit) DragList.DragSource(shown, NavDrag, id);   // o ícone muda de lugar no modo de edição
         }
         _navFoot.Children.Clear();
-        // Na referência a engrenagem se separa pelo espaço, sem uma linha divisória.
-        _navFoot.Children.Add(new Border { Height = 8, Background = Brushes.Transparent, IsHitTestVisible = false });
-        // A engrenagem fica fixa embaixo, em cinza: o lime é só do item ativo. Ao abrir, gira um quarto de volta com mola.
-        var gearIcon = Ico.Make("settings", 16, K.Dim, 1.6);
-        var gearSpin = new RotateTransform();
-        gearIcon.RenderTransformOrigin = new Point(.5, .5);
-        gearIcon.RenderTransform = gearSpin;
-        var gear = K.IconBtn("\uE713", "Configurações", () =>
+        // As Configurações abrem pela marca do OrbiTz no topo da página. Com todos os módulos desligados não há página
+        // nem marca: só nesse caso a engrenagem fica na barra, para a ilha não virar um beco sem saída.
+        if (_nav.Children.Count == 0)
         {
-            if (S.Animate) MotionEngine.To(gearSpin, RotateTransform.AngleProperty, gearSpin.Angle + 90, Tz.Springs.Lens);
-            OpenSettings();
-        }, 14, LensW, LensH, K.Label);
-        gear.Tag = new CornerRadius(11);
-        gear.Content = gearIcon;
-        _navFoot.Children.Add(gear);
+            _navFoot.Children.Add(new Border { Height = 8, Background = Brushes.Transparent, IsHitTestVisible = false });
+            var gear = K.IconBtn("\uE713", "Configurações", () => OpenSettings(), 14, LensW, LensH, K.Label);
+            gear.Tag = new CornerRadius(11);
+            gear.Content = Ico.Make("settings", 16, K.Dim, 1.6);
+            _navFoot.Children.Add(gear);
+        }
         // A altura da cápsula segue a lista montada (poucos módulos = barra curta) e ela fica centrada na ilha.
         // A região do mouse acompanha: sem isso, a área da barra antiga continuava engolindo cliques abaixo dela.
         PlaceRail();
@@ -2537,8 +2599,10 @@ public sealed partial class IslandWindow : Window, IFrameSink
         ResizeCanvas();          // expandir/balão precisam do canvas grande antes da foto
         UpdateRegion();          // a cápsula da barra entra/sai da região junto com o estado
         SyncGlassTimer();
+        // Foto nova já no começo da abertura: esperar o morph assentar deixava ~1 s com o que estava atrás da pílula.
+        if (exp && prev != St.Expanded) CaptureBackdrop();
         if (!exp && prev == St.Expanded && _pageActive) { _pageActive = false; if (CurrentPage() is { } open) PageHidden(_pageId!, open); }
-        if (!exp && prev == St.Expanded) { DropHiddenPages(); if (_edit) ExitEdit(); HideGuests(); }
+        if (!exp && prev == St.Expanded) { ReturnFocus(); _editAway = 0; DropHiddenPages(); if (_edit) ExitEdit(); HideGuests(); }
         if (exp && prev != St.Expanded)
         {
             _pageHost.Visibility = Visibility.Visible;
@@ -2687,7 +2751,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         SyncMotionPause();
         SyncMiniActivity();
         if (asleep) _fsWatch.Stop();
-        else CheckFullscreen();
+        else { CheckFullscreen(); GlassBehindChanged(); }
     }
 
     // ---------------- Verificação visual (--shot) ----------------
@@ -2772,6 +2836,10 @@ public sealed partial class IslandWindow : Window, IFrameSink
     {
         if (CurrentPage() is HomePage hp) { hp.ShotWeather(temp, label, icon); UpdateLayout(); }
     }
+
+    /// <summary>Widgets do Início escolhidos para o PNG (modo --shot --tiles) e o modo de edição (--edit).</summary>
+    internal void ShotTiles(int tab, string[] ids) { if (CurrentPage() is HomePage hp) { hp.ShotTiles(tab, ids); UpdateLayout(); } }
+    internal void ShotEdit(bool gallery) { if (CurrentPage() is HomePage hp) { hp.ShotEdit(gallery); UpdateLayout(); } }
 
     /// <summary>Medida do cartão do relógio no PNG (modo --shot).</summary>
     public string ShotClockReport(FrameworkElement root) => CurrentPage() is HomePage hp ? hp.ShotClockReport(root) : "";
@@ -2862,6 +2930,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
                 throw new InvalidOperationException($"Atualização periódica inesperada em {id}.");
     }
 
+    internal bool CycleCollapsed => _st == St.Collapsed;
     public void CycleToggle() { if (_st == St.Expanded) Collapse(); else Expand(); }
 
     /// <summary>Caixa da silhueta em pixels da janela: o que cai fora dela é canvas e não pode ficar preto.</summary>
@@ -2879,11 +2948,64 @@ public sealed partial class IslandWindow : Window, IFrameSink
 
     void Expand() { if (_noExpand) return; SetState(St.Expanded); }
     void Collapse() => SetState(St.Collapsed);
-    // Atalho (Ctrl+Alt+Espaço): com a ilha fechada, abre; com ela aberta, liga/desliga o modo de edição dos cartões.
-    void Toggle() { if (_st == St.Expanded) ToggleEdit(); else Expand(); }
+    /// <summary>Atalho (Ctrl+Alt+E): abre a ilha no Início já editando os widgets; de novo, conclui.</summary>
+    internal void ToggleHomeEdit()
+    {
+        if (_st == St.Expanded && CurrentPage() is HomePage { Editing: true } open) { open.FinishEdit(); RestAfterHomeEdit(open); }
+        else if (S.IsOn("home")) EditHome();
+        else if (_st != St.Expanded) Expand();             // sem o Início não há widget: o atalho só abre e fecha
+        else if (!S.PinIsland) Collapse();
+    }
+
+    /// <summary>
+    /// Abre o Início em edição (atalho, menu e paleta). Quem chega pelo teclado precisa do teclado aqui: a ilha
+    /// recebe o foco e o devolve à janela de antes ao concluir ou recolher.
+    /// </summary>
+    internal void EditHome()
+    {
+        if (_closed || _noExpand || !S.IsOn("home")) return;
+        if (_palette.Visibility == Visibility.Visible) ClosePalette();
+        if (_edit) ExitEdit();
+        OpenPage("home");
+        if (CurrentPage() is not HomePage home || home.Editing) return;
+        home.BeginEdit();
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (_closed || CurrentPage() != home || !home.Editing || !CanPollPages || !_pageActive) return;
+            BorrowKeyboard();
+            home.FocusEdit();
+        }, DispatcherPriority.Loaded);
+    }
+
+    IntPtr _focusBack;              // quem tinha o teclado antes da edição ou da paleta
+    long _editAway;                 // desde quando o mouse está fora da ilha com a edição aberta (0 = está nela)
+    /// <summary>Fora da ilha por este tempo, a edição aberta pelo mouse foi abandonada (as escolhas já estão salvas).</summary>
+    internal const int EditAwayMs = 8000;
+
+    /// <summary>Edição encerrada: devolve o teclado e, com o mouse longe, deixa a ilha recolher.</summary>
+    internal void RestAfterHomeEdit(HomePage home)
+    {
+        if (home.Editing) return;
+        ReturnFocus();
+        if (_st == St.Expanded && !CursorOnIsland()) ArmCollapse();
+    }
+
+    /// <summary>Toma o teclado lembrando de quem era; <see cref="ReturnFocus"/> devolve.</summary>
+    void BorrowKeyboard()
+    {
+        IntPtr before = Native.GetForegroundWindow();
+        if (before != _hwnd) _focusBack = before;
+        EnableKeyboard();
+    }
+
+    void ReturnFocus()
+    {
+        IntPtr back = _focusBack;
+        _focusBack = IntPtr.Zero;
+        if (back != IntPtr.Zero && Native.GetForegroundWindow() == _hwnd) Native.SetForegroundWindow(back);
+    }
 
     // ================= Modo de edição dos cartões =================
-    void ToggleEdit() { if (_edit) ExitEdit(); else EnterEdit(); }
 
     void EnterEdit()
     {
@@ -3200,7 +3322,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _glassScale.ScaleX = ix; _glassScale.ScaleY = iy;
         _frostScale.ScaleY = iy;
         double dx = (_layW - w) / 2;            // a ilha (e o desenho) ficam centrados no topo
-        if (Floating)
+        if (Floating && !_hopping)
         {
             if (_roundClip == null) _roundClip = new RectangleGeometry();
             // voltando do Clássico o recorte precisa ser reatribuído (senão fica a silhueta do notch)
@@ -3214,10 +3336,11 @@ public sealed partial class IslandWindow : Window, IFrameSink
         {
             // Clássico: topo reto colado na borda da tela, ombros côncavos e base arredondada (silhueta de notch).
             // Geometria mutável: os pontos são reescritos, a estrutura das figuras não é recriada por quadro.
-            double ear = HitRegion.Ear(h);
+            // Na troca de formato os ombros encolhem até a largura cheia da cápsula (ver StyleHop).
+            double ear = HitRegion.Ear(h) * (_hopping ? _hop!.Ears : 1);
             _notch ??= new NotchPath();
-            double bottom = HitRegion.NotchBottom(_r.Value, w, h, ear), shoulder = EdgeBond.Shoulder(_edgeGap, ear, bottom);
-            bool closed = shoulder < 0 && !(_bonding && _bond.Linked);
+            double bottom = HitRegion.NotchBottom(_r.Value, w, h, ear), shoulder = _hopping ? HopShoulder(ear, bottom) : EdgeBond.Shoulder(_edgeGap, ear, bottom);
+            bool closed = shoulder < 0 && !((_bonding || _hopping) && _bond.Linked);
             _notch.Update(w, h, ear, bottom, dx, shoulder, closed);
             _edge.Notch(w, h, ear, bottom, dx, shoulder, closed);
             _banner.Notch(w, h, ear, bottom, dx, shoulder, closed);
@@ -3363,6 +3486,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
     {
         base.OnDeactivated(e);
         DropTextFocus(null);                // clicar em outro app também encerra a digitação (caret e setas)
+        _focusBack = IntPtr.Zero;
+        if (CurrentPage() is HomePage { Editing: true } home) home.FinishEdit();     // e a edição aberta pelo atalho
         int ex = Native.GetWindowLong(_hwnd, Native.GWL_EXSTYLE);
         Native.SetWindowLong(_hwnd, Native.GWL_EXSTYLE, ex | Native.WS_EX_NOACTIVATE);
         if (_st == St.Expanded) ArmCollapse();
@@ -3564,7 +3689,16 @@ public sealed partial class IslandWindow : Window, IFrameSink
             FollowPointer(_exp.PointFromScreen(new Point(pt.X, pt.Y)));
         TryLid();
         if (S.PinIsland) { _wasHovered = false; return; }
-        if (CursorOnIsland()) { _wasHovered = true; return; }
+        if (CursorOnIsland()) { _wasHovered = true; _editAway = 0; return; }
+        // Edição aberta pelo mouse: a ilha não tem o foco, então ir para outro app não chega aqui como evento.
+        if (!IsActive && CurrentPage() is HomePage { Editing: true } editing)
+        {
+            long now = Environment.TickCount64;
+            if (_editAway == 0) _editAway = now;
+            if (now - _editAway >= EditAwayMs) { editing.FinishEdit(); RestAfterHomeEdit(editing); }
+            return;
+        }
+        _editAway = 0;
         // "Em uso" (digitação, arrasto, menu) não arma nada: este vigia rearma sozinho quando o motivo acaba.
         if (_wasHovered && !KeepOpen && !_collapseT.IsEnabled) ArmCollapse();
     }
@@ -3887,16 +4021,33 @@ public sealed partial class IslandWindow : Window, IFrameSink
     /// </summary>
     static Border CoverThumb(BitmapImage cover)
     {
-        const double H = 22, MaxW = 54;   // 54 comporta 21:9 sem cortar na altura
-        double w = Math.Round(Math.Clamp(H * MediaFit.Aspect(cover.PixelWidth, cover.PixelHeight), H, MaxW));
+        // Na pílula baixa a capa encolhe junto; com 28 DIP ou mais é a de sempre. 54 de largura comporta 21:9.
+        double H = PillArt(S.CollapsedHeight), maxW = 54 * H / 22;
+        double w = Math.Round(Math.Clamp(H * MediaFit.Aspect(cover.PixelWidth, cover.PixelHeight), H, maxW));
         var host = new Border
         {
             Width = w, Height = H, Background = K.CardStrong, VerticalAlignment = VerticalAlignment.Center,
             Child = new Image { Source = cover, Stretch = Stretch.Uniform, SnapsToDevicePixels = false }
         };
         RenderOptions.SetBitmapScalingMode((Image)host.Child, BitmapScalingMode.HighQuality);
-        return K.RoundClip(host, 7);
+        return K.RoundClip(host, 7 * H / 22);
     }
+
+    /// <summary>Altura da capa na pílula: 3 DIP de respiro em cima e embaixo, até o tamanho cheio.</summary>
+    internal static double PillArt(double height) => Math.Clamp(height - 6, 8, 22);
+
+    /// <summary>Peças da pílula que tinham altura fixa: abaixo de 28 DIP encolhem com ela.</summary>
+    void FitPill()
+    {
+        double h = S.CollapsedHeight;
+        if (_pillFor == h) return;
+        _pillFor = h;
+        _miniEq.Height = Math.Clamp(h - 9, 8, 15);
+        _dlBar.Height = h < 28 ? 2 : 3;
+        _dlBar.Margin = new Thickness(24, 0, 24, h < 28 ? 2 : 4);
+        _liveArt = null;                 // a capa é refeita no tamanho novo pelo RefreshMini
+    }
+    double _pillFor = double.NaN;
 
     void LayoutLive(Live m)
     {
@@ -4068,8 +4219,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
         catch { return false; }
     }
 
-    IntPtr _fgHook;
-    Native.WinEventProc? _fgProc;      // o delegado precisa viver enquanto o hook existir
+    IntPtr _fgHook, _minHook;
+    Native.WinEventProc? _fgProc, _minProc;      // os delegados precisam viver enquanto os hooks existirem
+    (IntPtr h, Native.RECT r) _behind;           // última janela em primeiro plano vista, para notar maximizar/restaurar
 
     /// <summary>
     /// O hook de EVENT_SYSTEM_FOREGROUND dá a resposta imediata quando a janela em primeiro plano muda; a varredura
@@ -4079,8 +4231,25 @@ public sealed partial class IslandWindow : Window, IFrameSink
     {
         if (_fgHook != IntPtr.Zero) return;
         _fgProc = (_, _, _, _, _, _, _) => Dispatcher.InvokeAsync(CheckFullscreen, DispatcherPriority.Background);
-        try { _fgHook = Native.SetWinEventHook(0x0003, 0x0003, IntPtr.Zero, _fgProc, 0, 0, 0x0002); }   // OUTOFCONTEXT | SKIPOWNPROCESS
+        // EVENT_SYSTEM_MINIMIZESTART/END: minimizar uma janela que não está em primeiro plano não troca o foco.
+        _minProc = (_, _, _, _, _, _, _) => Dispatcher.InvokeAsync(GlassBehindChanged, DispatcherPriority.Background);
+        try
+        {
+            _fgHook = Native.SetWinEventHook(0x0003, 0x0003, IntPtr.Zero, _fgProc, 0, 0, 0x0002);    // OUTOFCONTEXT | SKIPOWNPROCESS
+            _minHook = Native.SetWinEventHook(0x0016, 0x0017, IntPtr.Zero, _minProc, 0, 0, 0x0002);
+        }
         catch (Exception e) { Log.Write(e); }
+    }
+
+    /// <summary>Outra janela em primeiro plano, ou a mesma em outro lugar/tamanho: a foto do vidro ficou velha.</summary>
+    void WatchBehind()
+    {
+        if (!CanCaptureGlass) return;
+        IntPtr h = Native.GetForegroundWindow();
+        Native.GetWindowRect(h, out var r);
+        if (_behind.h == h && _behind.r.Equals(r)) return;
+        _behind = (h, r);
+        GlassBehindChanged();
     }
 
     void CheckFullscreen()
@@ -4090,6 +4259,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // grandes, fazendo a ilha sumir. Agora só conta tela cheia de verdade: janela em primeiro plano cobrindo o monitor da ilha
         // (ignorando desktop e barra de tarefas) ou os estados D3D/apresentação do Windows.
         if (RenderOnly) return;
+        WatchBehind();
         bool fs = IsForegroundFullscreen(out string app);
         try { if (!fs && Native.SHQueryUserNotificationState(out int st) == 0) fs = st is 3 or 4; } catch { }
         // Estado D3D/apresentação: a janela em primeiro plano não cobre o monitor, mas ainda é o app do jogo.
@@ -4114,7 +4284,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // (F11, jogo em tela cheia exclusiva) não dispara o hook de foreground, e antes a ilha só sumia no
         // próximo Alt+Tab. O hook continua dando a resposta imediata quando a janela em primeiro plano muda.
         // Com o modo jogo ligado ela também roda no modo "Normal" em tela cheia, para detectar o jogo.
-        if (_asleep || (S.Fullscreen == FullscreenMode.Keep && !S.GameMode)) _fsWatch.Stop();
+        // E com o vidro, para notar a janela da frente sendo movida ou maximizada (WatchBehind).
+        if (_asleep || (S.Fullscreen == FullscreenMode.Keep && !S.GameMode && !CanCaptureGlass)) _fsWatch.Stop();
         else if (!_fsWatch.IsEnabled) _fsWatch.Start();
     }
 
@@ -4239,6 +4410,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _previewT.Stop(); _hudT.Stop();
         EndCoverFlight();
         _glassLive.Stop();
+        _glassBehind.Stop();
         _blurGen++;
         ResetGaze();
         StopBlink();
@@ -4283,6 +4455,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _tickT.Stop();
         _fsWatch.Stop();
         if (_fgHook != IntPtr.Zero) { try { Native.UnhookWinEvent(_fgHook); } catch { } _fgHook = IntPtr.Zero; _fgProc = null; }
+        if (_minHook != IntPtr.Zero) { try { Native.UnhookWinEvent(_minHook); } catch { } _minHook = IntPtr.Zero; _minProc = null; }
         if (_hwnd != IntPtr.Zero)
         {
             for (int id = 1; id <= 6; id++) Native.UnregisterHotKey(_hwnd, id);   // 1/2 atalhos, 3 medidor, 4 paleta, 5 centralizar, 6 captura

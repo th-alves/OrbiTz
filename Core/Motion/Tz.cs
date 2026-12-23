@@ -259,6 +259,12 @@ public static class Tz
         public const double Under = 14;          // quanto o desenho entra por baixo da ilha
         public const double Strip = 120;         // altura da janela de desenho no topo do monitor
         public const double Margin = 24;         // folga da janela de desenho de cada lado do corpo
+        // Troca de formato (StyleHop): o vão final é de 10 DIP, então a puxada é mais curta que a do arraste.
+        public const double Rest = 10;           // respiro do topo no Flutuante
+        public const double HopReach = 21;       // distância em que o pescoço rompe
+        public const double HopPull = 27;        // alvo da puxada (só para passar do rompimento com velocidade)
+        public const double HopContact = 7;      // distância em que o contato nasce ao colar
+        public const double HopRoom = 26;        // folga da região de clique abaixo da ilha durante a troca
     }
 
     /// <summary>Borda do timer na pílula e luz das barras de navegação. Comprimentos em DIPs do contorno.</summary>
@@ -315,6 +321,9 @@ public static class Tz
         public static readonly SpringSpec BondJoin = new(300, 26, 0.002);   // contato abrindo do centro para os lados
         public static readonly SpringSpec BondSnap = new(520, 40, 0.002);   // pontas recolhendo depois de romper
         public static readonly SpringSpec BondPull = new(300, 30);          // ilha puxada de volta à borda
+        public static readonly SpringSpec HopPull = new(130, 19);           // troca de formato: esticando o chiclete (~0,2 s até romper)
+        public static readonly SpringSpec HopBack = new(230, 17);           // troca de formato: volta ao respiro, com um balanço
+        public static readonly SpringSpec HopJoin = new(120, 18);           // troca de formato: colando na borda
         public static readonly SpringSpec Comet = new(240, 15.5);         // ilha ao aparecer na batida (sobra ~16%)
         public static readonly SpringSpec Gaze = new(216, 16.5);             // olhar: passa um pouco do alvo e volta, como um rosto
         public static readonly SpringSpec CometFade = new(2400, 98, 0.002);   // ilha ficando opaca na batida (~60 ms): a luz não pode aparecer por dentro dela

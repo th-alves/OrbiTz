@@ -1,11 +1,9 @@
-using System.Windows.Automation;
-
 namespace OrbiTz;
 
 /// <summary>
-/// Início no layout Nook do app de referência: barra superior (pílula "Início", data, relógio), quatro widgets
-/// lado a lado separados por fios e as abas Diariamente / Trabalho no pé. Os dados são os mesmos serviços do app
-/// (mídia, agenda, clima, foco, tarefas, área de transferência).
+/// Início no layout Nook do app de referência: barra superior (marca, alfinete, lápis, data, relógio), até quatro
+/// widgets lado a lado separados por fios e as abas Diariamente / Trabalho no pé. Os widgets (HomeTiles.cs) são
+/// escolhidos em <see cref="HomeBoard"/> e editados na própria página.
 /// </summary>
 public sealed class HomePage : PollingPage
 {
@@ -13,278 +11,60 @@ public sealed class HomePage : PollingPage
     public const double InkGap = 7.2;
 
     readonly AyaHeader _header;
-    readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromSeconds(1) };
-    internal bool MediaTimerRunning => _t.IsEnabled;
-    bool _shotWx;
-    bool _trackReady;
-    bool? _playing;
-
-    // ---- Diariamente: mídia
-    readonly Image _cover = new() { Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-    readonly Grid _coverHost = new();
-    readonly Border _coverIcon = new() { Child = Ico.Make("music", 26, K.Faint, 1.6) };
-    string _coverIconId = "music";
-    readonly Border _coverBox;
-    internal Border AlbumSlot => _coverBox;
-    internal bool HasCoverReferences => _cover.Source != null;
-    readonly TextBlock _mTitle = K.T("Nada tocando", 13, K.Fg, true), _mSub = K.T("", 10.5, K.Dim);
-    readonly PillSlider _prog = new PillSlider { ReadOnly = true, Fill = K.AccentGradient, Height = 10, TrackHeight = 3, Snake = true }.Named("Progresso da música");
-    readonly Button _play;
-    // ---- Diariamente: clima
-    readonly StackPanel _wxBody = new(), _weather = new() { VerticalAlignment = VerticalAlignment.Center };
-    readonly RingArc _waterRing = new() { Width = 64, Height = 64, Stroke = K.Sky, Thickness = 5 };
-    readonly TextBlock _waterAmount = K.Num("", 12, K.Fg);
-    readonly Button _addWater;
-    // ---- Trabalho: pomodoro
-    readonly Button _chipFoco, _chipPausa;
-    readonly TextBlock _pTime = K.Num("25:00", 20, K.Orange);
-    readonly Grid _ruler = new();
-    readonly List<Border> _ticks = new();
-    int _rulerMinutes;
-    readonly TimerAction _action = new(Svc.Focus.PomoToggle, Svc.Focus.PomoReset, true);
-    readonly HomeTaskTick _taskTick = new();
-    readonly Slider _minutes = new() { SmallChange = 1, LargeChange = 5, TickFrequency = 1, IsSnapToTickEnabled = true, Opacity = 0, Cursor = Cursors.Hand };
-    bool _syncMinutes;
-    FocusPhase? _previewPhase;
-    // ---- Trabalho: tarefas e prateleira
-    readonly TextBlock _taskText = K.T("Ainda não há tarefas", 11, K.Dim);
-    readonly TextBlock _shelfText = K.T("Nada copiado ainda", 9.5, K.Dim);
-    // ---- Calendário (um por aba: cada widget tem os próprios textos)
-    readonly MiniCal _calDaily = new(), _calWork = new();
-    // ---- Abas
+    // ---- Abas: cada uma tem os próprios widgets
     readonly Grid _daily = new(), _work = new();
     readonly TranslateTransform _shiftDaily = new(), _shiftWork = new();
     readonly Border _tabDaily, _tabWork;
     int _tab = -1;
-    // Contador da Água animado (0/8 → 1/8): só o número inteiro muda por passo; em repouso o texto é escrito direto.
-    readonly Spring _waterNum = new(0);
-    readonly MotionLoop _waterLoop;
-    int _waterGoal = 8, _waterShown = -1;
-    bool DailyActive => Polling && _tab == 0;
-    bool WorkActive => Polling && _tab == 1;
+    readonly Dictionary<string, HomeTile>[] _tiles = { new(), new() };
+    readonly List<string>[] _mounted = { new(), new() };
+    readonly bool[] _dirty = { true, true };
+    // ---- Edição
+    bool _editing;
+    readonly string?[]?[] _edit = new string?[2][];        // posições da aba em edição (null = vaga)
+    readonly Button?[] _slotButtons = new Button?[HomeBoard.Max];
+    readonly Grid _board = new();
+    readonly Grid _gallery = K.Rows("auto", "*");
+    readonly WrapPanel _galleryList = new();
+    readonly Button _galleryBack;
+    readonly TextBlock _count = K.T("", 11, K.Dim);
+    int _gallerySlot = -1;
+    // ---- Harness
+    readonly List<string>?[] _forced = new List<string>?[2];
+    (double Temp, string Label, string Icon)? _shotWx;
+    readonly Border _noSlot = new();
+
+    internal bool MediaTimerRunning => AnyTile<MediaTile>(m => m.TimerRunning);
+    internal Border AlbumSlot => !_editing && Find<MediaTile>(_tab) is { } media ? media.CoverBox : _noSlot;
+    internal bool HasCoverReferences => AnyTile<MediaTile>(m => m.HasCover);
     bool CanAnimate => Polling && MotionOn && Window.GetWindow(View) != null;
 
     public HomePage()
     {
-        // Pílula do canto esquerdo: marca + "Início" (como a referência).
-        var pill = new Border
-        {
-            Background = K.CardStrong, CornerRadius = new CornerRadius(15), Padding = new Thickness(8, 4, 14, 4),
-            VerticalAlignment = VerticalAlignment.Center
-        };
-        var pillRow = new StackPanel { Orientation = Orientation.Horizontal };
-        pillRow.Children.Add(SettingsWindow.LogoMark(18, 5).Vc());
-        pillRow.Children.Add(K.T("Início", 12, K.Fg, true).M(8, 0, 0, 0).Vc());
-        pill.Child = pillRow;
-        _header = new AyaHeader("Início", pill);
+        _header = new AyaHeader("");
+        _header.AddEdit(ToggleEdit);
 
         Root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Root.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
         Root.Children.Add(_header.M(4, 2, 4, 0));
         _daily.RenderTransform = _shiftDaily;
         _work.RenderTransform = _shiftWork;
-        _waterLoop = new MotionLoop(() => _waterAmount.Text = $"{Math.Max(0, (int)Math.Round(_waterNum.Value))}/{_waterGoal}");
-        _waterLoop.Add(_waterNum);
+        _board.Children.Add(_daily);
+        _board.Children.Add(_work);
 
-        // ---- Mídia
-        RenderOptions.SetBitmapScalingMode(_cover, BitmapScalingMode.HighQuality);
-        _play = AyaKit.Circle("play", "Reproduzir/Pausar", () => Svc.Media.PlayPause(), 28, K.CardStrong, K.Fg, 12);
-        // Sem capa, o ícone de música/vídeo/plataforma aparece no lugar (a capa ocupa o quadrado inteiro quando existe, cobrindo o ícone).
-        _coverIcon.Vc();
-        _coverIcon.HorizontalAlignment = HorizontalAlignment.Center;
-        _coverHost.Children.Add(_coverIcon);
-        _coverHost.Children.Add(_cover);
-        _coverBox = new Border
-        {
-            Width = 82, Height = 82, CornerRadius = new CornerRadius(12), Background = K.CardStrong,
-            VerticalAlignment = VerticalAlignment.Top, Child = _coverHost, Cursor = Cursors.Hand
-        };
-        K.RoundClip(_coverBox, 12);
-        _coverBox.MouseLeftButtonUp += (_, _) => Open("media");
-        _mTitle.TextWrapping = TextWrapping.NoWrap; _mTitle.TextTrimming = TextTrimming.CharacterEllipsis;
-        _mSub.TextWrapping = TextWrapping.NoWrap; _mSub.TextTrimming = TextTrimming.CharacterEllipsis;
-        _mTitle.Cursor = Cursors.Hand;
-        _mTitle.MouseLeftButtonUp += (_, _) => Open("media");
-        FK.Focusable(_coverBox, "Abrir Mídia");
-        _coverBox.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { e.Handled = true; Open("media"); } };
-        var media = K.Cols("auto", "*");
-        media.VerticalAlignment = VerticalAlignment.Center;
-        media.Children.Add(_coverBox);
-        var mInfo = K.Rows("auto", "auto", "*", "auto");
-        mInfo.Children.Add(_mTitle);
-        mInfo.Children.Add(_mSub.At(row: 1));
-        mInfo.Children.Add(_prog.At(row: 2).Vc());
-        var mCtl = K.Cols("*", "auto", "*");
-        mCtl.Children.Add(AyaKit.Circle("skip-back", "Anterior", () => Svc.Media.Prev(), 24, Brushes.Transparent, K.Dim, 12).Vc());
-        mCtl.Children.Add(_play.At(col: 1));
-        mCtl.Children.Add(AyaKit.Circle("skip-forward", "Próxima", () => Svc.Media.Next(), 24, Brushes.Transparent, K.Dim, 12).At(col: 2).Vc());
-        mInfo.Children.Add(mCtl.At(row: 3));
-        media.Children.Add(mInfo.M(8, 0, 0, 0).At(col: 1));
-        // No layout estreito, resguarda a faixa dos três botões sem reduzir os alvos.
-        media.SizeChanged += (_, e) =>
-        {
-            if (!e.WidthChanged) return;
-            double size = Math.Clamp(e.NewSize.Width - 84, 74, 82);
-            _coverBox.Width = _coverBox.Height = size;
-        };
-        // O serviço registra um copo inteiro por ação, como na página Foco.
-        var water = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var gauge = new Grid { Width = 64, Height = 64 };
-        gauge.Children.Add(_waterRing);
-        var waterLabel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var caption = K.T("Água", 10, K.Dim);
-        caption.TextAlignment = _waterAmount.TextAlignment = TextAlignment.Center;
-        waterLabel.Children.Add(caption);
-        waterLabel.Children.Add(_waterAmount);
-        gauge.Children.Add(waterLabel);
-        water.Children.Add(gauge);
-        _addWater = AyaKit.Pill("+ 250 ml", () => Svc.Water.Set(Svc.Water.Glasses + 1), K.Sky, AyaKit.Soft(K.Sky), 26, 11, 12);
-        _addWater.HorizontalAlignment = HorizontalAlignment.Center;
-        water.Children.Add(_addWater.M(0, 4, 0, 0));
-        // ---- Tempo
-        var weatherTitle = K.T("Tempo", 11, K.Dim);
-        weatherTitle.TextAlignment = TextAlignment.Center;
-        _weather.Children.Add(weatherTitle);
-        _wxBody.Margin = new Thickness(0, 6, 0, 0);
-        _weather.Children.Add(_wxBody);
-
-        // ---- Pomodoro
-        _chipFoco = Chip("Foco", true);
-        _chipPausa = Chip("Pausa", false);
-        var chips = new StackPanel { Orientation = Orientation.Horizontal };
-        chips.Children.Add(_chipFoco);
-        chips.Children.Add(_chipPausa.M(6, 0, 0, 0));
-        var pHead = K.Cols("*", "auto");
-        pHead.Children.Add(chips.Vc());
-        var countdown = new StackPanel { Orientation = Orientation.Horizontal };
-        countdown.Children.Add(_pTime.Vc());
-        countdown.Children.Add(AyaKit.Circle("hourglass", "Abrir Pomodoro", () => IslandWindow.Instance?.OpenFocus(1), 22, Brushes.Transparent, K.Orange, 15).Vc());
-        pHead.Children.Add(countdown.At(col: 1));
-        var pCtl = K.Cols("*", "auto", "auto");
-        pCtl.Children.Add(_action);
-        pCtl.Children.Add(AyaKit.Circle("clock", "Abrir temporizador", () => IslandWindow.Instance?.OpenFocus(0), 28, K.CardStrong, K.Fg, 15).M(6, 0, 0, 0).At(col: 1));
-        pCtl.Children.Add(AyaKit.Circle("timer", "Abrir cronômetro", () => IslandWindow.Instance?.OpenFocus(2), 28, K.CardStrong, K.Fg, 15).M(6, 0, 0, 0).At(col: 2));
-        var pomo = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        pomo.Children.Add(pHead);
-        var track = new Grid { Background = Brushes.Transparent, Cursor = Cursors.Hand };
-        // Fundo do foco: só quem chegou pelo teclado precisa dele; o clique para ajustar não o mostra.
-        var cue = new Border
-        {
-            Background = K.CardStrong, CornerRadius = new CornerRadius(8), Margin = new Thickness(-6, -3, -6, -3),
-            IsHitTestVisible = false, Visibility = Visibility.Collapsed
-        };
-        track.Children.Add(cue);
-        track.Children.Add(_ruler);
-        track.Children.Add(_minutes);
-        FK.Focusable(_minutes, "Duração do Pomodoro em minutos");
-        FK.SetOwnsArrows(_minutes, true);
-        _minutes.ValueChanged += (_, e) =>
-        {
-            if (_syncMinutes) return;
-            if (_previewPhase.HasValue) PreviewDuration();
-            else Svc.Focus.PomoSetMinutes((int)Math.Round(e.NewValue));
-        };
-        void Pick(MouseEventArgs e)
-        {
-            if (_ticks.Count < 2) return;
-            // Os centros reais já incluem o arredondamento das colunas em cada DPI.
-            double Center(Border tick) => tick.TranslatePoint(new Point(tick.ActualWidth / 2, 0), _ruler).X;
-            double x = e.GetPosition(_ruler).X;
-            double left = Center(_ticks[0]);
-            for (int i = 1; i < _ticks.Count; i++)
-            {
-                double right = Center(_ticks[i]);
-                if (x <= right || i == _ticks.Count - 1)
-                {
-                    double fraction = Math.Clamp((x - left) / Math.Max(1, right - left), 0, 1);
-                    _minutes.Value = Math.Round(_minutes.Minimum + (i - 1 + fraction) *
-                        (_minutes.Maximum - _minutes.Minimum) / (_ticks.Count - 1));
-                    break;
-                }
-                left = right;
-            }
-            e.Handled = true;
-        }
-        track.PreviewMouseLeftButtonDown += (_, e) =>
-        {
-            _minutes.Focus();
-            cue.Visibility = Visibility.Collapsed;
-            if (track.CaptureMouse()) _previewPhase = Svc.Focus.Pomo.Phase;
-            Pick(e);
-        };
-        track.PreviewMouseMove += (_, e) => { if (track.IsMouseCaptured) Pick(e); };
-        track.PreviewMouseLeftButtonUp += (_, e) =>
-        {
-            if (!track.IsMouseCaptured) return;
-            Pick(e);
-            track.ReleaseMouseCapture();
-            e.Handled = true;
-        };
-        // A soltura normal e a perda de captura passam por uma única confirmação.
-        track.LostMouseCapture += (_, _) =>
-        {
-            if (track.IsMouseCaptured || _previewPhase is not { } phase) return;
-            _previewPhase = null;
-            if (phase == Svc.Focus.Pomo.Phase)
-                Svc.Focus.PomoSetMinutes((int)Math.Round(_minutes.Value));
-            OnFocus();
-        };
-        track.PreviewMouseWheel += (_, e) => { _minutes.Value += Math.Sign(e.Delta); e.Handled = true; };
-        void Cue(bool on) => cue.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        track.IsKeyboardFocusWithinChanged += (_, _) =>
-            Cue(track.IsKeyboardFocusWithin && InputManager.Current.MostRecentInputDevice is KeyboardDevice);
-        track.PreviewKeyDown += (_, _) => Cue(true);
-        pomo.Children.Add(track.M(0, 6, 0, 6));
-        pomo.Children.Add(pCtl);
-        pomo.SizeChanged += (_, e) =>
-        {
-            if (!e.WidthChanged) return;
-            _pTime.FontSize = e.NewSize.Width < 180 ? 15.2 : 20;
-            bool compact = e.NewSize.Width < 172;
-            ((TextBlock)_chipFoco.Content).Text = compact ? "F" : "Foco";
-            ((TextBlock)_chipPausa.Content).Text = compact ? "P" : "Pausa";
-            countdown.Children[1].Visibility = e.NewSize.Width < 144 ? Visibility.Collapsed : Visibility.Visible;
-            pCtl.Children[2].Visibility = e.NewSize.Width < 144 ? Visibility.Collapsed : Visibility.Visible;
-            pCtl.Children[1].Visibility = e.NewSize.Width < 116 ? Visibility.Collapsed : Visibility.Visible;
-        };
-        // ---- Tarefas
-        _taskText.HorizontalAlignment = HorizontalAlignment.Center; _taskText.TextAlignment = TextAlignment.Center;
-        _taskText.TextWrapping = TextWrapping.NoWrap; _taskText.TextTrimming = TextTrimming.CharacterEllipsis;
-        var taskBtn = AyaKit.Pill("+ Adicionar tarefa", OpenTasks, K.Accent, AyaKit.Soft(K.Accent), 28, 11, 12);
-        taskBtn.HorizontalAlignment = HorizontalAlignment.Center;
-        var tasks = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var taskHeading = K.T("Tarefas", 11.5, K.Fg, true);
-        taskHeading.HorizontalAlignment = HorizontalAlignment.Center;
-        tasks.Children.Add(taskHeading);
-        tasks.Children.Add(_taskTick.M(0, 4, 0, 0));
-        tasks.Children.Add(_taskText.M(0, 6, 0, 0));
-        tasks.Children.Add(taskBtn.M(0, 6, 0, 0));
-
-        // ---- Prateleira
-        var shelfBox = new Border { Width = 44, Height = 44, HorizontalAlignment = HorizontalAlignment.Center, Child = Ico.Make("clipboard", 24, K.Violet, 1.8) };
-        var shelfLbl = K.T("Prateleira", 11.5, K.Fg, true); shelfLbl.HorizontalAlignment = HorizontalAlignment.Center;
-        _shelfText.HorizontalAlignment = HorizontalAlignment.Center; _shelfText.TextAlignment = TextAlignment.Center;
-        _shelfText.TextWrapping = TextWrapping.NoWrap; _shelfText.TextTrimming = TextTrimming.CharacterEllipsis;
-        var shelfContent = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        shelfContent.Children.Add(shelfBox);
-        shelfContent.Children.Add(shelfLbl.M(0, 8, 0, 0));
-        shelfContent.Children.Add(_shelfText.M(0, 4, 0, 0));
-        var shelf = new Button
-        {
-            Style = K.Ghost, Background = K.CardStrong, Tag = new CornerRadius(K.Radius),
-            Cursor = Cursors.Hand, ToolTip = "Abrir Prateleira", Content = shelfContent
-        };
-        FK.Accessible(shelf, "Abrir Prateleira");
-        Interaction.Press(shelf, 0.97);
-        shelf.Click += (_, _) => Open("clipboard");
-
-        // ---- Montagem das duas abas (4 colunas + 3 fios)
-        AddWidgets(_daily, media, _calDaily.View, _weather, water);
-        AddWidgets(_work, pomo, tasks, _calWork.View, shelf);
+        // ---- Galeria: painel na própria página (um Popup desligaria o ClearType)
+        _galleryBack = AyaKit.Circle("chevron-left", "Voltar", CloseGallery, 22, K.CardStrong, K.Fg, 12);
+        var galleryHead = new StackPanel { Orientation = Orientation.Horizontal };
+        galleryHead.Children.Add(_galleryBack);
+        galleryHead.Children.Add(K.T("Adicionar widget", 12, K.Fg, true).M(8, 0, 0, 0).Vc());
+        _gallery.Children.Add(galleryHead);
+        _gallery.Children.Add(K.Scroll(_galleryList).M(0, 6, 0, 0).At(row: 1));
+        _gallery.Visibility = Visibility.Collapsed;
+        _galleryList.SizeChanged += (_, e) => { if (e.WidthChanged) FitGallery(); };
 
         var host = new Grid();
-        host.Children.Add(_daily);
-        host.Children.Add(_work);
+        host.Children.Add(_board);
+        host.Children.Add(_gallery);
 
         _tabDaily = Tab("Diariamente", 0);
         _tabWork = Tab("Trabalho", 1);
@@ -297,24 +77,20 @@ public sealed class HomePage : PollingPage
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.Children.Add(host);
         body.Children.Add(tabs.At(row: 1));
+        _count.HorizontalAlignment = HorizontalAlignment.Right;
+        _count.Margin = new Thickness(0, 0, 24 + K.Gap / 2, 0);
+        _count.Visibility = Visibility.Collapsed;
+        body.Children.Add(_count.At(row: 1));
         var mirror = AyaKit.Circle("camera", "Abrir Espelho", () => Open("mirror"), 24, K.CardStrong, K.Fg, 14);
         mirror.HorizontalAlignment = HorizontalAlignment.Right;
         body.Children.Add(mirror.At(row: 1));
         body.Margin = new Thickness(4, 4, 4, 0);
         Root.Children.Add(body.At(row: 1));
 
-        _t.Tick += (_, _) => Tick();
         Root.IsVisibleChanged += (_, _) => ReleaseHiddenCover();
         SelectTab(0);
     }
 
-    static Button Chip(string text, bool focus)
-    {
-        var button = AyaKit.Pill(text, () => Svc.Focus.PomoSelect(focus),
-            focus ? K.Orange : K.Dim, h: 22, size: 10.5, padX: 6);
-        button.ToolTip = text;
-        return button;
-    }
     Border Tab(string text, int index)
     {
         var tab = new Border
@@ -332,39 +108,336 @@ public sealed class HomePage : PollingPage
         return tab;
     }
 
-    static void AddWidgets(Grid host, params UIElement[] widgets)
+    // ---- Montagem dos widgets
+
+    IReadOnlyList<string> Desired(int tab) => _forced[tab] ?? HomeBoard.Get(tab);
+
+    static string?[] Slots(IReadOnlyList<string> ids)
     {
-        for (int i = 0; i < widgets.Length; i++)
-        {
-            if (i > 0)
-            {
-                host.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
-                host.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                var sep = new Border { Width = 1, Background = K.Stroke, Margin = new Thickness(0, 6, 0, 6), IsHitTestVisible = false };
-                host.Children.Add(sep.At(col: i * 2 - 1));
-                var w = (FrameworkElement)widgets[i];
-                w.Margin = new Thickness(8, 0, 8, 0);
-                host.Children.Add(w.At(col: i * 2));
-            }
-            else
-            {
-                host.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230.0 / 190, GridUnitType.Star) });
-                var w = (FrameworkElement)widgets[i];
-                w.Margin = new Thickness(2, 0, 6, 0);
-                host.Children.Add(w.At(col: 0));
-            }
-        }
+        var slots = new string?[HomeBoard.Max];
+        for (int i = 0; i < slots.Length && i < ids.Count; i++) slots[i] = ids[i];
+        return slots;
     }
+
+    /// <summary>Monta a aba: fora da edição as colunas se redistribuem; na edição há sempre quatro posições.</summary>
+    void Mount(int tab)
+    {
+        var grid = tab == 0 ? _daily : _work;
+        var tiles = _tiles[tab];
+        string?[] slots = _editing
+            ? _edit[tab] ??= Slots(Desired(tab))
+            : Desired(tab).Take(HomeBoard.Max).Cast<string?>().ToArray();
+
+        // Quem saiu do quadro é desligado e descartado.
+        foreach (var id in tiles.Keys.Where(id => !slots.Contains(id)).ToList())
+        {
+            var gone = tiles[id];
+            RefreshComponent(id, gone.Stop);
+            (gone as MediaTile)?.ReleaseCover();
+            Detach(gone.View);
+            tiles.Remove(id);
+        }
+        foreach (var tile in tiles.Values)
+        {
+            Detach(tile.View);
+            MotionEngine.Jump(tile.View, UIElement.OpacityProperty, 1);
+            tile.View.IsEnabled = true;
+        }
+        grid.Children.Clear();
+        grid.ColumnDefinitions.Clear();
+        Array.Clear(_slotButtons);
+        _mounted[tab].Clear();
+        _dirty[tab] = false;
+
+        var columns = new List<(int Slot, string? Id, HomeTile? Tile)>();
+        var seen = new HashSet<string>();
+        for (int i = 0; i < slots.Length; i++)
+        {
+            string? id = slots[i];
+            if (id != null && !seen.Add(id)) id = null;
+            HomeTile? tile = null;
+            if (id != null)
+            {
+                _mounted[tab].Add(id);
+                tile = Obtain(tab, id);
+            }
+            if (_editing || tile != null) columns.Add((i, id, tile));
+        }
+
+        for (int n = 0; n < columns.Count; n++)
+        {
+            var (slot, id, tile) = columns[n];
+            double weight = tile == null ? 1 : n == 0 && tile.WideWhenFirst ? HomeTile.Wide : tile.Weight;
+            if (n > 0)
+            {
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(weight, GridUnitType.Star) });
+                var sep = new Border { Width = 1, Background = K.Stroke, Margin = new Thickness(0, 6, 0, 6), IsHitTestVisible = false };
+                grid.Children.Add(sep.At(col: n * 2 - 1));
+            }
+            else grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(weight, GridUnitType.Star) });
+
+            FrameworkElement cell;
+            if (!_editing) cell = tile!.View;
+            else if (id == null) cell = Vacant(slot);
+            else cell = Removable(slot, id, tile);
+            double top = _editing && id == null ? 4 : 0;
+            cell.Margin = n == 0 ? new Thickness(2, top, 6, top) : new Thickness(8, top, 8, top);
+            grid.Children.Add(cell.At(col: n * 2));
+        }
+
+        if (columns.Count == 0) grid.Children.Add(EmptyBoard());
+
+        if (Polling && tab == _tab) StartTab();
+    }
+
+    HomeTile? Obtain(int tab, string id)
+    {
+        if (_tiles[tab].TryGetValue(id, out var tile)) return tile;
+        RefreshComponent(id, () =>
+        {
+            tile = HomeTile.Create(id);
+            if (tile == null) return;
+            _tiles[tab][id] = tile;
+            if (tile is WeatherTile weather && _shotWx is { } wx) weather.Shot(wx.Temp, wx.Label, wx.Icon);
+        });
+        return tile;
+    }
+
+    static void Detach(FrameworkElement view)
+    {
+        if (view.Parent is Panel panel) panel.Children.Remove(view);
+    }
+
+    /// <summary>Widget em edição: apagado, sem interação e com o botão de remover no canto.</summary>
+    Grid Removable(int slot, string id, HomeTile? tile)
+    {
+        var cell = new Grid();
+        if (tile != null)
+        {
+            MotionEngine.Jump(tile.View, UIElement.OpacityProperty, 0.55);
+            tile.View.IsEnabled = false;
+            tile.View.Margin = new Thickness(0);
+            cell.Children.Add(tile.View);
+        }
+        else
+        {
+            var broken = K.T("Indisponível", 11, K.Faint);
+            broken.HorizontalAlignment = HorizontalAlignment.Center;
+            cell.Children.Add(broken);
+        }
+        var remove = AyaKit.Circle("minus", "Remover " + HomeBoard.Find(id).Title, () => Remove(slot), 22, K.Red, K.Fg, 12);
+        remove.HorizontalAlignment = HorizontalAlignment.Right;
+        remove.VerticalAlignment = VerticalAlignment.Top;
+        _slotButtons[slot] = remove;
+        cell.Children.Add(remove);
+        return cell;
+    }
+
+    Border Vacant(int slot)
+    {
+        var face = new StackPanel();
+        var plus = Ico.Make("plus", 18, K.Dim, 1.8);
+        plus.HorizontalAlignment = HorizontalAlignment.Center;
+        face.Children.Add(plus);
+        var label = K.T("Adicionar", 11, K.Dim, true);
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        face.Children.Add(label.M(0, 6, 0, 0));
+        var add = new Button
+        {
+            Style = K.Ghost, Padding = new Thickness(0), Tag = new CornerRadius(14), Content = face, Cursor = Cursors.Hand
+        };
+        FK.Accessible(add, $"Adicionar widget na posição {slot + 1}");
+        add.Click += (_, _) => OpenGallery(slot);
+        _slotButtons[slot] = add;
+        return AyaKit.Dashed(add, 14);
+    }
+
+    StackPanel EmptyBoard()
+    {
+        var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        var text = K.T("Nenhum widget nesta aba", 11.5, K.Dim);
+        text.HorizontalAlignment = HorizontalAlignment.Center;
+        panel.Children.Add(text);
+        var pick = AyaKit.Pill("Escolher widgets", () => { EnterEdit(); OpenGallery(0); }, K.Accent, AyaKit.Soft(K.Accent), 28, 11, 12);
+        pick.HorizontalAlignment = HorizontalAlignment.Center;
+        panel.Children.Add(pick.M(0, 8, 0, 0));
+        return panel;
+    }
+
+    T? Find<T>(int tab) where T : HomeTile => tab is 0 or 1 ? _tiles[tab].Values.OfType<T>().FirstOrDefault() : null;
+
+    bool AnyTile<T>(Func<T, bool> test) where T : HomeTile =>
+        _tiles[0].Values.OfType<T>().Any(test) || _tiles[1].Values.OfType<T>().Any(test);
+
+    // ---- Edição
+
+    void ToggleEdit()
+    {
+        if (!_editing) { EnterEdit(); return; }
+        ExitEdit();
+        IslandWindow.Instance?.RestAfterHomeEdit(this);     // aberta pelo atalho, a edição está com o teclado
+    }
+
+    void EnterEdit()
+    {
+        if (_editing) return;
+        _editing = true;
+        _edit[0] = _edit[1] = null;
+        _header.SetEditing(true);
+        Remount();
+    }
+
+    void ExitEdit()
+    {
+        if (!_editing) return;
+        CloseGallery();
+        _editing = false;
+        _edit[0] = _edit[1] = null;
+        _header.SetEditing(false);
+        Remount();
+    }
+
+    /// <summary>A aba visível é remontada já; a outra, quando for escolhida.</summary>
+    void Remount()
+    {
+        _dirty[0] = _dirty[1] = true;
+        Mount(_tab);
+        UpdateCount();
+        if (CanAnimate) RevealWidgets(_tab == 0 ? _daily : _work);
+    }
+
+    void UpdateCount()
+    {
+        var slots = _editing ? _edit[_tab] : null;
+        _count.Visibility = slots != null ? Visibility.Visible : Visibility.Collapsed;
+        if (slots != null) _count.Text = $"{slots.Count(id => id != null)} de {HomeBoard.Max} widgets";
+    }
+
+    void Remove(int slot)
+    {
+        if (!_editing || _edit[_tab] is not { } slots) return;
+        slots[slot] = null;
+        Commit(slot, slots);
+    }
+
+    void Choose(string id)
+    {
+        int slot = _gallerySlot;
+        if (!_editing || slot < 0 || _edit[_tab] is not { } slots) return;
+        slots[slot] = id;
+        CloseGallery();
+        Commit(slot, slots);
+    }
+
+    void Commit(int slot, string?[] slots)
+    {
+        bool keys = Root.IsKeyboardFocusWithin;
+        HomeBoard.Save(_tab, slots);
+        _forced[_tab] = null;
+        Mount(_tab);
+        UpdateCount();
+        if (keys) FocusSlot(slot);
+    }
+
+    void FocusSlot(int slot) =>
+        Root.Dispatcher.BeginInvoke(() => { _slotButtons[slot]?.Focus(); }, DispatcherPriority.Input);
+
+    void OpenGallery(int slot)
+    {
+        if (!_editing || _edit[_tab] is not { } slots) return;
+        bool keys = Root.IsKeyboardFocusWithin;
+        _gallerySlot = slot;
+        _galleryList.Children.Clear();
+        foreach (var item in HomeBoard.Available(slots)) _galleryList.Children.Add(GalleryItem(item));
+        if (_galleryList.Children.Count == 0) _galleryList.Children.Add(K.T("Todos os widgets já estão no quadro", 11, K.Dim));
+        FitGallery();
+        _board.Visibility = Visibility.Collapsed;
+        _gallery.Visibility = Visibility.Visible;
+        if (CanAnimate) Motion.FadeIn(_gallery);
+        if (keys)
+            Root.Dispatcher.BeginInvoke(() =>
+            {
+                if (_galleryList.Children.Count > 0 && _galleryList.Children[0] is Button first) first.Focus();
+                else _galleryBack.Focus();
+            }, DispatcherPriority.Input);
+    }
+
+    /// <summary>As colunas dividem a largura inteira, sem sobra à direita.</summary>
+    void FitGallery()
+    {
+        double gap = K.Gap / 4, room = _galleryList.ActualWidth;
+        if (room <= 0) return;
+        double cell = Math.Floor(room / Math.Max(1, Math.Floor(room / (136 + gap)))) - gap;
+        foreach (var item in _galleryList.Children.OfType<Button>()) item.Width = cell;
+    }
+
+    Button GalleryItem(HomeBoard.Item item)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(Ico.Make(item.Icon, 14, K.Fg, 1.8).Vc());
+        row.Children.Add(K.T(item.Title, 11.5, K.Fg, true).M(8, 0, 0, 0).Vc());
+        var button = new Button
+        {
+            Style = K.Ghost, Width = 136, Height = 32, Padding = new Thickness(0), Tag = new CornerRadius(10),
+            Background = K.CardStrong, Content = row, Cursor = Cursors.Hand, ToolTip = item.Hint,
+            Margin = new Thickness(0, 0, K.Gap / 4, K.Gap / 4)
+        };
+        FK.Accessible(button, $"{item.Title}. {item.Hint}");
+        Interaction.Press(button, 0.97);
+        button.Click += (_, _) => Choose(item.Id);
+        return button;
+    }
+
+    void CloseGallery()
+    {
+        if (_gallerySlot < 0) return;
+        int slot = _gallerySlot;
+        bool keys = _gallery.IsKeyboardFocusWithin;
+        _gallerySlot = -1;
+        _gallery.Visibility = Visibility.Collapsed;
+        _board.Visibility = Visibility.Visible;
+        _galleryList.Children.Clear();
+        if (keys) FocusSlot(slot);
+    }
+
+    internal bool Editing => _editing;
+    /// <summary>O cursor que escapa da ilha não pode desfazer a edição: ela termina no lápis ou no Esc.</summary>
+    public override bool KeepOpen => _editing;
+
+    internal void BeginEdit() => EnterEdit();
+    internal void FinishEdit() => ExitEdit();
+
+    /// <summary>Foco de teclado na primeira vaga ou, sem vaga, no lápis: nunca num botão de remover.</summary>
+    internal void FocusEdit()
+    {
+        if (!_editing || _edit[_tab] is not { } slots) return;
+        int free = Array.IndexOf(slots, null);
+        if (free >= 0) FocusSlot(free);
+        else _header.FocusEdit();
+    }
+
+    /// <summary>Esc: fecha a galeria e, no toque seguinte, a edição (a janela pergunta aqui antes de recolher a ilha).</summary>
+    internal void StepBack()
+    {
+        if (_gallerySlot >= 0) CloseGallery();
+        else ExitEdit();
+    }
+
+    // ---- Abas e ciclo de vida
 
     internal void SelectTab(int i)
     {
         if (_tab == i) return;
+        CloseGallery();
         if (Polling) StopTab();
         int prev = _tab;
         _tab = i;
-        if (i != 0) _cover.Source = null;
+        if (prev >= 0) foreach (var media in _tiles[prev].Values.OfType<MediaTile>()) media.ReleaseCover();
+        if (_dirty[i] || _editing) Mount(i);
         PaintTab(_tabDaily, i == 0);
         PaintTab(_tabWork, i == 1);
+        UpdateCount();
         // Fora do app real (testes, --shot) troca seca: o PNG precisa da geometria final.
         bool animate = CanAnimate;
         double dir = i > prev ? 1 : -1;
@@ -431,271 +504,66 @@ public sealed class HomePage : PollingPage
         if (b.Child is TextBlock t) t.Foreground = on ? K.Fg : K.Dim;
     }
 
-    static void Open(string page) => IslandWindow.Instance?.OpenPage(page);
-    static void OpenTasks() => IslandWindow.Instance?.OpenProductivity("tasks");
+    internal static void Open(string page) => IslandWindow.Instance?.OpenPage(page);
+    internal static void OpenTasks() => IslandWindow.Instance?.OpenProductivity("tasks");
 
     protected override void StartPolling()
     {
         _header.Start();
-        Svc.Calendar.Changed += OnCalendar;
+        Settings.Changed += OnBoard;
+        SyncBoard();
         StartTab();
     }
 
     protected override void StopPolling()
     {
         _header.Stop();
-        Svc.Calendar.Changed -= OnCalendar;
+        Settings.Changed -= OnBoard;
+        ExitEdit();                 // Polling já é falso: a remontagem não religa nada
         StopTab();
-        _waterLoop.Stop();
         ReleaseHiddenCover();
+    }
+
+    void OnBoard()
+    {
+        if (Polling && !_editing) RefreshComponent(nameof(OnBoard), SyncBoard);
+    }
+
+    /// <summary>Configuração mudada por fora (restauração de backup): remonta o que ficou diferente.</summary>
+    void SyncBoard()
+    {
+        if (_editing) return;
+        int other = 1 - _tab;
+        if (!_mounted[other].SequenceEqual(Desired(other))) _dirty[other] = true;
+        if (!_mounted[_tab].SequenceEqual(Desired(_tab))) Mount(_tab);
     }
 
     void ReleaseHiddenCover()
     {
-        if (!Polling && !Root.IsVisible) _cover.Source = null;
+        if (Polling || Root.IsVisible) return;
+        for (int k = 0; k < 2; k++)
+            foreach (var media in _tiles[k].Values.OfType<MediaTile>()) media.ReleaseCover();
     }
 
     void StartTab()
     {
-        if (_tab == 0)
-        {
-            Settings.Changed += SyncFlow;
-            Game.Changed += SyncFlow;
-            Svc.Water.Changed += OnWater;
-            Svc.Media.Changed += OnMedia;
-            Svc.Weather.Changed += OnWeather;
-        }
-        else
-        {
-            Svc.Focus.Tick += OnFocus;
-            Svc.Tasks.Changed += OnTasks;
-            Svc.Clipboard.Changed += OnClipboard;
-        }
-        RefreshTab();
+        foreach (var tile in _tiles[_tab].Values.ToList()) RefreshComponent(tile.Id, tile.Start);
     }
 
     void StopTab()
     {
-        if (_tab == 0)
-        {
-            Settings.Changed -= SyncFlow;
-            Game.Changed -= SyncFlow;
-            Svc.Water.Changed -= OnWater;
-            Svc.Media.Changed -= OnMedia;
-            Svc.Weather.Changed -= OnWeather;
-            _t.Stop();
-            _prog.Flowing = false;
-            if (_trackReady) TrackTransition.Reset(_cover, _mTitle, _mSub);
-            _trackReady = false;
-            _playing = null;
-        }
-        else
-        {
-            Svc.Focus.Tick -= OnFocus;
-            Svc.Tasks.Changed -= OnTasks;
-            Svc.Clipboard.Changed -= OnClipboard;
-            _taskTick.ShowTask(null, false);
-            _action.Set(Svc.Focus.Pomo.Running, Svc.Focus.Pomo.Touched, false);
-        }
+        foreach (var tile in _tiles[_tab].Values.ToList()) RefreshComponent(tile.Id, tile.Stop);
     }
-
-    void SyncFlow() => _prog.Flowing = PillSlider.MediaMotionEnabled(DailyActive);
 
     void RefreshTab()
     {
-        RefreshComponent(nameof(OnCalendar), RefreshCalendar);
-        if (_tab == 0)
-        {
-            OnWater();
-            OnMedia();
-            OnWeather();
-        }
-        else
-        {
-            RefreshComponent(nameof(OnFocus), RefreshFocus);
-            RefreshComponent(nameof(OnTasks), RefreshTasks);
-            RefreshComponent(nameof(OnClipboard), RefreshClipboard);
-        }
+        foreach (var tile in _tiles[_tab].Values.ToList()) RefreshComponent(tile.Id, tile.Refresh);
     }
-
-    void OnCalendar() { if (Polling) RefreshComponent(nameof(OnCalendar), RefreshCalendar); }
-    void OnWater() { if (DailyActive) RefreshComponent(nameof(OnWater), RefreshWater); }
-    void OnMedia() { if (DailyActive) RefreshComponent(nameof(OnMedia), RefreshMedia); }
-    void OnWeather() { if (DailyActive) RefreshComponent(nameof(OnWeather), RefreshWeather); }
-    void OnFocus() { if (WorkActive) RefreshComponent(nameof(OnFocus), RefreshFocus); }
-    void OnTasks() { if (WorkActive) RefreshComponent(nameof(OnTasks), RefreshTasks); }
-    void OnClipboard() { if (WorkActive) RefreshComponent(nameof(OnClipboard), RefreshClipboard); }
 
     internal static void RefreshComponent(string component, Action refresh)
     {
         try { refresh(); }
         catch (Exception ex) { Log.Write(new InvalidOperationException($"Início · {component}", ex)); }
-    }
-
-    void Tick()
-    {
-        if (!DailyActive) return;
-        var (p, d) = Svc.Media.Timeline();
-        _prog.Value = d > 0 ? p / d : 0;
-        SyncFlow();
-    }
-
-    void RefreshWater()
-    {
-        int glasses = Svc.Water.Glasses, goal = Svc.Water.Goal;
-        _waterGoal = goal;
-        _waterRing.Value = glasses / (double)goal;
-        bool animate = CanAnimate && _waterShown >= 0 && _waterShown != glasses;
-        if (animate)
-        {
-            _waterNum.To(glasses, 0, 120, 18);
-            _waterLoop.Kick();
-        }
-        else
-        {
-            _waterNum.Snap(glasses);
-            _waterAmount.Text = $"{glasses}/{goal}";
-        }
-        _waterShown = glasses;
-        AutomationProperties.SetName(_waterAmount, $"Água, {glasses} de {goal} copos");
-        _addWater.IsEnabled = glasses < goal;
-    }
-
-    void RefreshMedia()
-    {
-        var m = Svc.Media;
-        // O SMTC pode mudar a posição em pausa sem avisar o serviço.
-        _t.IsEnabled = DailyActive && m.HasSession;
-        TrackTransition.Update(_cover, _mTitle, _mSub, ref _trackReady, DailyActive && MotionOn);
-        _coverBox.Background = m.Cover == null ? K.CardStrong : Brushes.Transparent;
-        string iconId = m.Platform != VideoPlatform.None ? Ico.PlatformIcon(m.Platform) : "music";
-        if (iconId != _coverIconId)
-        {
-            _coverIcon.Child = Ico.Make(iconId, 26, K.Faint, 1.6);
-            _coverIconId = iconId;
-        }
-        bool playing = m.Playing;
-        if (_playing != playing)
-        {
-            bool animate = _playing.HasValue && DailyActive && MotionOn;
-            _play.Content = Ico.Make(playing ? "pause" : "play", 12, K.Fg, 1.8);
-            _playing = playing;
-            if (animate && _play.Content is FrameworkElement playIcon) Motion.IconIn(playIcon);
-        }
-        var (p, d) = Svc.Media.Timeline();
-        _prog.Value = d > 0 ? p / d : 0;
-        SyncFlow();
-    }
-
-    void PreviewDuration()
-    {
-        _pTime.Text = K.Fmt(TimeSpan.FromMinutes(_minutes.Value));
-        AutomationProperties.SetName(_pTime, $"Duração selecionada: {_pTime.Text}");
-        UpdateRuler((int)_minutes.Minimum, (int)_minutes.Maximum, _minutes.Value);
-    }
-
-    void RefreshFocus()
-    {
-        var f = Svc.Focus;
-        var pm = f.Pomo;
-        if (_previewPhase.HasValue) return;
-        _pTime.Text = K.Fmt(TimeSpan.FromSeconds(Math.Ceiling(Math.Max(0, pm.Remaining.TotalSeconds))));
-        AutomationProperties.SetName(_pTime, $"{pm.PhaseLabel}, {_pTime.Text} restantes");
-        bool focus = pm.Phase == FocusPhase.Focus;
-        _chipFoco.Background = focus ? AyaKit.Soft(K.Orange) : K.CardStrong;
-        ((TextBlock)_chipFoco.Content).Foreground = focus ? K.Orange : K.Dim;
-        _chipPausa.Background = focus ? K.CardStrong : AyaKit.Soft(K.Orange);
-        ((TextBlock)_chipPausa.Content).Foreground = focus ? K.Dim : K.Orange;
-        _action.SetPhase(focus);
-        _action.Set(pm.Running, pm.Touched, WorkActive);
-        var (min, max) = FocusService.PomoRange(pm.Phase);
-        _syncMinutes = true;
-        try
-        {
-            _minutes.Minimum = min;
-            _minutes.Maximum = max;
-            _minutes.Value = pm.Total.TotalMinutes;
-        }
-        finally { _syncMinutes = false; }
-        AutomationProperties.SetName(_minutes, $"Duração de {pm.PhaseLabel} em minutos");
-        UpdateRuler(min, max, pm.Remaining.TotalSeconds / 60);
-    }
-
-    void UpdateRuler(int min, int minutes, double remaining)
-    {
-        if (_rulerMinutes != minutes)
-        {
-            _rulerMinutes = minutes;
-            _ticks.Clear();
-            _ruler.Children.Clear();
-            _ruler.ColumnDefinitions.Clear();
-            _ruler.RowDefinitions.Clear();
-            _ruler.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            _ruler.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            int step = min == 1 ? 1 : 5;
-            int count = (minutes - min) / step;
-            for (int i = 0; i <= count; i++)
-            {
-                _ruler.ColumnDefinitions.Add(new ColumnDefinition { Width = K.GL("*") });
-                int minute = min + i * step;
-                bool major = minutes switch
-                {
-                    90 => minute is 5 or 20 or 40 or 60 or 75 or 90,
-                    60 => minute == 5 || minute % 15 == 0,
-                    _ => minute == 1 || minute % 5 == 0
-                };
-                var tick = new Border { Width = 2, Height = major ? 14 : 8, VerticalAlignment = VerticalAlignment.Bottom };
-                _ticks.Add(tick);
-                _ruler.Children.Add(tick.At(col: i));
-                if (!major) continue;
-                var label = K.T(minute.ToString(AyaKit.Pt), 9, K.Dim);
-                label.HorizontalAlignment = i == 0 ? HorizontalAlignment.Left : i == count ? HorizontalAlignment.Right : HorizontalAlignment.Center;
-                int radius = Math.Min(2, Math.Min(i, count - i));
-                int span = radius == 0 ? Math.Min(3, count + 1) : 2 * radius + 1;
-                _ruler.Children.Add(label.At(row: 1, col: i == count ? count + 1 - span : i - radius, colSpan: span));
-            }
-        }
-        for (int i = 0; i < _ticks.Count; i++)
-            _ticks[i].Background = min + i * (minutes - min) / (double)(_ticks.Count - 1) <= remaining ? K.Orange : K.Muted;
-    }
-
-    void RefreshTasks()
-    {
-        var next = Svc.Tasks.Sorted().FirstOrDefault(t => !t.Done);
-        _taskTick.ShowTask(next?.Id, WorkActive);
-        _taskText.Text = next == null ? "Ainda não há tarefas" : next.Text;
-    }
-
-    void RefreshClipboard()
-    {
-        int n = Svc.Clipboard.Items.Count;
-        _shelfText.Text = n == 0 ? "Nada copiado ainda" : n == 1 ? "1 texto na área de transferência" : $"{n} textos na área de transferência";
-    }
-
-    void RefreshCalendar()
-    {
-        (_tab == 0 ? _calDaily : _calWork).Refresh(DateTime.Today);
-    }
-
-    void RefreshWeather()
-    {
-        if (_shotWx) return;
-        _wxBody.Children.Clear();
-        var w = Svc.Weather;
-        if (w.Ok)
-        {
-            ShowWeather(w.Temp, WeatherService.Label(w.Code), WeatherService.Icon(w.Code));
-            return;
-        }
-        var hint = K.T("O tempo precisa de uma localização.", 10.5, K.Dim);
-        hint.TextAlignment = TextAlignment.Center; hint.TextWrapping = TextWrapping.Wrap; hint.TextTrimming = TextTrimming.None;
-        _wxBody.Children.Add(hint);
-        var pick = AyaKit.Pill("Escolher local", () =>
-        {
-            SettingsWindow.ShowSingle("integracoes").Activate();
-        }, K.Sky, AyaKit.Soft(K.Sky), 28, 11, 12);
-        pick.HorizontalAlignment = HorizontalAlignment.Center;
-        _wxBody.Children.Add(pick.M(0, 10, 0, 0));
     }
 
     // ---- Harness (--shot/--fixture): mantém a API usada pelo App e pelos testes
@@ -705,136 +573,67 @@ public sealed class HomePage : PollingPage
         SelectTab(1);
         if (!refreshOnSwitch) RefreshTab();
     }
-    public void ShotMedia() => RefreshComponent(nameof(OnMedia), RefreshMedia);
+    public void ShotMedia()
+    {
+        for (int k = 0; k < 2; k++)
+            foreach (var media in _tiles[k].Values.OfType<MediaTile>()) RefreshComponent(media.Id, media.Refresh);
+    }
     public void ShotBrightness() { }
     public void ShotDate(DateTime d) { }   // o cabeçalho usa a data real; o parâmetro fica para a API do harness
     public void ShotWeather(double temp, string label, string icon = "cloud")
     {
-        _shotWx = true;
-        _wxBody.Children.Clear();
-        ShowWeather(temp, label, icon);
+        _shotWx = (temp, label, icon);
+        for (int k = 0; k < 2; k++)
+            foreach (var weather in _tiles[k].Values.OfType<WeatherTile>()) weather.Shot(temp, label, icon);
     }
 
-    /// <summary>Monta o clima com elementos novos a cada chamada: um TextBlock não pode ganhar dois pais lógicos
-    /// (reaproveitar os mesmos jogava exceção no Shown e abortava a troca de página no meio).</summary>
-    void ShowWeather(double temp, string label, string icon)
+    /// <summary>Entra em edição na aba visível; com a galeria, esvazia a posição de índice 3 sem gravar.</summary>
+    internal void ShotEdit(bool gallery)
     {
-        // O bloco ocupa a coluna inteira: ícone e temperatura grandes, descrição logo abaixo.
-        var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        row.Children.Add(Ico.Make(icon, 32, K.Fg, 1.6).Vc());
-        row.Children.Add(K.Num($"{Math.Round(temp)}°", 36, K.Fg).M(8, 0, 0, 0).Vc());
-        _wxBody.Children.Add(row);
-        var description = K.T(label, 13, K.Dim);
-        description.TextAlignment = TextAlignment.Center;
-        description.TextWrapping = TextWrapping.Wrap;
-        _wxBody.Children.Add(description.M(0, 2, 0, 0));
+        EnterEdit();
+        if (!gallery || _edit[_tab] is not { } slots) return;
+        slots[HomeBoard.Max - 1] = null;
+        Mount(_tab);
+        UpdateCount();
+        OpenGallery(HomeBoard.Max - 1);
     }
+
+    /// <summary>Monta estes widgets na aba, sem gravar.</summary>
+    internal void ShotTiles(int tab, params string[] ids)
+    {
+        ExitEdit();
+        _forced[tab] = ids.Take(HomeBoard.Max).ToList();
+        _dirty[tab] = true;
+        if (_tab != tab) SelectTab(tab);
+        else Mount(tab);
+        RefreshTab();
+    }
+
     public string ShotClockReport(FrameworkElement root) => "clock: layout Aya";
     public string ShotRowReport(FrameworkElement root, out bool ok)
     {
         Rect Bounds(FrameworkElement element) => element.TransformToAncestor(root)
             .TransformBounds(new Rect(element.RenderSize));
-        var cover = Bounds(_coverBox);
-        var title = Bounds(_mTitle);
-        var play = Bounds(_play);
-        var weather = Bounds(_weather);
-        var left = Bounds(_daily.Children.OfType<Border>().Single(b => Grid.GetColumn(b) == 3));
-        var right = Bounds(_daily.Children.OfType<Border>().Single(b => Grid.GetColumn(b) == 5));
+        var media = Find<MediaTile>(0);
+        var wx = Find<WeatherTile>(0);
+        var lineLeft = _daily.Children.OfType<Border>().SingleOrDefault(b => Grid.GetColumn(b) == 3);
+        var lineRight = _daily.Children.OfType<Border>().SingleOrDefault(b => Grid.GetColumn(b) == 5);
+        if (media == null || wx == null || lineLeft == null || lineRight == null)
+        {
+            ok = false;
+            return "geometria: a aba Diariamente não está com o quadro padrão";
+        }
+        var cover = Bounds(media.CoverBox);
+        var title = Bounds(media.Title);
+        var play = Bounds(media.Play);
+        var weather = Bounds(wx.View);
+        var left = Bounds(lineLeft);
+        var right = Bounds(lineRight);
         double top = title.Top - cover.Top, bottom = play.Bottom - cover.Bottom;
         double dx = (weather.Left + weather.Right - left.Right - right.Left) / 2;
         double dy = (weather.Top + weather.Bottom - left.Top - left.Bottom) / 2;
         ok = cover.Height > 0 && play.Height > 0 && weather.Height > 0 && title.Left >= cover.Right
             && Math.Abs(top) <= .5 && Math.Abs(bottom) <= .5 && Math.Abs(dx) <= .5 && Math.Abs(dy) <= .5;
         return $"geometria em DIP: título/capa {top:F2}, botão/capa {bottom:F2}, clima Δx {dx:F2}, Δy {dy:F2}";
-    }
-
-    /// <summary>Widget de calendário compacto: mês, faixa de dias com hoje destacado e próximo compromisso.</summary>
-    sealed class MiniCal
-    {
-        readonly TextBlock _month = K.T("", 14, K.Fg, true);
-        readonly System.Windows.Controls.Primitives.UniformGrid _week = new()
-        {
-            Rows = 1, Columns = 5, HorizontalAlignment = HorizontalAlignment.Right
-        };
-        readonly TextBlock _next = K.T("Sem agenda hoje", 11, K.Dim), _sub = K.T("", 10, K.Muted);
-
-        public MiniCal()
-        {
-            CreateDays();
-            var g = new Grid { VerticalAlignment = VerticalAlignment.Center };
-            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var top = K.Cols("auto", "*");
-            top.Children.Add(_month.Vc());
-            _week.VerticalAlignment = VerticalAlignment.Center;
-            top.Children.Add(_week.At(col: 1));
-            g.Children.Add(top);
-            g.Children.Add(new Border { Height = 1, Background = K.Stroke, Margin = new Thickness(0, 4, 0, 4) }.At(row: 1));
-            var bottom = new StackPanel();
-            _next.TextTrimming = TextTrimming.CharacterEllipsis;
-            _sub.TextTrimming = TextTrimming.CharacterEllipsis;
-            bottom.Children.Add(_next);
-            bottom.Children.Add(_sub.M(0, 2, 0, 0));
-            var add = K.T("+ Adicionar tarefa", 11, K.Accent, true);
-            add.Cursor = Cursors.Hand; add.Margin = new Thickness(0, 8, 0, 0);
-            add.MouseLeftButtonUp += (_, _) => OpenTasks();
-            FK.Focusable(add, "Adicionar tarefa");
-            add.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { e.Handled = true; OpenTasks(); } };
-            bottom.Children.Add(add);
-            g.Children.Add(bottom.At(row: 2));
-            View = g;
-        }
-
-        public FrameworkElement View { get; }
-
-        readonly (TextBlock Weekday, TextBlock Number)[] _days = new (TextBlock, TextBlock)[5];
-        DateTime _displayedDate;
-
-        void CreateDays()
-        {
-            for (int d = -2; d <= 2; d++)
-            {
-                // A coluna mais larga define as cinco, inclusive quando o dia atual está em negrito.
-                var cell = new StackPanel { MinWidth = 20, Margin = new Thickness(1, 0, 1, 0) };
-                var wd = K.T("", 8.5, K.Dim);
-                wd.HorizontalAlignment = HorizontalAlignment.Center;
-                var num = K.T("", 10.5, d == 0 ? K.Accent : K.Dim, d == 0);
-                _days[d + 2] = (wd, num);
-                num.HorizontalAlignment = HorizontalAlignment.Center;
-                num.TextTrimming = TextTrimming.None;
-                cell.Children.Add(wd);
-                cell.Children.Add(num.M(0, 1, 0, 0));
-                if (d == 0) cell.Children.Add(new Border { Width = 4, Height = 4, CornerRadius = new CornerRadius(2), Background = K.Accent, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 2, 0, 0) });
-                _week.Children.Add(cell);
-            }
-        }
-
-        public void Refresh(DateTime today)
-        {
-            if (_displayedDate != today)
-            {
-                var month = today.ToString("MMM", AyaKit.Pt).Replace(".", "");
-                _month.Text = char.ToUpper(month[0], AyaKit.Pt) + month[1..];
-                for (int i = 0; i < _days.Length; i++)
-                {
-                    var day = today.AddDays(i - 2);
-                    _days[i].Weekday.Text = day.ToString("ddd", AyaKit.Pt)[..1].ToUpper(AyaKit.Pt);
-                    _days[i].Number.Text = day.Day.ToString("00", CultureInfo.InvariantCulture);
-                }
-                _displayedDate = today;
-            }
-            var e = Svc.Calendar.Next();
-            if (e == null)
-            {
-                _next.Text = "Sem agenda hoje";
-                _sub.Text = "";
-            }
-            else
-            {
-                _next.Text = e.Title;
-                _sub.Text = (e.Start.Date == today ? "hoje" : e.Start.ToString("dd/MM", AyaKit.Pt)) + (e.AllDay ? "" : " · " + e.Start.ToString("HH:mm", AyaKit.Pt));
-            }
-        }
     }
 }

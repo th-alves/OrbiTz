@@ -90,7 +90,7 @@ public static class AyaKit
         return b;
     }
 
-    /// <summary>Barra superior padrão das seções: ícone e título à esquerda; ações próprias antes do alfinete.</summary>
+    /// <summary>Barra superior padrão das seções: marca, alfinete e título à esquerda; ações próprias antes da data.</summary>
     public static AyaHeader Header(string icon, string title, params UIElement[] extraRight) =>
         new("", TitleLeft(icon, title), extraRight);
 
@@ -132,9 +132,9 @@ public static class AyaKit
 }
 
 /// <summary>
-/// Barra superior das páginas: à esquerda o título (ou um elemento próprio, como a pílula do Início); à direita
-/// a cápsula da bateria (só em PC com bateria), a data, o relógio, o botão de fixar a ilha e a marca do app. O relógio só corre entre Start/Stop
-/// (a página chama em Shown/Hidden), então página fechada não acorda a UI.
+/// Barra superior das páginas: à esquerda a marca do app, o botão de fixar a ilha, o lápis (só no Início) e o título;
+/// à direita as ações da página, a data, o relógio e a cápsula da bateria (só em PC com bateria). O relógio só corre
+/// entre Start/Stop (a página chama em Shown/Hidden), então página fechada não acorda a UI.
 /// </summary>
 public sealed class AyaHeader : Grid
 {
@@ -142,6 +142,13 @@ public sealed class AyaHeader : Grid
     readonly BatteryPill _level = new();
     readonly Border _battery;
     readonly Button _pin;
+    readonly StackPanel _left = new()
+    {
+        Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+        HorizontalAlignment = HorizontalAlignment.Left
+    };
+    Button? _edit;
+    bool _editing;
     readonly DispatcherTimer _t = new();
     bool _active;
     Action<SettingsChange>? _onSettings;
@@ -153,30 +160,17 @@ public sealed class AyaHeader : Grid
         ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         _title = K.T(title, K.CompactTitleSize, K.Fg, true);
-        var leftHost = new Grid { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
-        leftHost.Children.Add(left ?? _title);
-        Children.Add(leftHost);
-
-        var right = new StackPanel
+        // A marca é a entrada das Configurações. O alvo tem 26 e a margem devolve o desenho ao lugar que ele tinha sozinho.
+        var brand = new Button
         {
-            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Right
+            Style = K.Ghost, Width = 26, Height = 26, Padding = new Thickness(0), Tag = new CornerRadius(8),
+            Margin = new Thickness(-3, 0, -3, 0), Cursor = Cursors.Hand, Content = SettingsWindow.LogoMark(20, 5),
+            ToolTip = "Abrir configurações"
         };
-        _battery = new Border
-        {
-            Child = _level, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center,
-            Padding = new Thickness(2), Margin = new Thickness(0, 0, K.Gap / 2 - 2, 0)
-        };
-        right.Children.Add(_battery);
-        _date = K.T("", 12, K.Dim).Vc();
-        right.Children.Add(_date);
-        _clock = K.Num("", 13, K.Fg).M(14, 0, 0, 0).Vc();
-        right.Children.Add(_clock);
-        foreach (var e in extraRight)
-        {
-            if (e is FrameworkElement fe) fe.VerticalAlignment = VerticalAlignment.Center;
-            right.Children.Add(e);
-        }
+        FK.Accessible(brand, "Abrir configurações");
+        Interaction.Press(brand);
+        brand.Click += (_, _) => IslandWindow.Instance?.OpenSettings(null);
+        _left.Children.Add(brand);
         _pin = new Button
         {
             Style = K.Ghost, Width = 26, Height = 26, Padding = new Thickness(0), Tag = new CornerRadius(13),
@@ -190,11 +184,69 @@ public sealed class AyaHeader : Grid
             Settings.Apply(SettingsChange.Behavior);
             SyncPin();
         };
-        right.Children.Add(_pin);
-        right.Children.Add(SettingsWindow.LogoMark(20, 5).M(10, 0, 0, 0).Vc());
+        _left.Children.Add(_pin);
+        // Sem título (Mídia e Início) a esquerda termina no alfinete.
+        var name = left ?? (title.Length > 0 ? _title : null);
+        if (name != null)
+        {
+            if (name is FrameworkElement named) named.Margin = new Thickness(K.Gap / 2, 0, 0, 0);
+            _left.Children.Add(name);
+        }
+        Children.Add(_left);
+
+        var right = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        foreach (var e in extraRight)
+        {
+            if (e is FrameworkElement fe) fe.VerticalAlignment = VerticalAlignment.Center;
+            right.Children.Add(e);
+        }
+        _date = K.T("", 12, K.Dim).Vc();
+        if (extraRight.Length > 0) _date.Margin = new Thickness(K.Gap * 0.75, 0, 0, 0);
+        right.Children.Add(_date);
+        _clock = K.Num("", 13, K.Fg).M(14, 0, 0, 0).Vc();
+        right.Children.Add(_clock);
+        _battery = new Border
+        {
+            Child = _level, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Center,
+            Padding = new Thickness(2), Margin = new Thickness(K.Gap / 2 - 2, 0, 0, 0)
+        };
+        right.Children.Add(_battery);
         Children.Add(right.At(col: 1));
         SyncPin();
         SyncBattery(false);
+    }
+
+    /// <summary>Lápis ao lado do alfinete (só o Início usa).</summary>
+    public void AddEdit(Action edit)
+    {
+        if (_edit != null) return;
+        _edit = new Button
+        {
+            Style = K.Ghost, Width = 26, Height = 26, Padding = new Thickness(0), Tag = new CornerRadius(13),
+            Margin = new Thickness(K.Gap / 4, 0, 0, 0), Cursor = Cursors.Hand
+        };
+        FK.Focusable(_edit, null);
+        Interaction.Press(_edit);
+        _edit.Click += (_, _) => edit();
+        _left.Children.Insert(2, _edit);
+        SetEditing(false);
+    }
+
+    public void FocusEdit() => _edit?.Focus();
+
+    public void SetEditing(bool on)
+    {
+        if (_edit == null) return;
+        _editing = on;
+        _edit.Content = Ico.Make(on ? "check" : "pen", 14, on ? K.Accent : K.Faint, 1.8);
+        string name = on ? "Concluir edição" : "Editar widgets do Início";
+        // A dica só ensina o atalho quando ele está valendo (outro programa pode ter ficado com a combinação).
+        _edit.ToolTip = Hotkeys.StateOf(Hotkeys.Toggle) == HotkeyState.Active ? $"{name} ({Settings.Current.ToggleHotkey.Replace("Space", "Espaço")})" : name;
+        AutomationProperties.SetName(_edit, name);
     }
 
     public void SetTitle(string t) => _title.Text = t;
@@ -206,6 +258,7 @@ public sealed class AyaHeader : Grid
     {
         if (_active) return;
         _active = true;
+        SetEditing(_editing);        // o atalho citado na dica pode ter mudado com a página fechada
         Tick();
         _t.Tick += OnTick; _t.Start();
         _onSettings = _ => { SyncPin(); SyncBattery(false); };

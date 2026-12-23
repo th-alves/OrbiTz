@@ -103,6 +103,12 @@ OrbiTz.exe --shot shots --state expanded --page ai --live-agents      # agentes 
 OrbiTz.exe --bench 10 --expanded --animate --gate                     # com animações, mesmo desligadas no Windows
 OrbiTz.exe --shot shots --state expanded --page media --battery 15    # anel da bateria: 0 a 100, 80+ (carregando) ou none (PC sem bateria)
 OrbiTz.exe --shot shots --cycle shots --offscreen --cover --anim elastic --motion expressive --collapse smooth   # abrir, trocar de página e recolher, quadro a quadro
+OrbiTz.exe --shot shots --state expanded --page home --tiles diario:timer,sound   # widgets do Início escolhidos (ou trabalho:…), sem gravar
+OrbiTz.exe --shot shots --state expanded --page home --edit [galeria]  # Início em edição, ou com a galeria aberta
+OrbiTz.exe --shot shots --state expanded --look liquid --behind claro --opacity 85   # vidro sobre fundo claro, escuro ou foto
+OrbiTz.exe --shot shots --glass-live                                  # tela real: minimizar a janela de trás não a deixa no vidro
+OrbiTz.exe --shot shots --home-edit                                   # tela real: atalho de edição do Início, Esc e a marca que abre os ajustes
+OrbiTz.exe --shot shots --hop [--open]                                # tela real: chiclete na troca Clássico/Flutuante
 OrbiTz.exe --shot shots --matrix --state expanded     # 4 DPIs x Clássico/Flutuante = 8 PNGs + relatório
 ```
 
@@ -170,7 +176,7 @@ a Etapa 47, também os próprios ícones da barra, dentro da ilha. O que as dife
   acende o vizinho como destino e rola a lista perto das bordas. O `AllowDrop` mora aqui, não no item — sem ele o WPF
   entrega o arraste ao painel de trás (que só aceita arquivos) e o cursor vira o sinal de bloqueio.
 - `DragList.DragSource` é o que faltava para um item que também é botão: o arraste só começa depois de 6 px, então
-  clicar continua clicando. Na barra da ilha vale no modo de edição (`Ctrl+Alt+Espaço`), com ↑/↓ movendo o ícone em
+  clicar continua clicando. Na barra da ilha vale no modo "Editar cartões" (menu da ilha ou `Ctrl+K`), com ↑/↓ movendo o ícone em
   foco e um "Desfazer" na barra de edição; o índice do arraste conta só os ícones visíveis, e os módulos desligados
   não andam.
 - A matemática do índice existe uma vez em `Core/Ordering` (`Resolve`/`Swap`/`MoveTo`); `Modules` e `HomeWidgets`

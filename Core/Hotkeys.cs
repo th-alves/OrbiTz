@@ -13,6 +13,9 @@ public static class Hotkeys
 {
     public const string Toggle = "toggle", Dictation = "dictation", Capture = "capture";
 
+    /// <summary>Fixos: medidor de quadro e "Trazer a ilha de volta". Os Ajustes mostram este mesmo texto.</summary>
+    public const string Stats = "Ctrl+Shift+M", Rescue = "Ctrl+Alt+Home";
+
     static readonly Dictionary<string, HotkeyState> States = new();
     static readonly HashSet<(uint Mod, uint Vk)> Taken = new();
 

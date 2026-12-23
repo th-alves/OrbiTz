@@ -99,7 +99,7 @@ public sealed class ShelfPage : PollingPage
         bool compact = width < 560;
         SetCompact(_tabShelf, _tabShelfText, compact);
         SetCompact(_tabFiles, _tabFilesText, compact);
-        _header.ShowDate(width >= 450);
+        _header.ShowDate(width >= 800);     // com a data, o seletor de abas chegaria ao centro, sob os olhos
     }
 
     static void SetCompact(Button b, TextBlock text, bool compact)
