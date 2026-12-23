@@ -304,6 +304,7 @@ public static class Tz
         public const int Sparks = 22;
         public const double SparkLife = .7, SparkSpeed = 420, Drag = 5, Gravity = 90;
         public const double Pace = 1 / 30d;      // contagem do tempo restante
+        public const double Meet = .05;          // fim da contagem em que a luz apaga onde as pontas se encontram
         public const double Refill = .35;        // a luz volta a encher quando o mouse segura o balão
         public const double Linger = 2;          // tempo que o balão ainda fica depois que o mouse sai (s)
     }

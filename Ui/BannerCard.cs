@@ -204,7 +204,7 @@ internal sealed class BannerCard : Grid, IFrameSink
         _left = 1;
     }
 
-    /// <summary>A luz do contorno encolhe até o ícone em <paramref name="seconds"/>. Durante a entrada ela primeiro fecha a volta.</summary>
+    /// <summary>A luz do contorno fecha dos dois lados até o meio do balão em <paramref name="seconds"/>. Durante a entrada ela primeiro fecha a volta.</summary>
     public void Countdown(double seconds)
     {
         double wait = _moving ? Math.Clamp(BannerIntro.Impact + Tz.Banner.EdgeTime - _time, 0, seconds / 2) : 0;
@@ -350,17 +350,26 @@ internal sealed class BannerCard : Grid, IFrameSink
         }
     }
 
+    /// <summary>
+    /// Trecho aceso do contorno e a fração dele. Na entrada nasce embaixo do ícone e cresce para os dois lados; na contagem
+    /// as pontas andam juntas e se encontram no meio do pé do balão. Com a volta fechada os dois desenhos são o mesmo.
+    /// </summary>
+    internal (double From, double To, double Part) Light()
+    {
+        double len = Path.Length, grown = BannerIntro.Edge(_time), f = grown * _left;
+        double anchor = Path.Nearest(new Point(grown < 1 ? Target.X : Middle, High));
+        return Path.Closed ? (anchor - len / 2 * f, anchor + len / 2 * f, f) : (anchor * (1 - f), anchor + (len - anchor) * f, f);
+    }
+
     void DrawFront(DrawingContext dc)
     {
         double len = Path.Length;
         if (_opacity <= 0 || len <= 0) return;
-        double f = BannerIntro.Edge(_time) * _left;
+        var (from, to, f) = Light();
         if (f > .002)
         {
-            // Nasce no contorno logo abaixo do ícone e cresce para os dois lados; a contagem faz o caminho de volta.
-            double anchor = Path.Nearest(new Point(Target.X, High)), from, to;
-            if (Path.Closed) { from = anchor - len / 2 * f; to = anchor + len / 2 * f; }
-            else { from = anchor * (1 - f); to = anchor + (len - anchor) * f; }
+            // As pontas se encontram e a luz apaga ali, em vez de sumir num quadro só.
+            dc.PushOpacity(Math.Clamp(_left / Tz.Banner.Meet, 0, 1));
             if (_trackOld) { _trackOld = false; using var line = _track.Open(); Path.Trace(line, 0, len); }
             dc.DrawGeometry(null, _ink.Track, _track);
             using (var ctx = _lit.Open()) Path.Trace(ctx, from, to);
@@ -373,6 +382,7 @@ internal sealed class BannerCard : Grid, IFrameSink
                 Tip(dc, Path.At(from)); Tip(dc, Path.At(to));
                 dc.Pop();
             }
+            dc.Pop();
         }
         if (_moving && !_quiet && BannerIntro.Gleam(_time) is > 0 and var g)
         {
