@@ -811,4 +811,10 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Verificado:** troca de `TzIsland.exe` por `OrbiTz.exe` com o `Update.exe` numa cópia portátil da 4.3.0.
 - ✅ **Repositório renomeado para `th-alves/OrbiTz`:** links trocados; a 4.3.0 chega pelo redirecionamento do GitHub.
 - ✅ **Instalação real da 4.3.0 atualizada com um pacote local:** atalho, item em Aplicativos, início com o Windows e dados conferidos.
-- ⚠️ **Não verificado:** download pelo feed do GitHub e volta para a 4.3.0. Falta subir a versão para publicar.
+- ⚠️ **Não verificado:** download pelo feed do GitHub e volta para a 4.3.0.
+
+## Etapa 94 — Versão 4.4.0 (OrbiTz)
+
+- ✅ **Versão 4.4.0 no `OrbiTz.csproj`**, com a Etapa 93: é a primeira com o nome novo.
+- ✅ **`release.ps1` esvazia `publish\` antes de gerar:** sobras de builds antigas iam no pacote (253 arquivos na 4.3.0), e um `TzIsland.exe` ali impediria a migração dos dados. O pacote cheio cai de 181 MB para 106 MB.
+- ⚠️ **Falta depois de publicar:** atualizar uma 4.3.0 pelo feed do GitHub.
