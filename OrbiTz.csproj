@@ -10,7 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>OrbiTz</AssemblyName>
     <RootNamespace>OrbiTz</RootNamespace>
-    <Version>4.4.0</Version>
+    <Version>4.5.0</Version>
     <Product>OrbiTz</Product>
     <AssemblyTitle>OrbiTz</AssemblyTitle>
     <Description>Dynamic Island para Windows</Description>

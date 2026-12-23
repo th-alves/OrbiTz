@@ -831,3 +831,8 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Ctrl+Alt+Home traz a ilha de volta:** o app registrava Ctrl+Shift+Home, então o atalho prometido não respondia e o de seleção de texto parava em todos os programas. A combinação agora mora só em `Hotkeys.Rescue`.
 - ✅ **Chiclete na troca Clássico/Flutuante (`StyleHop`):** a ilha descola ou gruda de verdade. Harness `--hop [--open]`.
 - ⚠️ **Não verificado:** edição com o mouse de verdade (o teste aperta os botões por código); troca de formato em dois monitores com DPIs diferentes.
+
+## Etapa 96 — Versão 4.5.0
+
+- ✅ **Versão 4.5.0 no `OrbiTz.csproj`**, com a Etapa 95.
+- ⚠️ **Falta depois de publicar:** instalar em outro computador e atualizar uma 4.4.0 pelo feed do GitHub.
