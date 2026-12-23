@@ -1,44 +1,157 @@
 namespace TzIsland;
 
-/// <summary>Olhos espelhados em uma caixa de 54 × 18, brancos e sem pupilas. A ilha controla a pose.</summary>
-internal sealed class BlinkEyes : FrameworkElement
+/// <summary>
+/// Desenhista dos dois olhos malvados: lâminas brancas, sem pupila, presas a um rosto esférico (<see cref="EyeBall"/>),
+/// com um halo de brasa na cor de acento. Serve à ilha (<see cref="BlinkEyes"/>) e à bolinha do cometa
+/// (<see cref="CometStage"/>). Cada olho é uma geometria fixa de três Béziers cujos pontos são reescritos; o giro e a
+/// expressão vão nos próprios pontos, sem Transform. Nada de figura, pincel, caneta ou lista novos por quadro.
+/// </summary>
+internal sealed class EyeInk
 {
-    const double DesignWidth = 54, DesignHeight = 18;
-    readonly PathGeometry _eyes = new();
-    double _openness = 1;
-    double _gaze;
-    double _happy;
-    double _squint, _down;
+    // Brasa: o próprio contorno riscado do traço mais largo ao mais fino, sempre fraco. Somados, eles caem do acento vivo
+    // junto do branco até nada, abraçando a lâmina; uma mancha redonda sobrava só em cima da sobrancelha.
+    static readonly double[] EmberWidth = [10, 7.4, 5.2, 3.4, 2.2];     // DIP na escala 1; metade fica por dentro do olho
+    static readonly double[] EmberAlpha = [0.05, 0.08, 0.12, 0.17, 0.24];
+    const double EmberShut = 0.45;   // fração do brilho que sobra com o olho fechado
+    const double EmberOpen = 0.85;   // aberto normal; o resto é reserva do arregalado e da risada
 
-    public BlinkEyes()
+    // Canetas por centésimo de escala, criadas uma vez: a bolinha do cometa pulsa e não pode gerar caneta por quadro.
+    static readonly Pen?[] Edges = new Pen?[201];
+    static readonly Pen[]?[] Embers = new Pen[]?[201];
+    static Color _emberColor;
+
+    readonly PathGeometry[] _shapes = new PathGeometry[2];
+    readonly PathFigure[] _figures = new PathFigure[2];
+    readonly BezierSegment[][] _segments = new BezierSegment[2][];
+
+    public EyeInk()
     {
-        IsHitTestVisible = false;
         for (int side = 0; side < 2; side++)
         {
-            var figure = new PathFigure { IsClosed = true };
-            figure.Segments.Add(new BezierSegment());
-            figure.Segments.Add(new BezierSegment());
-            figure.Segments.Add(new BezierSegment());
-            _eyes.Figures.Add(figure);
+            _figures[side] = new PathFigure { IsClosed = true };
+            _segments[side] = new BezierSegment[3];   // sobrancelha, barriga e lado de fora
+            for (int i = 0; i < 3; i++) _figures[side].Segments.Add(_segments[side][i] = new BezierSegment());
+            _shapes[side] = new PathGeometry();
+            _shapes[side].Figures.Add(_figures[side]);
         }
     }
 
-    /// <param name="openness">0 fechado a 1 aberto (até 1,4 nos olhos assustados).</param>
-    /// <param name="gaze">-1 esquerda a 1 direita.</param>
-    /// <param name="happy">1 desenha os olhos fechados em arco para cima.</param>
-    /// <param name="squint">1 estreita um dos olhos (desconfiado).</param>
-    public void SetPose(double openness, double gaze = 0, double happy = 0, double squint = 0, double down = 0)
+    /// <summary>Desenha o par em volta do centro do rosto. Parâmetros como em <see cref="EyeBall.Contour"/>.</summary>
+    /// <param name="squeeze">Aperto só na horizontal, para a tinta caber num elemento estreito.</param>
+    public void Draw(DrawingContext dc, double faceX, double faceY, double lookX, double lookY, double openness,
+        double happy, double squint, double scale, double squeeze = 1)
     {
-        if (!double.IsFinite(down) || !double.IsFinite(openness) || !double.IsFinite(gaze) || !double.IsFinite(happy) || !double.IsFinite(squint)) return;
+        Span<Point> points = stackalloc Point[EyeBall.Points];
+        double wide = Math.Clamp((openness - 1) / 0.4, 0, 1);
+        double glow = Math.Min(1, EmberShut + (EmberOpen - EmberShut) * Math.Clamp(openness, 0, 1)
+            + (1 - EmberOpen) * Math.Max(wide, happy));
+        for (int side = 0; side < 2; side++)
+        {
+            EyeBall.Contour(side, lookX, lookY, openness, happy, squint, points);
+            for (int i = 0; i < EyeBall.Points; i++)
+                points[i] = new Point(faceX + points[i].X * scale * squeeze, faceY + points[i].Y * scale);
+            Shape(side, points);
+        }
+
+        // As duas brasas antes dos dois olhos: a de um não pode tingir o branco do outro.
+        dc.PushOpacity(glow);
+        foreach (var pen in Ember(scale))
+            for (int side = 0; side < 2; side++) dc.DrawGeometry(null, pen, _shapes[side]);
+        dc.Pop();
+
+        var edge = Edge(scale);
+        for (int side = 0; side < 2; side++) dc.DrawGeometry(K.White, edge, _shapes[side]);
+    }
+
+    void Shape(int side, ReadOnlySpan<Point> p)
+    {
+        _figures[side].StartPoint = p[0];
+        var s = _segments[side];
+        for (int i = 0; i < 3; i++)
+        {
+            s[i].Point1 = p[1 + 3 * i];
+            s[i].Point2 = p[2 + 3 * i];
+            s[i].Point3 = p[3 + 3 * i];
+        }
+    }
+
+    /// <summary>Traço branco de junta redonda: é ele que arredonda de leve as pontas da lâmina.</summary>
+    static Pen Edge(double scale)
+    {
+        int level = Level(scale);
+        if (Edges[level] is { } pen) return pen;
+        pen = new Pen(K.White, Tz.Eyes.Edge * level / 100.0) { LineJoin = PenLineJoin.Round };
+        pen.Freeze();
+        return Edges[level] = pen;
+    }
+
+    /// <summary>Canetas da brasa no acento vivo; só são refeitas quando o acento muda.</summary>
+    static Pen[] Ember(double scale)
+    {
+        var accent = K.Accent.Color;
+        if (accent != _emberColor)
+        {
+            _emberColor = accent;
+            Array.Clear(Embers);
+        }
+        int level = Level(scale);
+        if (Embers[level] is { } pens) return pens;
+        var vivid = CometStage.Vivid(accent);
+        pens = new Pen[EmberWidth.Length];
+        for (int i = 0; i < pens.Length; i++)
+        {
+            var brush = new SolidColorBrush(Color.FromArgb((byte)Math.Round(255 * EmberAlpha[i]), vivid.R, vivid.G, vivid.B));
+            brush.Freeze();
+            pens[i] = new Pen(brush, EmberWidth[i] * level / 100.0) { LineJoin = PenLineJoin.Round };
+            pens[i].Freeze();
+        }
+        return Embers[level] = pens;
+    }
+
+    static int Level(double scale) => Math.Clamp((int)Math.Round(scale * 100), 1, Edges.Length - 1);
+}
+
+/// <summary>
+/// Os olhos da ilha: duas lâminas brancas malvadas, sem pupilas, num rosto esférico centrado no elemento. Olhar para um
+/// lado gira o rosto, então o par anda, encurta e inclina junto. Cabe numa caixa de 54 × 18 e encolhe nas menores; a
+/// ilha controla a pose.
+/// </summary>
+internal sealed class BlinkEyes : FrameworkElement
+{
+    const double DesignWidth = 54, DesignHeight = 18;
+    const double LowStrip = 0.9;    // faixa mais baixa que o desenho (aberta, 12): encolhe para sobrar curso vertical
+    const double MaxRoom = 6;       // curso vertical máximo (escala 1): olhar para baixo não joga o par na borda
+    const double GrinReach = 0.4;   // a ponta da risada passa isto da meia largura aberta (DIP na escala 1)
+    readonly EyeInk _ink = new();
+    double _openness = 1;
+    double _lookX, _lookY;
+    double _happy, _squint;
+
+    /// <summary>
+    /// Quanto a tinta pode passar do elemento em cima e embaixo (DIP), onde há espaço vazio em volta. Sem essa folga, na
+    /// faixa da ilha aberta os olhos enchem a altura e não sobra curso para olhar para cima, para baixo nem arregalar.
+    /// </summary>
+    public double Overhang { get; init; }
+
+    public BlinkEyes() => IsHitTestVisible = false;
+
+    /// <param name="openness">0 fechado a 1 aberto (até 1,4 nos olhos assustados).</param>
+    /// <param name="lookX">-1 esquerda a 1 direita.</param>
+    /// <param name="happy">1 desenha a risada malvada: a pálpebra de baixo sobe.</param>
+    /// <param name="squint">1 estreita um dos olhos (desconfiado).</param>
+    /// <param name="lookY">-1 cima a 1 baixo.</param>
+    public void SetPose(double openness, double lookX = 0, double happy = 0, double squint = 0, double lookY = 0)
+    {
+        if (!double.IsFinite(openness) || !double.IsFinite(lookX) || !double.IsFinite(happy) || !double.IsFinite(squint) || !double.IsFinite(lookY)) return;
         openness = Math.Clamp(openness, 0, 1.4);
-        gaze = Math.Clamp(gaze, -1, 1);
+        lookX = Math.Clamp(lookX, -1, 1);
+        lookY = Math.Clamp(lookY, -1, 1);
         happy = Math.Clamp(happy, 0, 1);
         squint = Math.Clamp(squint, 0, 1);
-        down = Math.Clamp(down, 0, 1);
-        if (_down == down && _openness == openness && _gaze == gaze && _happy == happy && _squint == squint) return;
-        _down = down;
+        if (_openness == openness && _lookX == lookX && _lookY == lookY && _happy == happy && _squint == squint) return;
         _openness = openness;
-        _gaze = gaze;
+        _lookX = lookX;
+        _lookY = lookY;
         _happy = happy;
         _squint = squint;
         InvalidateVisual();
@@ -46,42 +159,25 @@ internal sealed class BlinkEyes : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
-        double scale = Math.Min(1, Math.Min(RenderSize.Width / DesignWidth, RenderSize.Height / DesignHeight));
+        double width = RenderSize.Width, height = RenderSize.Height;
+        double scale = Math.Min(1, Math.Min(width / DesignWidth, height / DesignHeight));
         if (scale <= 0) return;
-        // Reserve espaço para virar mesmo quando o relógio divide a ilha com mídia.
-        double turn = _gaze * Math.Min(1, _openness);
-        double halfWidth = RenderSize.Width / 2;
-        double shift = Math.Min(7 * scale, halfWidth - 23 * scale) * turn;
-        double span = Math.Min(scale, (halfWidth - Math.Abs(shift)) / 27);
-        double cx = halfWidth + shift, cy = RenderSize.Height / 2 + scale * _down * 1.5;
-        double arch = _happy * 3.2;                 // arco feliz: sobe o meio do olho fechado (∩)
-        for (int side = 0; side < 2; side++)
-        {
-            double direction = side == 0 ? -1 : 1;
-            // O olho oposto estreita enquanto o outro conduz o olhar; "desconfiado" estreita o olho direito.
-            // A surpresa arredonda a pálpebra superior sem ultrapassar a caixa de desenho.
-            double lift = Math.Max(0, _openness - 1) * 2.5;
-            double opening = Math.Min(1, _openness) * (1 - .24 * Math.Max(0, -direction * turn) - _squint * (side == 1 ? .55 : 0));
-            Point P(double x, double closed, double open) =>
-                new(cx + direction * span * x,
-                    cy + scale * (closed + opening * (open - closed)
-                                  - arch * Math.Sin(Math.PI * Math.Clamp((27 - x) / 24, 0, 1))));
+        if (height < DesignHeight) scale *= LowStrip;
+        // O olho aberto (2 × 9,55) é um pouco mais alto que a caixa de 18: nunca passa do elemento.
+        scale = Math.Min(scale, height / (2 * Tz.Eyes.HalfHeight));
 
-            var figure = _eyes.Figures[side];
-            var upper = (BezierSegment)figure.Segments[0];
-            var inner = (BezierSegment)figure.Segments[1];
-            var outer = (BezierSegment)figure.Segments[2];
-            figure.StartPoint = P(27, 0, -9);
-            upper.Point1 = P(20, -0.7, -6 - 3 * lift);
-            upper.Point2 = P(8, -0.7, 1 - 7 * lift);
-            upper.Point3 = P(3, 0, 5);
-            inner.Point1 = P(6, 0.4, 7.5);
-            inner.Point2 = P(10, 0.5, 9);
-            inner.Point3 = P(14, 0.5, 9);
-            outer.Point1 = P(23, 0.5, 9);
-            outer.Point2 = P(27, 0.3, 2);
-            outer.Point3 = figure.StartPoint;
-        }
-        dc.DrawGeometry(K.White, null, _eyes);
+        // Arregalado só até onde a altura deixa: a meia altura vai de HalfHeight (1) a WideHeight (1,4).
+        double extra = Tz.Eyes.WideHeight - Tz.Eyes.HalfHeight;
+        double limit = 1 + 0.4 * Math.Clamp(((height / 2 + Overhang) / scale - Tz.Eyes.HalfHeight) / extra, 0, 1);
+        double open = Math.Min(_openness, limit), wide = Math.Max(0, open - 1) / 0.4;
+        double half = Tz.Eyes.HalfHeight + extra * wide;
+        double room = Math.Clamp(height / 2 + Overhang - half * scale, 0, MaxRoom * scale);
+        double lookY = _lookY * EyeBall.Rise(room, scale);
+
+        // Com o relógio dividindo a ilha com mídia a largura aperta: o par se comprime para a tinta não sair dela.
+        // A ponta arregalada passa 1 DIP da meia largura aberta, e a da risada um pouco menos.
+        double reach = (EyeBall.Reach(_lookX) + Math.Max(wide, GrinReach * _happy)) * scale;
+        double squeeze = reach > width / 2 ? width / 2 / reach : 1;
+        _ink.Draw(dc, width / 2, height / 2, _lookX, lookY, open, _happy, _squint, scale, squeeze);
     }
 }

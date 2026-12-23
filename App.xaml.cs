@@ -512,6 +512,21 @@ public partial class App : Application
         // --bond: descolar/grudar na borda da tela, quadro a quadro, sem mexer no mouse.
         if (args.Contains("--bond")) { RunBond(shot.Dir, args.Contains("--open")); return; }
 
+        // --eyes: folha dos olhos da pílula (olhares, abertura e expressões), offscreen.
+        if (args.Contains("--eyes"))
+        {
+            int code = 0;
+            try
+            {
+                var (path, blank) = Shot.EyesSheet(shot.Dir, shot.EffectiveScale);
+                Console.WriteLine($"olhos: {path} · células sem tinta {blank}");
+                if (blank > 0) code = 1;
+            }
+            catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex); code = 1; }
+            ExitHarness(code);
+            return;
+        }
+
         // --comet: abertura com cometa, offscreen (folhas de contato) ou, com --live, na tela de verdade.
         if (args.Contains("--comet"))
         {
@@ -822,7 +837,8 @@ public partial class App : Application
 
     /// <summary>
     /// Abertura com cometa quadro a quadro, offscreen e determinística: PNG a cada 1/30 s e uma folha de contato por
-    /// fundo. A pílula é de mentira, mas nasce na batida com a escala da mola real, ligada ao palco.
+    /// fundo. A pílula é de mentira, mas nasce na batida com a escala da mola real, ligada ao palco; os olhos dela
+    /// acordam na batida (--no-eyes tira a bolinha do voo e os olhos da pílula).
     /// </summary>
     void RunCometSheet(Shot.Args shot, string[] args)
     {
@@ -839,23 +855,28 @@ public partial class App : Application
             var (rx, ry) = CometIntro.Orbit(1920, 1080, 960, cy, intensity);
             var (half, below) = CometIntro.Extent(rx, ry);
             double w = Math.Ceiling(2 * half), h = Math.Ceiling(cy + below);
+            bool withEyes = !args.Contains("--no-eyes");
             var shape = new CometShape(pw, ph, classic ? 0 : radius, radius);
             Directory.CreateDirectory(shot.Dir);
 
             foreach (var (name, from, to, ink) in new[] { ("escuro", "#0E1116", "#232A36", Colors.White), ("claro", "#DCE6F2", "#F4EADF", Colors.Black) })
             {
                 var island = new ScaleTransform(1, 1);
-                var stage = new CometStage(w, h, new System.Windows.Point(w / 2, cy), rx, ry, shape, intensity, K.Accent.Color)
+                var stage = new CometStage(w, h, new System.Windows.Point(w / 2, cy), rx, ry, shape, intensity, K.Accent.Color, watcher: withEyes)
                 {
                     Island = island
                 };
+                var eyes = withEyes ? new BlinkEyes { Opacity = 0 } : null;
+                // Os olhos duram mais que o impacto: a folha vai até o que terminar por último.
+                double total = withEyes ? Math.Max(stage.Total, stage.Flight + Tz.Blink.Length(EyeMood.Wake)) : stage.Total;
                 var pill = new System.Windows.Controls.Border
                 {
                     Width = pw, Height = ph, Background = System.Windows.Media.Brushes.Black,
                     CornerRadius = new CornerRadius(shape.TopRadius, shape.TopRadius, radius, radius),
                     HorizontalAlignment = System.Windows.HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
                     Margin = new Thickness((w - pw) / 2, top, 0, 0),
-                    RenderTransformOrigin = new System.Windows.Point(0.5, 0), RenderTransform = island
+                    RenderTransformOrigin = new System.Windows.Point(0.5, 0), RenderTransform = island,
+                    Child = eyes
                 };
                 var root = new System.Windows.Controls.Grid
                 {
@@ -871,14 +892,20 @@ public partial class App : Application
                     var (sx, sy, opacity) = CometIsland(time - stage.Flight, intensity);
                     island.ScaleX = sx; island.ScaleY = sy;
                     pill.Opacity = opacity;
+                    if (eyes != null)
+                    {
+                        var (open, alpha, gaze, happy, squint) = Tz.Blink.Sample(EyeMood.Wake, time - stage.Flight);
+                        eyes.SetPose(open, gaze, happy, squint);
+                        eyes.Opacity = alpha;
+                    }
                     stage.Render(time);
                     root.UpdateLayout();
                     return Shot.Rasterize(root, w, h, scale);
                 }
 
-                int frames = (int)Math.Ceiling(stage.Total * 30);
+                int frames = (int)Math.Ceiling(total * 30);
                 for (int i = 0; i <= frames; i++)
-                    Shot.SavePng(Frame(Math.Min(i / 30.0, stage.Total)), Path.Combine(shot.Dir, $"{name}-{i:000}.png"));
+                    Shot.SavePng(Frame(Math.Min(i / 30.0, total)), Path.Combine(shot.Dir, $"{name}-{i:000}.png"));
 
                 // 12 instantes do voo (o último é a batida) e 12 depois dela, mais juntos no começo.
                 var cells = new List<(System.Windows.Media.Imaging.BitmapSource, string)>();
@@ -889,11 +916,11 @@ public partial class App : Application
                 }
                 for (int i = 1; i <= 12; i++)
                 {
-                    double u = i / 12.5, s = (stage.Total - stage.Flight) * u * u;
+                    double u = i / 12.5, s = (total - stage.Flight) * u * u;
                     cells.Add((Frame(stage.Flight + s), $"{(stage.Flight + s) * 1000:0} ms · batida +{s * 1000:0}"));
                 }
                 Shot.ContactSheet(cells, Path.Combine(shot.Dir, $"folha-{name}.png"), 480, 4, ink);
-                Console.WriteLine($"comet {name}: voo {stage.Flight:0.00} s · total {stage.Total:0.00} s · {frames + 1} quadros · {w:0}x{h:0} DIP a {scale:0.##}x");
+                Console.WriteLine($"comet {name}: voo {stage.Flight:0.00} s · total {total:0.00} s · {frames + 1} quadros · {w:0}x{h:0} DIP a {scale:0.##}x");
             }
         }
         catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex); code = 1; }
@@ -909,6 +936,7 @@ public partial class App : Application
         var intensity = Enum.TryParse<MotionIntensity>(Val("--intensity"), true, out var parsed) ? parsed : MotionIntensity.Natural;
         Settings.Current.MotionIntensity = intensity;
         Settings.Current.Animations = true;
+        Settings.Current.EyesEnabled = !args.Contains("--no-eyes");
         if (Val("--accent") is { } accent) Settings.Current.AccentId = K.SetAccent(accent);
         else K.SetAccent(Settings.Current.AccentId);
         return intensity;
@@ -971,8 +999,11 @@ public partial class App : Application
             {
                 var limit = System.Diagnostics.Stopwatch.StartNew();
                 while (Comets() > 0 && limit.ElapsedMilliseconds < 8000) await Task.Delay(50);
-                await Task.Delay(800);   // a mola da ilha assenta depois de a janela fechar
-                return Comets() == 0;
+                bool closed = Comets() == 0;
+                // A mola da ilha e o despertar dos olhos terminam depois de a janela fechar: a volta seguinte começa limpa.
+                while (MotionHost.SinksCount > 0 && limit.ElapsedMilliseconds < 8000) await Task.Delay(50);
+                await Task.Delay(300);
+                return closed;
             }
             int sinks = MotionHost.SinksCount;
             int half = (int)(CometIntro.Duration(intensity) * 500);
@@ -991,8 +1022,11 @@ public partial class App : Application
             Settings.RequestCometPreview();
             await Task.Delay(half);
             Verify(Comets() == 1, "o cometa está tocando no meio do voo");
+            while (Comets() > 0) await Task.Delay(20);
+            log.AppendLine("cometa: " + MotionStats.Line());
+            MotionStats.Reset();
             await Closed();
-            log.AppendLine(MotionStats.Line());
+            log.AppendLine("despertar: " + MotionStats.Line());
 
             Settings.RequestCometPreview();
             await Task.Delay(half);

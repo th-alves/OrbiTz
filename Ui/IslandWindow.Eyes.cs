@@ -82,13 +82,59 @@ public sealed partial class IslandWindow
         _pageHost.Margin = new Thickness(10, ShowTopEyes ? EyeBand : 6, 10, 10);
     }
 
-    void PaintTopEyes(double open = 1, double happy = 0, double squint = 0, double glance = 0)
+    // A brasa em volta dos olhos usa o acento: sem pose nova, só este aviso os repinta quando a cor muda.
+    void OnEyeAccent(object? sender, EventArgs e)
     {
-        double x = Math.Clamp(_lookX.Value + glance * .45, -1, 1), y = _lookY.Value;
-        _topEyes.SetPose(open * (1 + .1 * (1 - y)), x, happy, squint + .28 * Math.Abs(x), y);
+        _topEyes.InvalidateVisual();
+        _eyes.InvalidateVisual();
     }
 
-    bool CanBlink => !RenderOnly && IsVisible && !_asleep && (_st == St.Collapsed || _st == St.Expanded) && ShowTopEyes && !Game.QuietAnimations
+    // A esfera já encurta e inclina os olhos conforme o olhar; aqui só entram a expressão e a piscada natural.
+    // Olhar mais espiada param em Far, o mesmo alcance máximo de quem segue o cursor.
+    void PaintTopEyes(double open = 1, double happy = 0, double squint = 0, double glance = 0)
+    {
+        double x = Math.Clamp(_lookX.Value + glance * .45, -Tz.Eyes.Far, Tz.Eyes.Far);
+        double lid = _lidOn ? EyeBall.Lid(_lidTime) : 1;
+        _topEyes.SetPose(open * lid, x, happy, squint, _lookY.Value);
+    }
+
+    // ---- Piscada natural com a ilha aberta ----
+    // Agendada pelo vigia do cursor (200 ms) e desenhada no IFrameSink da janela; sem timer próprio.
+    long _lookMovedAt, _nextLid;   // 0 = olhar parado desde a abertura / piscada ainda não sorteada
+    double _lidTime;
+    bool _lidOn;
+
+    void TryLid()
+    {
+        long now = Environment.TickCount64;
+        if (now < _nextLid) return;
+        bool first = _nextLid == 0;
+        _nextLid = now + (long)((Tz.Eyes.BlinkMin + _rng.NextDouble() * Tz.Eyes.BlinkSpread) * 1000);
+        // Sem mouse por um tempo, param de piscar: cursor parado = zero quadros.
+        if (first || now - _lookMovedAt > Tz.Eyes.AwakeFor * 1000 || _st != St.Expanded || _blinking
+            || _pendingMood.HasValue || EyesQuiet || !CanBlink) return;
+        _lidTime = 0;
+        _lidOn = true;
+        MotionHost.Attach(this);
+    }
+
+    bool StepLid(double dt)
+    {
+        if (!_lidOn) return false;
+        _lidTime += dt;
+        _lidOn = CanBlink && _lidTime < Tz.Eyes.BlinkTime;
+        PaintTopEyes();
+        return _lidOn;
+    }
+
+    void CancelLid()
+    {
+        if (!_lidOn) return;
+        _lidOn = false;
+        if (!_blinking) MotionHost.Detach(this);
+    }
+
+    bool CanBlink => !RenderOnly && !_introOn && IsVisible && !_asleep && (_st == St.Collapsed || _st == St.Expanded) && ShowTopEyes && !Game.QuietAnimations
         && _phase == Phase.Settled && S.Animate
         && !_hudT.IsEnabled && _hud.Opacity <= .001 && (_st == St.Expanded || _live is not (Live.Agenda or Live.Download));
 
@@ -98,12 +144,24 @@ public sealed partial class IslandWindow
     void StartEyeMood(EyeMood mood, double target = double.NaN)
     {
         if (!CanBlink || _blinking) return;
-        _mood = _lastMood = mood;
+        _mood = mood;
+        // O despertar não entra no histórico: o sorteio e o cumprimento seguintes ficam como se não houvesse cometa.
+        if (mood != EyeMood.Wake) _lastMood = mood;
         _moodGaze = target;
+        _moodGazeY = 0;
+        _peekX = _peekY = _peekVx = _peekVy = 0;
         _moodSpeed = Tz.Blink.SpeedNow(DateTime.Now);
+        CancelLid();
         _blinking = true;
         _blinkTime = 0;
         MotionHost.Attach(this);
+    }
+
+    /// <summary>Depois da batida do cometa. O primeiro quadro (já fechado) é pintado aqui para o relógio não piscar na pílula.</summary>
+    void WakeEyes()
+    {
+        StartEyeMood(EyeMood.Wake);
+        if (_blinking && _mood == EyeMood.Wake) PaintBlink(_blinkTime = .04);
     }
 
     /// <summary>Olhos curiosos: o ponteiro pousou na pílula recolhida e eles olham para o cursor.</summary>
@@ -148,8 +206,10 @@ public sealed partial class IslandWindow
 
     void PaintBlink(double elapsed)
     {
-        double target = _mood == EyeMood.Curious ? CursorEyeGaze() : _moodGaze;
-        var (open, alpha, gaze, happy, squint) = Tz.Blink.Sample(_mood, elapsed * _moodSpeed, target);
+        bool curious = _mood == EyeMood.Curious;
+        var (open, alpha, gaze, happy, squint) = Tz.Blink.Sample(_mood, elapsed * _moodSpeed, curious ? _peekX : _moodGaze);
+        // Piscada e espiada vão de -1 a 1; o olhar delas para no mesmo alcance de quem segue o cursor.
+        if (_mood is EyeMood.Blink or EyeMood.Glance) gaze *= Tz.Eyes.Far;
         if (_st == St.Expanded)
         {
             PaintTopEyes(1 + (open - 1) * alpha, happy * alpha, squint * alpha, gaze * alpha);
@@ -158,22 +218,41 @@ public sealed partial class IslandWindow
         // Com atividade lateral, limite o desenho ao espaço já reservado ao relógio.
         double width = _live == Live.None ? double.PositiveInfinity : _miniClock.DesiredSize.Width + LiveClockGap;
         if (_eyes.MaxWidth != width) _eyes.MaxWidth = width;
-        _eyes.SetPose(open, gaze, happy, squint);
+        _eyes.SetPose(open, gaze, happy, squint, curious ? _peekY * alpha : 0);
         _eyes.Opacity = alpha;
         _miniClock.Opacity = 1 - alpha;
     }
 
+    double _moodGazeY;
+    double _peekX, _peekY, _peekVx, _peekVy;   // olhar curioso suavizado pela mola do olhar
+
     /// <summary>Olhar curioso: direção do cursor em relação ao centro da pílula; longe dela, fica o último olhar.</summary>
-    double CursorEyeGaze()
+    (double X, double Y) CursorEyeGaze()
     {
-        if (!Native.GetCursorPos(out var pt) || _hwnd == IntPtr.Zero) return _moodGaze;
+        var last = (double.IsFinite(_moodGaze) ? _moodGaze : 0, _moodGazeY);
+        if (!Native.GetCursorPos(out var pt) || _hwnd == IntPtr.Zero) return last;
         var p = PointFromScreen(new Point(pt.X, pt.Y));
-        if (p.Y < -60 || p.Y > Height + 60) return _moodGaze;
-        return _moodGaze = Math.Clamp((p.X - Width / 2) / Math.Max(30, CollapsedWidthNow * .6), -1, 1);
+        if (p.Y < -60 || p.Y > Height + 60) return last;
+        var aim = EyeBall.Aim(p.X - Width / 2, p.Y - (_island.Margin.Top + S.CollapsedHeight / 2),
+            Math.Max(30, CollapsedWidthNow * .6));
+        (_moodGaze, _moodGazeY) = aim;
+        return aim;
+    }
+
+    // A mola é integrada dentro do passo da própria expressão: sem consumidor novo no relógio.
+    void StepPeek(double dt)
+    {
+        var (tx, ty) = CursorEyeGaze();
+        var s = Tz.Springs.Gaze;
+        var (x, vx) = Spring.Solve(_peekX - tx, _peekVx, s.K, s.C, dt);
+        var (y, vy) = Spring.Solve(_peekY - ty, _peekVy, s.K, s.C, dt);
+        _peekX = tx + x; _peekVx = vx;
+        _peekY = ty + y; _peekVy = vy;
     }
 
     void StopBlink()
     {
+        if (_lidOn) { CancelLid(); PaintTopEyes(); }
         if (!_blinking) return;
         _blinking = false;
         MotionHost.Detach(this);
@@ -184,6 +263,7 @@ public sealed partial class IslandWindow
 
     bool IFrameSink.Step(double dt)
     {
+        if (!_blinking) return StepLid(dt);
         _blinkTime += dt;
         if (!CanBlink || _blinkTime * _moodSpeed >= Tz.Blink.Length(_mood))
         {
@@ -191,6 +271,7 @@ public sealed partial class IslandWindow
             if (_pendingMood.HasValue) Dispatcher.InvokeAsync(TryStartPending, DispatcherPriority.Background);
             return false;
         }
+        if (_mood == EyeMood.Curious) StepPeek(dt);
         PaintBlink(_blinkTime);
         return true;
     }

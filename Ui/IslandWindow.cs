@@ -168,7 +168,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
     // (que se afasta para as bordas), e não tem a ver com a página Início (que continua com o relógio dela).
     readonly TextBlock _miniClock = K.Num("", 12.5, Brushes.White);
     const double EyeBand = K.Gap;
-    readonly BlinkEyes _topEyes = new() { Height = K.Gap * .75, Margin = new Thickness(0, K.Gap / 4, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+    // Folga dos olhos: há 4 DIP livres acima da faixa, e abaixo o centro do cabeçalho é vazio.
+    readonly BlinkEyes _topEyes = new() { Overhang = 2.5, Height = K.Gap * .75, Margin = new Thickness(0, K.Gap / 4, 0, 0), VerticalAlignment = VerticalAlignment.Top };
     readonly Spring _lookX, _lookY;
     readonly MotionLoop _gazeLoop;
     readonly BlinkEyes _eyes = new() { Opacity = 0 };
@@ -453,6 +454,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         Action onRefresh = () => Dispatcher.InvokeAsync(RefreshMini); _onRefresh = onRefresh;
         Svc.Downloads.Changed += onRefresh; Svc.Calendar.Changed += onRefresh; Hub.HeldChanged += onRefresh;
         Svc.Media.Changed += ApplyAccent;
+        K.Accent.Changed += OnEyeAccent;
         Svc.Media.Changed += OnEyeSignal;
         Svc.Battery.Changed += OnEyeSignal;
         Svc.Downloads.Changed += OnEyeSignal;
@@ -2576,15 +2578,32 @@ public sealed partial class IslandWindow : Window, IFrameSink
     /// <summary>Aplica um estado sem animar (modo --shot: o PNG precisa da geometria final).</summary>
     public void ApplyShotState(string state)
     {
-        if (state == "expanded") SetState(St.Expanded, true);
+        if (state is "expanded" or "expanded-look") SetState(St.Expanded, true);
         else if (state == "banner") SetState(St.Banner, true);
         else SetState(St.Collapsed, true);
         if (state is "eyes" or "eyes-left" or "eyes-right" or "eyes-closed" or "eyes-half")
+        {
+            _mood = EyeMood.Blink; _moodSpeed = 1;   // um estado anterior da mesma janela não troca a expressão
             PaintBlink(state switch
             {
                 "eyes-left" => .85, "eyes-right" => 1.6,
                 "eyes-half" => 2.34, "eyes-closed" => 2.47, _ => .3
             });
+        }
+        // Ilha aberta com o cursor abaixo e à direita: confere o curso dos olhos na faixa do topo.
+        if (state == "expanded-look")
+        {
+            _lookX.Snap(.5); _lookY.Snap(.8);
+            PaintTopEyes();
+        }
+        // Olhar em diagonal (cursor abaixo e à direita) e o despertar no instante arregalado.
+        if (state is "eyes-curious" or "eyes-wake")
+        {
+            _mood = state == "eyes-wake" ? EyeMood.Wake : EyeMood.Curious;
+            _moodSpeed = 1; _moodGaze = double.NaN;
+            _peekX = .7; _peekY = .5;
+            PaintBlink(_mood == EyeMood.Wake ? .75 : 1.2);
+        }
         // Expressões da personalidade (3.16) para conferir o desenho no harness.
         if (state is "eyes-happy" or "eyes-startled" or "eyes-suspicious" or "eyes-sleepy")
         {
@@ -3374,20 +3393,22 @@ public sealed partial class IslandWindow : Window, IFrameSink
     bool OnRail(Point p)
         => RailOn && InsideSilhouette(p.X - RailLeft - _railShift.X, p.Y - RailTop - _railShift.Y, RailW, RailDip, RailRadius);
 
-    /// <summary>
-    /// Vigia do recolhimento: roda a cada 200 ms ENQUANTO a ilha está aberta e olha o cursor de verdade. Assim o
-    /// "mouse saiu" não depende de MouseLeave nem de MouseEnter: com a janela recortada na silhueta esses eventos
-    /// podem não chegar (ou chegar fora de ordem e cancelar o recolhimento já armado).
-    /// </summary>
+    // Distância (DIP) em que o rosto já está quase todo virado: perto dos olhos o giro acompanha o ponteiro, e no
+    // canto oposto da ilha aberta ele já chegou ao máximo.
+    const double GazeReach = 90;
+
+    /// <summary>Vira o rosto dos olhos da ilha aberta para o ponto <paramref name="p"/> (coordenadas de _exp).</summary>
     void FollowPointer(Point p)
     {
         if (!ShowTopEyes || _st != St.Expanded || !S.Animate || Game.QuietAnimations || _asleep || RenderOnly) return;
         GreetOnEyeHover(p);
-        double x = Math.Clamp(2 * p.X / Math.Max(1, _exp.ActualWidth) - 1, -1, 1);
-        double y = Math.Clamp(p.Y / Math.Max(1, _exp.ActualHeight), 0, 1);
-        if (x == _lookX.Target && y == _lookY.Target) return;
-        _lookX.To(x, 0, Tz.Springs.Lift);
-        _lookY.To(y, 0, Tz.Springs.Edge);
+        var face = _topEyes.TranslatePoint(new Point(_topEyes.ActualWidth / 2, _topEyes.ActualHeight / 2), _exp);
+        var (x, y) = EyeBall.Aim(p.X - face.X, p.Y - face.Y, GazeReach);
+        // Alvo igual não acorda o relógio (MouseMove e o vigia repetem a mesma posição).
+        if (Math.Abs(x - _lookX.Target) < .001 && Math.Abs(y - _lookY.Target) < .001) return;
+        _lookMovedAt = Environment.TickCount64;
+        _lookX.To(x, 0, Tz.Springs.Gaze);
+        _lookY.To(y, 0, Tz.Springs.Gaze);
         _gazeLoop.Kick();
     }
 
@@ -3397,15 +3418,23 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _gazeLoop.Stop();
         _lookX.Snap(0);
         _lookY.Snap(0);
+        _lookMovedAt = _nextLid = 0;
+        CancelLid();
         PaintTopEyes();
     }
 
+    /// <summary>
+    /// Vigia do recolhimento: roda a cada 200 ms ENQUANTO a ilha está aberta e olha o cursor de verdade. Assim o
+    /// "mouse saiu" não depende de MouseLeave nem de MouseEnter: com a janela recortada na silhueta esses eventos
+    /// podem não chegar (ou chegar fora de ordem e cancelar o recolhimento já armado).
+    /// </summary>
     void WatchCursor()
     {
         if (_st != St.Expanded) { _hereT.Stop(); return; }
         // Reutiliza a vigilância da ilha para seguir o ponteiro também fora da janela.
         if (IsVisible && ShowTopEyes && !_exp.IsMouseOver && Native.GetCursorPos(out var pt))
             FollowPointer(_exp.PointFromScreen(new Point(pt.X, pt.Y)));
+        TryLid();
         if (S.PinIsland) { _wasHovered = false; return; }
         if (CursorOnIsland()) { _wasHovered = true; return; }
         // "Em uso" (digitação, arrasto, menu) não arma nada: este vigia rearma sozinho quando o motivo acaba.
@@ -3920,7 +3949,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         {
             if (_hwnd != IntPtr.Zero && IsVisible)
             {
-                var comet = new CometIntroWindow(_hwnd, _island.Margin.Top, CometSilhouette(), _introScale, force);
+                var comet = new CometIntroWindow(_hwnd, _island.Margin.Top, CometSilhouette(), _introScale, force, ShowTopEyes);
                 comet.Impact += OnCometImpact;
                 comet.Done += OnCometDone;
                 _cometIntro = comet;
@@ -3960,6 +3989,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         MotionEngine.To(_introScale, ScaleTransform.ScaleYProperty, 1, CometIntro.IslandSpringY(S.MotionIntensity));
         MotionEngine.Jump(_island, UIElement.OpacityProperty, 0);
         MotionEngine.To(_island, UIElement.OpacityProperty, 1, Tz.Springs.CometFade);
+        // Despertar: a ilha continua de onde a bolinha parou, de olhos fechados.
+        if (ShowTopEyes) WakeEyes();
     }
 
     void OnCometDone()
@@ -4046,6 +4077,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             Eco.Changed -= _onEco;
             Game.Changed -= OnGameChanged;
             Svc.Media.Changed -= RefreshMini; Svc.Media.Changed -= ApplyAccent;
+            K.Accent.Changed -= OnEyeAccent;
             Svc.Media.Changed -= OnEyeSignal;
             Svc.Battery.Changed -= OnEyeSignal;
             Svc.Downloads.Changed -= OnEyeSignal;

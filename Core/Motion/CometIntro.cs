@@ -9,6 +9,9 @@ public readonly record struct CometMote(double X, double Y, double Size, double 
 /// <summary>Faísca do impacto: ponta, cauda, espessura (DIP) e brilho de 0 a 1 (0 = não desenhar).</summary>
 public readonly record struct CometSpark(double X, double Y, double TailX, double TailY, double Width, double Light);
 
+/// <summary>Bolinha de olhos que assiste ao voo: escala (0 = não desenhar), olhar e abertura dos olhos.</summary>
+public readonly record struct CometWatcher(double Scale, double LookX, double LookY, double Openness);
+
 /// <summary>
 /// Física da abertura com cometa (opção "Cometa ao abrir"), em quatro tempos: órbita de 360° com gravidade
 /// (sai rápido, plana no ponto mais distante e volta como estilingue), tensão (a poeira é sugada para o ponto de
@@ -180,6 +183,27 @@ public static class CometIntro
         double twinkle = 0.72 + 0.28 * Math.Sin(age * (16 + 14 * Hash(i, 5)) + i);
         return new CometMote(x, y, (0.7 + 1.3 * Hash(i, 6)) * o.Depth, Math.Clamp(age / 0.05, 0, 1) * (1 - u * u * u) * twinkle);
     }
+
+    /// <summary>
+    /// A bolinha acorda com o cometa saindo, segue a volta inteira com um pequeno atraso, pisca enquanto ele está longe,
+    /// arregala os olhos quando ele vem na direção dela e os aperta um instante antes da batida.
+    /// </summary>
+    public static CometWatcher Watcher(double t, double flight, double cx, double top, double rx, double ry)
+    {
+        double u = (t - Tz.Comet.WatcherIn) / 0.16;
+        if (u <= 0) return default;
+        double back = Math.Min(1, u) - 1;
+        double scale = 1 + 2.4 * back * back * back + 1.4 * back * back;       // entra passando um pouco do tamanho
+        double brace = Math.Clamp((t - 0.9) / 0.1, 0, 1);
+        scale *= 1 - 0.1 * brace * brace;                                      // encolhe para receber a pancada
+        var p = Pose(t - 0.035 / flight, cx, top, rx, ry);
+        var (x, y) = EyeBall.Aim(p.X - cx, p.Y - top, Tz.Comet.WatcherReach);
+        double fear = Smooth((t - 0.72) / 0.14), shut = Smooth((t - 0.93) / 0.045);
+        double open = Smooth((t - Tz.Comet.WatcherIn - 0.05) / 0.09) * EyeBall.Lid((t - 0.45) * flight);
+        return new CometWatcher(Math.Max(0, scale), x, y, open * (1 + 0.3 * fear) * (1 - shut));
+    }
+
+    static double Smooth(double u) { u = Math.Clamp(u, 0, 1); return u * u * (3 - 2 * u); }
 
     // ---- Impacto (segundos desde a batida) ----
 

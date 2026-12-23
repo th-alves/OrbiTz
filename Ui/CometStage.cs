@@ -26,8 +26,17 @@ public sealed class CometStage : FrameworkElement
     const double RimGlow = 15;      // alcance do brilho do contorno (DIP)
     const int Widths = 6;           // degraus de espessura das faíscas
     const double WidthMin = 0.5, WidthStep = 0.38;
+    const double WatcherHold = 0.06;   // a bolinha sobra após a batida (s): cobre o quadro de atraso da ilha
+    // Raio do rosto dentro da bolinha (fração). A projeção nunca passa do raio do rosto e o traço soma 0,55 em 36:
+    // com 0,94 a ponta de fora chega no máximo a 0,955 do círculo, em qualquer olhar, e os olhos ficam grandes.
+    const double WatcherFace = 0.94;
 
     readonly DrawingVisual _visual = new();
+    // Bolinha de olhos (null = desligada): desenhista, corpo, fio de luz na borda e o giro dele.
+    readonly EyeInk? _eyes;
+    readonly Brush? _ball;
+    readonly Pen? _ballEdge;
+    readonly RotateTransform? _edgeTurn;
     readonly Point _center;
     readonly double _rx, _ry, _scale;
     readonly CometShape _shape;
@@ -58,7 +67,7 @@ public sealed class CometStage : FrameworkElement
     /// <param name="height">Altura do palco (DIP).</param>
     /// <param name="center">Ponto de batida dentro do palco: o centro da ilha.</param>
     public CometStage(double width, double height, Point center, double rx, double ry, CometShape shape,
-        MotionIntensity intensity, Color accent)
+        MotionIntensity intensity, Color accent, bool watcher = false)
     {
         Width = width; Height = height; IsHitTestVisible = false;
         _center = center; _rx = rx; _ry = ry; _shape = shape; _intensity = intensity;
@@ -161,6 +170,26 @@ public sealed class CometStage : FrameworkElement
         _streakSoft = Soft(Mix(vivid, vividSky, 0.5), 0.42);
         _flash = Radial(At(white, 1, 0), At(white, 0.85, 0.2), At(vivid, 0.5, 0.48), At(vivid, 0, 1));
 
+        if (watcher)
+        {
+            _eyes = new EyeInk();
+            // Quase preta como a ilha, com a luz entrando por cima para ler como esfera.
+            var body = new RadialGradientBrush(new GradientStopCollection
+            {
+                At(Mix(K.BgColor, Colors.White, 0.16), 1, 0), At(Mix(K.BgColor, Colors.White, 0.05), 1, 0.6), At(K.BgColor, 1, 1)
+            }) { GradientOrigin = new Point(0.45, 0.2) };
+            body.Freeze();
+            _ball = body;
+            // Fio de acento: forte de um lado só, e esse lado é girado para onde está o cometa.
+            var edge = new LinearGradientBrush(new GradientStopCollection
+            {
+                At(accent, 0.12, 0), At(accent, 0.2, 0.5), At(accent, 0.85, 1)
+            }, new Point(0, 0.5), new Point(1, 0.5));
+            edge.Freeze();
+            _ballEdge = Stroke(edge, 1, PenLineCap.Flat);
+            _edgeTurn = new RotateTransform(0, center.X, center.Y);
+        }
+
         AddVisualChild(_visual);
     }
 
@@ -177,6 +206,8 @@ public sealed class CometStage : FrameworkElement
         bool flying = time < Flight;
 
         if (flying) Charge(dc, t);
+        // Antes da fita, da poeira e do clarão: a luz passa por cima dela.
+        if (time < Flight + WatcherHold) Watch(dc, t);
         Ribbon(dc, t);
         if (flying)
         {
@@ -205,6 +236,22 @@ public sealed class CometStage : FrameworkElement
         dc.PushOpacity(charge);
         dc.DrawEllipse(_charge, null, _center, r, r);
         dc.Pop();
+    }
+
+    // A bolinha assiste ao voo do ponto de batida. Depois de t = 1 a física já a entrega de olhos fechados.
+    void Watch(DrawingContext dc, double t)
+    {
+        if (_eyes == null) return;
+        var w = CometIntro.Watcher(t, Flight, _center.X, _center.Y, _rx, _ry);
+        double r = Tz.Comet.WatcherSize * _shape.Height * w.Scale;
+        if (r < 0.5) return;
+        dc.DrawEllipse(_ball, null, _center, r, r);
+        _edgeTurn!.Angle = Math.Atan2(w.LookY, w.LookX) * 180 / Math.PI;
+        dc.PushTransform(_edgeTurn);
+        dc.DrawEllipse(null, _ballEdge, _center, r - 0.5, r - 0.5);   // meia espessura para dentro
+        dc.Pop();
+        // Sem Rise: a bolinha é redonda e usa o giro vertical inteiro.
+        _eyes.Draw(dc, _center.X, _center.Y, w.LookX, w.LookY, w.Openness, 0, 0, r * WatcherFace / Tz.Eyes.Radius);
     }
 
     // Depois da batida t passa de 1: a pose satura no ponto de batida e a cauda escorre para dentro da ilha.
@@ -362,7 +409,7 @@ public sealed class CometStage : FrameworkElement
         (byte)Math.Round(a.R + (b.R - a.R) * u), (byte)Math.Round(a.G + (b.G - a.G) * u), (byte)Math.Round(a.B + (b.B - a.B) * u));
 
     /// <summary>O mesmo tom com a saturação dobrada: afasta os canais do maior deles.</summary>
-    static Color Vivid(Color c)
+    internal static Color Vivid(Color c)
     {
         int max = Math.Max(c.R, Math.Max(c.G, c.B));
         byte Push(byte v) => (byte)Math.Max(0, max - (max - v) * 2);

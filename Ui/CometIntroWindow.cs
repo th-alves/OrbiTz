@@ -22,7 +22,9 @@ sealed class CometIntroWindow : Window, IFrameSink
     /// <summary>Fim do brilho: a janela pode fechar.</summary>
     public event Action? Done;
 
-    public CometIntroWindow(IntPtr island, double islandTopDip, CometShape shape, ScaleTransform islandScale, bool force = false)
+    /// <param name="watcher">Desenha a bolinha de olhos que assiste ao voo (olhos da ilha ligados).</param>
+    public CometIntroWindow(IntPtr island, double islandTopDip, CometShape shape, ScaleTransform islandScale, bool force = false,
+        bool watcher = false)
     {
         _force = force;
         _island = island;
@@ -44,7 +46,7 @@ sealed class CometIntroWindow : Window, IFrameSink
         if (_px.Width <= 0 || _px.Height <= 0) throw new InvalidOperationException("ilha fora do monitor");
         var center = new Point(cx - (_px.Left - area.Left) / dpi, cy - (_px.Top - area.Top) / dpi);
 
-        _scene = new CometStage(_px.Width / dpi, _px.Height / dpi, center, rx, ry, shape, intensity, K.Accent.Color)
+        _scene = new CometStage(_px.Width / dpi, _px.Height / dpi, center, rx, ry, shape, intensity, K.Accent.Color, watcher)
         {
             Island = islandScale
         };

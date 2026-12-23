@@ -17,6 +17,7 @@ namespace TzIsland;
 ///   TzIsland.exe --shot pasta\ --matrix [--state expanded]     (4 DPIs × Clássico/Flutuante)
 ///   TzIsland.exe --shot pasta\ --comet [--intensity discreet|natural|expressive] [--accent id] [--style classic]
 ///       (abertura com cometa, offscreen: quadros e folha-escuro/claro.png)
+///   TzIsland.exe --shot pasta\ --eyes [--scale 2]             (olhos da pílula, offscreen: folha-olhos.png)
 ///   TzIsland.exe --shot pasta\ --comet --live                  (na tela: capturas, custo e interrupções em comet.txt)
 /// A janela é criada fora do fluxo normal (sem mutex, sem bandeja, sem serviços) e fecha ao terminar.
 /// A matriz roda com <see cref="IslandWindow.RenderOnly"/>: nenhuma janela aparece no desktop e a tela não é
@@ -696,6 +697,96 @@ public static class Shot
         enc.Frames.Add(BitmapFrame.Create(image));
         using var fs = File.Create(path);
         enc.Save(fs);
+    }
+
+    /// <summary>
+    /// --eyes: folha determinística dos olhos da pílula (150×36): nove olhares, cinco aberturas e cada expressão em
+    /// seis instantes. Devolve o caminho e quantas células que deveriam mostrar os olhos saíram sem tinta branca.
+    /// </summary>
+    public static (string Path, int Blank) EyesSheet(string dir, double scale)
+    {
+        const double cellW = 170, cellH = 72, pillW = 150, pillH = 36;
+        const int columns = 6;
+        var cells = new List<(BitmapSource, string)>();
+        int blank = 0;
+        var eyes = new BlinkEyes();
+        var pill = new Border
+        {
+            Width = pillW, Height = pillH, Background = Brushes.Black, CornerRadius = new CornerRadius(pillH / 2),
+            VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 8, 0, 0), Child = eyes
+        };
+        var back = new SolidColorBrush(Color.FromRgb(0x2A, 0x30, 0x3C));
+        back.Freeze();
+        var root = new Grid { Width = cellW, Height = cellH, Background = back, Children = { pill } };
+        root.Measure(new Size(cellW, cellH));
+        root.Arrange(new Rect(0, 0, cellW, cellH));
+
+        void Add(string label, double open, double x = 0, double y = 0, double happy = 0, double squint = 0, double opacity = 1)
+        {
+            eyes.SetPose(open, x, happy, squint, y);
+            eyes.Opacity = opacity;
+            root.UpdateLayout();
+            var image = Rasterize(root, cellW, cellH, scale);
+            if (opacity >= .5 && !HasWhite(image, 200 * opacity)) blank++;
+            cells.Add((image, label));
+        }
+
+        // Cada grupo começa numa linha nova.
+        void NewRow()
+        {
+            if (cells.Count % columns == 0) return;
+            root.Children.Remove(pill);
+            root.UpdateLayout();
+            var empty = Rasterize(root, cellW, cellH, scale);
+            while (cells.Count % columns != 0) cells.Add((empty, ""));
+            root.Children.Add(pill);
+        }
+
+        foreach (var (name, x, y) in new[]
+                 {
+                     ("centro", 0, 0), ("esquerda", -1, 0), ("direita", 1, 0), ("cima", 0, -1), ("baixo", 0, 1),
+                     ("cima-esq.", -1, -1), ("cima-dir.", 1, -1), ("baixo-esq.", -1, 1), ("baixo-dir.", 1, 1)
+                 })
+            Add($"olhar {name}", 1, x, y);
+        NewRow();
+        foreach (double open in new[] { 1, .6, .3, 0, 1.3 })
+            Add(string.Create(CultureInfo.InvariantCulture, $"abertura {open:0.0}"), open);
+        NewRow();
+        foreach (var (mood, times) in new[]
+                 {
+                     (EyeMood.Blink, new[] { .12, .85, 1.6, 2.1, 2.43, 3.35 }),
+                     (EyeMood.Glance, new[] { .15, .55, 1.1, 1.75, 2.07, 2.45 }),
+                     (EyeMood.Curious, new[] { .1, .3, .7, 1.2, 2.0, 2.45 }),
+                     (EyeMood.Happy, new[] { .1, .2, .5, .9, 1.45, 1.65 }),
+                     (EyeMood.Startled, new[] { .05, .15, .4, .7, 1.0, 1.35 }),
+                     (EyeMood.Sleepy, new[] { .2, .72, 1.5, 2.4, 2.75, 3.05 }),
+                     (EyeMood.Suspicious, new[] { .2, .5, 1.0, 1.5, 2.3, 2.65 }),
+                     (EyeMood.Wake, new[] { .1, .5, .85, 1.33, 1.5, 2.3 })
+                 })
+        {
+            double target = mood is EyeMood.Glance or EyeMood.Curious or EyeMood.Suspicious ? .8 : double.NaN;
+            foreach (double t in times)
+            {
+                var (open, alpha, gaze, happy, squint) = Tz.Blink.Sample(mood, t, target);
+                Add(string.Create(CultureInfo.InvariantCulture, $"{mood} {t:0.00} s"), open, gaze, 0, happy, squint, alpha);
+            }
+            NewRow();
+        }
+
+        Directory.CreateDirectory(dir);
+        string path = System.IO.Path.Combine(dir, "folha-olhos.png");
+        ContactSheet(cells, path, cells[0].Item1.PixelWidth, columns, Colors.White);
+        return (path, blank);
+
+        // O branco esmaece com a opacidade; o fundo escuro fica bem abaixo do limite e a legenda entra depois.
+        static bool HasWhite(BitmapSource image, double min)
+        {
+            var px = new byte[image.PixelWidth * image.PixelHeight * 4];
+            image.CopyPixels(px, image.PixelWidth * 4, 0);
+            for (int i = 0; i < px.Length; i += 4)
+                if (px[i] > min && px[i + 1] > min && px[i + 2] > min) return true;
+            return false;
+        }
     }
 
     /// <summary>Folha de contato: células de <paramref name="cell"/> px de largura com a legenda no canto.</summary>

@@ -1,7 +1,7 @@
 namespace TzIsland;
 
 /// <summary>Expressões dos olhos da pílula recolhida (Tz.Blink.Sample).</summary>
-public enum EyeMood { Blink, Glance, Curious, Happy, Startled, Sleepy, Suspicious }
+public enum EyeMood { Blink, Glance, Curious, Happy, Startled, Sleepy, Suspicious, Wake }
 
 /// <summary>
 /// Tokens de movimento do TzIsland — a fonte única de números para animação.
@@ -10,6 +10,23 @@ public enum EyeMood { Blink, Glance, Curious, Happy, Startled, Sleepy, Suspiciou
 /// </summary>
 public static class Tz
 {
+    /// <summary>Olhos malvados da ilha (<see cref="EyeBall"/>), num rosto esférico. Medidas em DIP na escala 1.</summary>
+    public static class Eyes
+    {
+        public const double HalfWidth = 27.55;   // do centro do rosto à ponta de fora, com o traço
+        public const double HalfHeight = 9.55;   // meia altura do olho aberto, com o traço
+        public const double WideHeight = 12.05;  // meia altura arregalado (abertura 1,4)
+        public const double Edge = 1.1;          // traço branco que arredonda de leve as pontas da lâmina
+        public const double Radius = 36;         // raio do rosto: a ponta de fora fica a 3/4 da borda, então o giro já a encurta
+        public const double Turn = 0.55;         // giro máximo (seno): acima disso a ponta de fora passa para trás do rosto
+        public const double Nod = 0.36;          // giro vertical máximo (seno): acima disso um olhar em diagonal desfaz a inclinação de um dos olhos
+        public const double Far = 0.95;          // olhar mais distante ao seguir um alvo (fração do giro)
+        public const double BlinkTime = 0.17;    // piscada natural (s)
+        public const double BlinkMin = 2.6;      // intervalo entre piscadas naturais com a ilha aberta (s)
+        public const double BlinkSpread = 3.4;   // parte sorteada do intervalo (s)
+        public const double AwakeFor = 12;       // com o olhar parado por esse tempo, param de piscar (s)
+    }
+
     public static class Blink
     {
         public const int IntervalSeconds = 120;
@@ -26,6 +43,15 @@ public static class Tz
 
         // A segunda piscada demora um pouco mais para reabrir.
         static double Lid(double t) => t < .18 ? 1 - Ease(t / .18) : Ease((t - .27) / .29);
+
+        /// <summary>Risada curta: a cara treme cinco vezes por segundo em volta de <paramref name="center"/>.</summary>
+        static double Laugh(double seconds, double center)
+        {
+            double t = seconds - center;
+            if (Math.Abs(t) >= .4) return 1;
+            double s = Math.Sin(Math.PI * t / .2);
+            return 1 - .3 * s * s;
+        }
 
         public static bool RestHour(int hour) => hour < 6;
 
@@ -71,7 +97,7 @@ public static class Tz
         public static double Length(EyeMood mood) => mood switch
         {
             EyeMood.Glance or EyeMood.Curious => 2.6, EyeMood.Happy => 1.8,
-            EyeMood.Startled => 1.5, EyeMood.Sleepy => 3.2, EyeMood.Suspicious => 2.8, _ => Duration
+            EyeMood.Startled => 1.5, EyeMood.Sleepy => 3.2, EyeMood.Suspicious => 2.8, EyeMood.Wake => 2.8, _ => Duration
         };
 
         /// <summary>
@@ -100,7 +126,7 @@ public static class Tz
                         (double.IsFinite(target) ? Math.Clamp(target, -1, 1) : 0) * focus, 0, 0);
                 case EyeMood.Happy:
                     double smile = Ease((seconds - .08) / .24) * Ease((dur - seconds) / .42);
-                    return (1 - .96 * smile, a, 0, smile, 0);
+                    return (1 - .96 * smile, a, 0, smile * Laugh(seconds, .9), 0);
                 case EyeMood.Startled:
                     double surprise = Ease(seconds / .14) * Ease((dur - seconds) / .85);
                     return (1 + (StartledOpenness - 1) * surprise, a, 0, 0, 0);
@@ -110,6 +136,15 @@ public static class Tz
                 case EyeMood.Suspicious:
                     return (1, a, side * .7 * Ease((seconds - .2) / .3) * Ease((dur - seconds) / .35),
                         0, Ease((seconds - .35) / .3) * Ease((dur - seconds) / .35));
+                // Depois da batida do cometa: nasce de olhos fechados (como a bolinha que levou a pancada), arregala, confere
+                // os dois lados, pisca e sorri antes de devolver o lugar ao relógio.
+                case EyeMood.Wake:
+                    double opened = Ease((seconds - .3) / .2) * (1 + .22 * Ease((.95 - seconds) / .35));
+                    double blink = 1 - .96 * (Ease((seconds - 1.24) / .08) - Ease((seconds - 1.34) / .1));
+                    double grin = Ease((seconds - 1.86) / .2) * Ease((dur - seconds) / .3);
+                    return (opened * blink * (1 - .96 * grin), Ease(seconds / .04) * Ease((dur - seconds) / .3),
+                        .62 * (Ease((seconds - .62) / .18) - Ease((seconds - 1.08) / .2))
+                        - .62 * (Ease((seconds - 1.24) / .2) - Ease((seconds - 1.68) / .18)), grin * Laugh(seconds, 2.3), 0);
                 default:
                     return (1, a, 0, 0, 0);
             }
@@ -182,6 +217,9 @@ public static class Tz
         public const double CoronaRun = 0.5;     // tempo para a luz contornar a ilha
         public const double Afterglow = 1;       // da batida até apagar tudo
         public const double Margin = 72;         // folga da janela de desenho além do alcance
+        public const double WatcherSize = 0.47;  // raio da bolinha de olhos (fração da altura da ilha)
+        public const double WatcherIn = 0.09;    // fração do voo em que ela acorda
+        public const double WatcherReach = 70;   // distância em que o olhar já está quase todo virado para o cometa
         public const double ScaleFrom = 0.34;    // largura inicial da ilha (fração) ao nascer da batida
     }
 
@@ -205,6 +243,7 @@ public static class Tz
         public static readonly SpringSpec BondSnap = new(520, 40, 0.002);   // pontas recolhendo depois de romper
         public static readonly SpringSpec BondPull = new(300, 30);          // ilha puxada de volta à borda
         public static readonly SpringSpec Comet = new(240, 15.5);         // ilha ao aparecer na batida (sobra ~16%)
+        public static readonly SpringSpec Gaze = new(216, 16.5);             // olhar: passa um pouco do alvo e volta, como um rosto
         public static readonly SpringSpec CometFade = new(2400, 98, 0.002);   // ilha ficando opaca na batida (~60 ms): a luz não pode aparecer por dentro dela
         public static readonly SpringSpec Form = new(320, 24);              // silhueta: largura/altura
         public static readonly SpringSpec Edge = new(260, 26);              // raio e ombros do notch

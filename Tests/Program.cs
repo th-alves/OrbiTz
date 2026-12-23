@@ -360,14 +360,43 @@ static class Program
         Check("duas piscadas completas enquanto os olhos estão visíveis",
             closures == 2 && complete == 2, $"{closures} fechamentos, {complete} ciclos");
 
+        // O giro é limitado: além dele a ponta de fora passa para trás do rosto. Piso medido, com pequena folga.
+        const double floor = 12.5;
+        double thinnest = double.MaxValue;
+        string thinnestAt = "";
+        var shape = new Point[EyeBall.Points];
+        for (double gx = -1; gx <= 1.001; gx += .1)
+            for (double gy = -1; gy <= 1.001; gy += .1)
+                for (int side = 0; side < 2; side++)
+                    foreach (double open in new[] { 0d, .5, 1, 1.4 })
+                        foreach (double happy in new[] { 0d, 1 })
+                            foreach (double squint in new[] { 0d, 1 })
+                            {
+                                EyeBall.Contour(side, gx, gy, open, happy, squint, shape);
+                                double wide = Box(Outline(shape)).Width;
+                                if (wide >= thinnest) continue;
+                                thinnest = wide;
+                                thinnestAt = $"olho {side}, olhar {gx:0.0},{gy:0.0}, abertura {open}, feliz {happy}, desconfiado {squint}";
+                            }
+        Check($"os dois olhos aparecem em qualquer olhar (largura mínima de {floor} DIP)", thinnest >= floor,
+            $"{thinnest:0.00} DIP ({thinnestAt})");
+        Console.WriteLine($"  (olho mais estreito: {thinnest:0.00} DIP, {thinnestAt})");
+
         // Personalidade: expressões curtas, frequência, madrugada e modo quieto.
         bool moodBounds = true;
         foreach (var mood in Enum.GetValues<EyeMood>())
         {
             double dur = Tz.Blink.Length(mood);
-            Check($"pálpebras entram e saem sem salto em {mood}",
-                Math.Abs(Tz.Blink.Sample(mood, .001).Openness - 1) < .001 &&
-                Math.Abs(Tz.Blink.Sample(mood, dur - .001).Openness - 1) < .001);
+            // Wake nasce de olhos fechados de propósito (a bolinha acabou de levar a batida do cometa).
+            if (mood == EyeMood.Wake)
+                Check("Wake começa de olhos fechados e termina abertos",
+                    Tz.Blink.Sample(mood, .001).Openness <= .05 &&
+                    Math.Abs(Tz.Blink.Sample(mood, dur - .001).Openness - 1) < .001,
+                    $"início {Tz.Blink.Sample(mood, .001).Openness:0.000}, fim {Tz.Blink.Sample(mood, dur - .001).Openness:0.000}");
+            else
+                Check($"pálpebras entram e saem sem salto em {mood}",
+                    Math.Abs(Tz.Blink.Sample(mood, .001).Openness - 1) < .001 &&
+                    Math.Abs(Tz.Blink.Sample(mood, dur - .001).Openness - 1) < .001);
             moodBounds &= dur > 1 && dur <= Tz.Blink.Duration;
             for (int ms = 0; ms <= dur * 1000; ms += 25)
             {
@@ -387,6 +416,17 @@ static class Program
             Tz.Blink.NextInterval(EyesFrequency.High, false, new DateTime(2026, 1, 1, 12, 0, 0)) == 60 &&
             Tz.Blink.NextInterval(EyesFrequency.Normal, false, new DateTime(2026, 1, 1, 3, 0, 0)) == 180 &&
             Tz.Blink.NextInterval(EyesFrequency.Normal, true, new DateTime(2026, 1, 1, 12, 0, 0)) == 240);
+        double low = 1, jump = 0, before = 0;
+        for (double t = .6; t <= 1.2; t += 1d / 240) low = Math.Min(low, Tz.Blink.Sample(EyeMood.Happy, t).Happy);
+        for (int i = 0; i <= (int)Math.Ceiling(Tz.Blink.Length(EyeMood.Happy) * 240); i++)
+        {
+            double now = Tz.Blink.Sample(EyeMood.Happy, i / 240d).Happy;
+            jump = Math.Max(jump, Math.Abs(now - before));
+            before = now;
+        }
+        Check("risada malvada: o sorriso treme entre 0,6 e 1,2 s e está cheio em 0,9 s",
+            low < .85 && Tz.Blink.Sample(EyeMood.Happy, .9).Happy >= .99, $"mínimo {low:0.00}");
+        Check("risada malvada sem saltos entre passos de 1/240 s", jump <= .1, $"maior salto {jump:0.000}");
         var eyeRng = new Random(7);
         Check("sorteio evita repetir; quieto só pisca; inatividade dá sono",
             Tz.Blink.PickMood(EyeMood.Blink, true, false, eyeRng) == EyeMood.Sleepy &&
@@ -397,6 +437,10 @@ static class Program
                     var picked = Tz.Blink.PickMood(last, false, false, eyeRng);
                     return picked != last && picked is EyeMood.Blink or EyeMood.Glance or EyeMood.Happy or EyeMood.Suspicious;
                 })));
+
+        WakeTests();
+        EyeBallTests();
+        WatcherTests();
 
         const double width = 150, height = 36, scale = 1.25;
         Check("curiosidade abre os olhos e mantém a direção ao relaxar",
@@ -436,7 +480,7 @@ static class Program
             Rect box = Rect.Empty;
             for (int y = 0; y < h; y++)
                 for (int x = start; x < end; x++)
-                    if (pixels[(y * w + x) * 4 + 3] >= 128)
+                    if (WhiteInk(pixels, (y * w + x) * 4))
                         box.Union(new Rect(x, y, 1, 1));
             return box;
         }
@@ -459,6 +503,438 @@ static class Program
             Check($"os dois extremos do par se deslocam para a {(gaze < 0 ? "esquerda" : "direita")}",
                 !pair.IsEmpty && (pair.Left - left.Left) * gaze >= 1 && (pair.Right - right.Right) * gaze >= 1,
                 $"centro [{left.Left}, {right.Right}], deslocado [{pair.Left}, {pair.Right}]");
+        }
+
+        // Olhar vertical: a tinta acompanha e continua inteira dentro da pílula.
+        Rect Vertical(double lookY)
+        {
+            eyes.SetPose(1, 0, 0, 0, lookY);
+            island.UpdateLayout();
+            bmp.Clear();
+            bmp.Render(island);
+            bmp.CopyPixels(pixels, w * 4, 0);
+            return Ink(0, w);
+        }
+        var level = Vertical(0);
+        foreach (int look in new[] { -1, 1 })
+        {
+            var pair = Vertical(look);
+            string detail = $"centro y {level.Top}..{level.Bottom}, olhando {pair.Top}..{pair.Bottom}, pílula 0..{h}";
+            Check($"olhar para {(look < 0 ? "cima sobe" : "baixo desce")} a tinta pelo menos 1 px",
+                !pair.IsEmpty && ((pair.Top + pair.Bottom) - (level.Top + level.Bottom)) / 2 * look >= 1, detail);
+            Check($"olhar para {(look < 0 ? "cima" : "baixo")} não é cortado pela altura da pílula",
+                !pair.IsEmpty && pair.Top > 0 && pair.Bottom < h - 1, detail);
+        }
+        EyeStripTests();
+    }
+
+    /// <summary>A faixa de cima da ilha aberta: elemento de 12 DIP, com folga em volta para flagrar tinta fora dele.</summary>
+    static void EyeStripTests()
+    {
+        const double width = 420, box = 40, strip = 12, scale = 1.25;
+        var eyes = new BlinkEyes { Height = strip, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, (box - strip) / 2, 0, 0) };
+        var root = new Grid { Width = width, Height = box };
+        root.Children.Add(eyes);
+        root.Measure(new Size(width, box));
+        root.Arrange(new Rect(0, 0, width, box));
+        root.UpdateLayout();
+        int w = (int)Math.Ceiling(width * scale), h = (int)Math.Ceiling(box * scale);
+        var bmp = new RenderTargetBitmap(w, h, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        var pixels = new byte[w * h * 4];
+        double first = (box - strip) / 2 * scale, end = (box + strip) / 2 * scale;
+        // 1 = normal, 1,2 = normal olhando para cima na ilha, 1,4 = teto (assustado).
+        foreach (double openness in new[] { 1d, 1.2, 1.4 })
+        {
+            int top = h, bottom = 0, empty = 0;
+            string worst = "";
+            foreach (double happy in new[] { 0d, 1 })
+                foreach (int x in new[] { -1, 0, 1 })
+                    foreach (int y in new[] { -1, 0, 1 })
+                    {
+                        eyes.SetPose(openness, x, happy, 0, y);
+                        root.UpdateLayout();
+                        bmp.Clear();
+                        bmp.Render(root);
+                        bmp.CopyPixels(pixels, w * 4, 0);
+                        int a = h, b = 0;
+                        for (int py = 0; py < h; py++)
+                            for (int px = 0; px < w; px++)
+                                if (WhiteInk(pixels, (py * w + px) * 4)) { a = Math.Min(a, py); b = Math.Max(b, py + 1); }
+                        if (b == 0) { empty++; continue; }
+                        if (a < top || b > bottom) worst = $"abertura {openness}, feliz {happy}, olhar {x},{y}: {a}..{b}";
+                        top = Math.Min(top, a); bottom = Math.Max(bottom, b);
+                    }
+            Check($"faixa expandida de 12 DIP, abertura {openness}: tinta dentro do elemento em todos os olhares",
+                empty == 0 && top >= Math.Floor(first) && bottom <= Math.Ceiling(end),
+                $"tinta {top}..{bottom} px, elemento {first:0.#}..{end:0.#} px, {empty} poses vazias; {worst}");
+            Console.WriteLine($"  (abertura {openness}: tinta {top}..{bottom} px; elemento {first:0.#}..{end:0.#} px)");
+        }
+
+        // Como na ilha: com a folga em volta, o olhar vertical aparece e o arregalado cresce, sem passar dela.
+        const double hang = 2.5;
+        root.Children.Remove(eyes);
+        eyes = new BlinkEyes { Overhang = hang, Height = strip, VerticalAlignment = VerticalAlignment.Top, Margin = eyes.Margin };
+        root.Children.Add(eyes);
+        (int Top, int Bottom) Ink(double open, double x, double y)
+        {
+            eyes.SetPose(open, x, 0, 0, y);
+            root.Measure(new Size(width, box));
+            root.Arrange(new Rect(0, 0, width, box));
+            root.UpdateLayout();
+            bmp.Clear();
+            bmp.Render(root);
+            bmp.CopyPixels(pixels, w * 4, 0);
+            int a = h, b = 0;
+            for (int py = 0; py < h; py++)
+                for (int px = 0; px < w; px++)
+                    if (WhiteInk(pixels, (py * w + px) * 4)) { a = Math.Min(a, py); b = Math.Max(b, py + 1); }
+            return (a, b);
+        }
+        var rest = Ink(1, 0, 0); var up = Ink(1, 0, -1); var down = Ink(1, 0, 1); var big = Ink(1.32, 0, 0);
+        Check("ilha aberta: o olhar vertical desloca os olhos pelo menos 2 px a 125%",
+            rest.Top - up.Top >= 2 && down.Bottom - rest.Bottom >= 2, $"centro {rest}, cima {up}, baixo {down}");
+        Check("ilha aberta: arregalado fica pelo menos 2 px mais alto a 125%",
+            big.Bottom - big.Top - (rest.Bottom - rest.Top) >= 2, $"aberto {rest}, arregalado {big}");
+        bool held = true;
+        string beyond = "";
+        foreach (double open in new[] { 1d, 1.4 })
+            foreach (int x in new[] { -1, 0, 1 })
+                foreach (int y in new[] { -1, 0, 1 })
+                {
+                    var ink = Ink(open, x, y);
+                    if (ink.Top >= Math.Floor(first - hang * scale) && ink.Bottom <= Math.Ceiling(end + hang * scale)) continue;
+                    held = false; beyond = $"abertura {open}, olhar {x},{y}: {ink}";
+                }
+        Check("ilha aberta: a tinta não passa da folga em nenhum olhar", held, beyond);
+    }
+
+    static void WakeTests()
+    {
+        double dur = Tz.Blink.Length(EyeMood.Wake);
+        double peak = 0, left = 0, right = 0;
+        int blinks = 0;
+        bool shut = false;
+        for (int ms = 1; ms < dur * 1000; ms++)
+        {
+            var (open, _, gaze, happy, _) = Tz.Blink.Sample(EyeMood.Wake, ms / 1000d);
+            peak = Math.Max(peak, open);
+            left = Math.Min(left, gaze); right = Math.Max(right, gaze);
+            // Entre abrir (0,6 s) e sorrir (1,86 s): só a piscada do meio.
+            if (ms is < 600 or > 1860) continue;
+            if (open <= .05 && !shut) { blinks++; shut = true; }
+            else if (open >= .9 && happy <= 0) shut = false;
+        }
+        Check("Wake arregala os olhos", peak > 1.1, $"pico {peak:0.00}");
+        Check("Wake olha para os dois lados", left <= -.5 && right >= .5, $"{left:0.00} a {right:0.00}");
+        Check("Wake pisca uma vez no meio", blinks == 1, $"{blinks} piscadas");
+        var end = Tz.Blink.Sample(EyeMood.Wake, dur - .5);   // 2,3 s: centro da risada, sorriso cheio
+        Check("Wake termina sorrindo", end.Happy >= .95 && end.Openness <= .1 && end.Opacity >= .99,
+            $"feliz {end.Happy:0.00}, abertura {end.Openness:0.00}, opacidade {end.Opacity:0.00}");
+        double dip = 1;
+        for (double t = 2.1; t <= 2.45; t += .005) dip = Math.Min(dip, Tz.Blink.Sample(EyeMood.Wake, t).Happy);
+        Check("Wake ri: a risada treme em volta do sorriso cheio", dip is > .6 and < .85, $"mínimo {dip:0.00}");
+    }
+
+    /// <summary>Tinta dos olhos (Pbgra32): alfa alto e branco. O halo de acento, translúcido e colorido, fica de fora.</summary>
+    static bool WhiteInk(byte[] pixels, int i)
+    {
+        int a = pixels[i + 3];
+        return a >= 200 && pixels[i] >= a - 16 && pixels[i + 1] >= a - 16 && pixels[i + 2] >= a - 16;
+    }
+
+    /// <summary>O contorno (três Béziers) amostrado como polígono.</summary>
+    static Point[] Outline(Point[] c)
+    {
+        const int steps = 96;
+        var poly = new Point[3 * steps];
+        for (int curve = 0; curve < 3; curve++)
+            for (int i = 0; i < steps; i++)
+                poly[curve * steps + i] = Bezier(c, curve * 3, (double)i / steps);
+        return poly;
+    }
+
+    static Point Bezier(Point[] c, int first, double t)
+    {
+        double u = 1 - t, a = u * u * u, b = 3 * u * u * t, d = 3 * u * t * t, e = t * t * t;
+        return new Point(a * c[first].X + b * c[first + 1].X + d * c[first + 2].X + e * c[first + 3].X,
+            a * c[first].Y + b * c[first + 1].Y + d * c[first + 2].Y + e * c[first + 3].Y);
+    }
+
+    static Rect Box(Point[] poly)
+    {
+        double x = poly.Min(p => p.X), y = poly.Min(p => p.Y);
+        return new Rect(x, y, poly.Max(p => p.X) - x, poly.Max(p => p.Y) - y);
+    }
+
+    static double Area(Point[] poly)
+    {
+        double sum = 0;
+        for (int i = 0; i < poly.Length; i++)
+        {
+            Point a = poly[i], b = poly[(i + 1) % poly.Length];
+            sum += a.X * b.Y - b.X * a.Y;
+        }
+        return Math.Abs(sum) / 2;
+    }
+
+    /// <summary>Maior corte vertical da lâmina: em cada coluna, da primeira à última borda.</summary>
+    static double Thickness(Point[] poly)
+    {
+        var box = Box(poly);
+        double most = 0;
+        for (int column = 1; column < 400; column++)
+        {
+            double x = box.Left + box.Width * column / 400, top = double.MaxValue, bottom = double.MinValue;
+            for (int i = 0; i < poly.Length; i++)
+            {
+                Point a = poly[i], b = poly[(i + 1) % poly.Length];
+                if ((a.X - x) * (b.X - x) > 0 || a.X == b.X) continue;
+                double y = a.Y + (b.Y - a.Y) * (x - a.X) / (b.X - a.X);
+                top = Math.Min(top, y); bottom = Math.Max(bottom, y);
+            }
+            most = Math.Max(most, bottom - top);
+        }
+        return most;
+    }
+
+    static void EyeBallTests()
+    {
+        Console.WriteLine("olhos na esfera (EyeBall)");
+        Point[] Eye(int side, double x = 0, double y = 0, double open = 1, double happy = 0, double squint = 0)
+        {
+            var points = new Point[EyeBall.Points];
+            EyeBall.Contour(side, x, y, open, happy, squint, points);
+            return points;
+        }
+        var openings = Enumerable.Range(0, 29).Select(i => i / 20d).ToArray();   // 0 a 1,4
+        double[] quarters = { 0, .25, .5, .75, 1 };
+
+        bool mirrored = true, closedPath = true;
+        foreach (double open in openings)
+            foreach (double happy in quarters)
+            {
+                Point[] l = Eye(0, open: open, happy: happy), r = Eye(1, open: open, happy: happy);
+                for (int i = 0; i < EyeBall.Points; i++) mirrored &= l[i].X == -r[i].X && l[i].Y == r[i].Y && r[i].X > 0;
+                closedPath &= l[^1] == l[0] && r[^1] == r[0];
+            }
+        Check("de frente os contornos são espelhados exatos", mirrored);
+        Check("contorno fechado: o último ponto é o primeiro", closedPath);
+
+        // A identidade malvada: ponta de fora (ponto 0) alta, canto de dentro (ponto 3) baixo, sobrancelha descendo.
+        double slant = double.MaxValue;
+        string slantAt = "";
+        bool descends = true;
+        string rising = "";
+        foreach (int side in new[] { 0, 1 })
+            foreach (double open in openings)
+                foreach (double happy in quarters)
+                    foreach (double squint in quarters)
+                    {
+                        var c = Eye(side, open: open, happy: happy, squint: squint);
+                        string pose = $"olho {side}, abertura {open}, feliz {happy}, desconfiado {squint}";
+                        if (c[3].Y - c[0].Y < slant) { slant = c[3].Y - c[0].Y; slantAt = pose; }
+                        double last = c[0].Y;
+                        for (int i = 1; i <= 96; i++)
+                        {
+                            double y = Bezier(c, 0, i / 96d).Y;
+                            if (y < last - 1e-9) { descends = false; rising = pose; }
+                            last = y;
+                        }
+                        descends &= Math.Abs(c[0].X) > Math.Abs(c[3].X);
+                    }
+        Check("olhos malvados: a ponta de fora fica pelo menos 4 DIP acima do canto de dentro em toda pose", slant >= 4,
+            $"{slant:0.00} DIP ({slantAt})");
+        Console.WriteLine($"  (menor inclinação: {slant:0.00} DIP, {slantAt})");
+        Check("olhos malvados: a sobrancelha desce de fora para dentro em toda pose", descends, rising);
+
+        // Também com o rosto virado, em todo o alcance de quem segue o cursor.
+        double turned = double.MaxValue, glaring = double.MaxValue;
+        for (int a = 0; a < 48; a++)
+            foreach (double far in new[] { .3, .6, Tz.Eyes.Far })
+                foreach (int side in new[] { 0, 1 })
+                    foreach (double open in openings)
+                    {
+                        var c = Eye(side, far * Math.Cos(a * Math.PI / 24), far * Math.Sin(a * Math.PI / 24), open);
+                        turned = Math.Min(turned, c[3].Y - c[0].Y);
+                        if (open >= .6) glaring = Math.Min(glaring, c[3].Y - c[0].Y);
+                    }
+        Check("olhos malvados: a inclinação resiste a qualquer olhar", turned > 0 && glaring >= 4,
+            $"{turned:0.00} DIP; aberto {glaring:0.00}");
+        Console.WriteLine($"  (menor inclinação com o rosto virado: {turned:0.00} DIP; aberto {glaring:0.00})");
+        double Lean(double x, double y) => Eye(1, x, y)[0].Y - Eye(0, x, y)[0].Y;   // ponta direita menos a esquerda
+        Check("o par inclina nas diagonais, em espelho, e não nos eixos",
+            Lean(.6, .6) < -1 && Lean(-.6, .6) > 1 && Lean(.6, -.6) > 1 && Lean(-.6, -.6) < -1
+            && Math.Abs(Lean(.6, 0)) < 1e-9 && Math.Abs(Lean(0, .6)) < 1e-9, $"{Lean(.6, .6):0.00} DIP");
+
+        Rect front0 = Box(Outline(Eye(0))), front1 = Box(Outline(Eye(1)));
+        double Mid(Rect box) => box.Left + box.Width / 2;
+        bool moves = true, narrower = true;
+        string widths = "";
+        foreach (double x in new[] { .2, .5, Tz.Eyes.Far, 1 })
+        {
+            Rect right0 = Box(Outline(Eye(0, x))), right1 = Box(Outline(Eye(1, x)));
+            Rect left0 = Box(Outline(Eye(0, -x))), left1 = Box(Outline(Eye(1, -x)));
+            moves &= Mid(right0) > Mid(front0) && Mid(right1) > Mid(front1) && Mid(left0) < Mid(front0) && Mid(left1) < Mid(front1)
+                && Math.Abs(Mid(left0) + Mid(right1)) < 1e-9 && Math.Abs(Mid(left1) + Mid(right0)) < 1e-9;
+            narrower &= right1.Width < right0.Width && left0.Width < left1.Width
+                && Math.Abs(right1.Width - left0.Width) < 1e-9 && Math.Abs(right0.Width - left1.Width) < 1e-9;
+            widths = $"olhar {x}: {right0.Width:0.00} e {right1.Width:0.00}";
+        }
+        Check("olhar para um lado leva os dois olhos para ele, em espelho", moves);
+        Check("o olho da borda fica mais estreito que o outro, em espelho", narrower, widths);
+
+        bool finite = true, inside = true, apart = true;
+        double farthest = 0, gap = double.MaxValue;
+        double[] looks = { -1, -.85, -.5, -.2, 0, .2, .5, .85, 1 };
+        foreach (double x in looks)
+            foreach (double y in looks)
+                foreach (double open in openings)
+                    foreach (double happy in new[] { 0, .5, 1 })
+                        foreach (double squint in new[] { 0, .5, 1 })
+                        {
+                            Point[] l = Eye(0, x, y, open, happy, squint), r = Eye(1, x, y, open, happy, squint);
+                            foreach (var p in l.Concat(r))
+                            {
+                                finite &= double.IsFinite(p.X) && double.IsFinite(p.Y);
+                                farthest = Math.Max(farthest, Math.Sqrt(p.X * p.X + p.Y * p.Y));
+                            }
+                            gap = Math.Min(gap, r[3].X - l[3].X);
+                        }
+        inside = farthest <= Tz.Eyes.Radius + 1e-9;
+        apart = gap > 0;
+        Check("pontos sempre finitos na varredura", finite);
+        Check("nenhum ponto sai do raio do rosto", inside, $"{farthest:0.00} de {Tz.Eyes.Radius}");
+        Check("os dois olhos nunca se cruzam (canto de dentro do esquerdo à esquerda do direito)", apart, $"menor vão {gap:0.00} DIP");
+
+        double shut = Thickness(Outline(Eye(1, open: 0))) + Tz.Eyes.Edge, wideOpen = Thickness(Outline(Eye(1))) + Tz.Eyes.Edge;
+        Check("fechado é um corte fino: menos da metade da lâmina aberta", shut < wideOpen / 2, $"{shut:0.00} e {wideOpen:0.00} DIP");
+        Console.WriteLine($"  (lâmina na vertical: fechada {shut:0.00} DIP, aberta {wideOpen:0.00} DIP)");
+        bool shrinks = true;
+        foreach (int side in new[] { 0, 1 })
+        {
+            double last = -1;
+            foreach (double open in openings)
+            {
+                double area = Area(Outline(Eye(side, open: open)));
+                shrinks &= area > last;
+                last = area;
+            }
+        }
+        Check("fechar diminui a área da lâmina sem voltar", shrinks);
+
+        bool rises = EyeBall.Rise(0, 1) == 0 && EyeBall.Rise(-5, 1) == 0 && EyeBall.Rise(5, 0) == 0 && EyeBall.Rise(1000, 1) == 1;
+        double risen = 0;
+        for (double room = 0; room <= 40; room += .25)
+        {
+            double v = EyeBall.Rise(room, 1);
+            rises &= v is >= 0 and <= 1 && v >= risen;
+            risen = v;
+        }
+        Check("Rise fica em 0..1, cresce com a folga e é 0 com escala 0", rises);
+        bool reaches = true;
+        double reached = 0;
+        for (double x = 0; x <= 1.001; x += .05)
+        {
+            double v = EyeBall.Reach(x);
+            reaches &= v > reached && v <= Tz.Eyes.Radius && Math.Abs(v - EyeBall.Reach(-x)) < 1e-9;
+            reached = v;
+        }
+        Check("Reach cresce com o olhar, para os dois lados, e nunca passa do raio", reaches, $"máximo {reached:0.00}");
+
+        double Height(double open)
+        {
+            var box = Box(Outline(Eye(1, open: open)));
+            return Math.Max(-box.Top, box.Bottom) + Tz.Eyes.Edge / 2;
+        }
+        double half = front1.Right + Tz.Eyes.Edge / 2;
+        Check("HalfWidth, HalfHeight e WideHeight batem com a caixa do contorno mais o traço",
+            Math.Abs(half - Tz.Eyes.HalfWidth) <= .15 && Math.Abs(Height(1) - Tz.Eyes.HalfHeight) <= .15
+            && Math.Abs(Height(1.4) - Tz.Eyes.WideHeight) <= .15, $"{half:0.00}, {Height(1):0.00}, {Height(1.4):0.00}");
+
+        var zero = EyeBall.Aim(0, 0, 70);
+        Check("Aim no centro é zero", zero == (0, 0));
+        bool limited = true, monotonic = true, direction = true;
+        foreach (var (dx, dy) in new[] { (1d, 0d), (-1d, 0d), (0d, 1d), (0d, -1d), (.6, .8), (-.8, .6) })
+        {
+            double last = 0;
+            for (int d = 1; d <= 2000; d += 7)
+            {
+                var (x, y) = EyeBall.Aim(dx * d, dy * d, 70);
+                double m = Math.Sqrt(x * x + y * y);
+                limited &= m <= Tz.Eyes.Far + 1e-9;
+                monotonic &= m >= last - 1e-12;
+                direction &= Math.Abs(x * dy - y * dx) < 1e-9 && x * dx + y * dy > 0;
+                last = m;
+            }
+            limited &= Math.Abs(last - Tz.Eyes.Far) < 1e-9;
+        }
+        Check("Aim para no limite Far", limited);
+        Check("Aim cresce com a distância sem voltar", monotonic);
+        Check("Aim aponta na direção do alvo", direction);
+        Check("Aim é seguro com NaN, infinito e alcance inválido",
+            EyeBall.Aim(double.NaN, 1, 70) == (0, 0) && EyeBall.Aim(1, double.NaN, 70) == (0, 0)
+            && EyeBall.Aim(double.PositiveInfinity, 0, 70) == (0, 0) && EyeBall.Aim(10, 10, 0) == (0, 0)
+            && EyeBall.Aim(10, 10, -1) == (0, 0) && EyeBall.Aim(10, 10, double.NaN) == (0, 0));
+
+        double step = 0, prev = EyeBall.Lid(-.01), low = 1;
+        for (double s = -.01; s <= Tz.Eyes.BlinkTime + .01; s += .001)
+        {
+            double v = EyeBall.Lid(s);
+            step = Math.Max(step, Math.Abs(v - prev));
+            low = Math.Min(low, v);
+            prev = v;
+        }
+        Check("piscada: 1 fora, fecha no meio",
+            EyeBall.Lid(-1) == 1 && EyeBall.Lid(0) == 1 && EyeBall.Lid(Tz.Eyes.BlinkTime) == 1 && EyeBall.Lid(9) == 1
+            && EyeBall.Lid(Tz.Eyes.BlinkTime / 2) < .05 && low >= 0);
+        Check("piscada é contínua", step < .02, $"maior passo em 1 ms {step:0.000}");
+    }
+
+    static void WatcherTests()
+    {
+        Console.WriteLine("bolinha que assiste ao cometa");
+        const double w = 1000, h = 800, cx = 500, top = 24;
+        foreach (var intensity in new[] { MotionIntensity.Discreet, MotionIntensity.Natural, MotionIntensity.Expressive })
+        {
+            var (rx, ry) = CometIntro.Orbit(w, h, cx, top, intensity);
+            double flight = CometIntro.Duration(intensity);
+            CometWatcher At(double t) => CometIntro.Watcher(t, flight, cx, top, rx, ry);
+
+            Check($"{intensity}: a bolinha não existe antes de acordar",
+                At(0) == default && At(Tz.Comet.WatcherIn / 2) == default && At(Tz.Comet.WatcherIn) == default);
+
+            bool bounded = true, aims = true;
+            double fear = 0, jumpScale = 0, jumpOpen = 0, jumpLook = 0;
+            var prev = At(Tz.Comet.WatcherIn);
+            int n = (int)Math.Ceiling(flight * 240);
+            for (int i = 0; i <= n; i++)
+            {
+                double t = (double)i / n;
+                var v = At(t);
+                bounded &= v.Scale is >= 0 and <= 1.2 && v.Openness is >= 0 and <= 1.4
+                    && Math.Abs(v.LookX) <= Tz.Eyes.Far && Math.Abs(v.LookY) <= Tz.Eyes.Far;
+                if (t is >= .25 and <= .75)
+                {
+                    var p = CometIntro.Pose(t, cx, top, rx, ry);
+                    if (Math.Abs(p.X - cx) > 40) aims &= Math.Sign(v.LookX) == Math.Sign(p.X - cx);
+                    if (p.Y - top > 20) aims &= v.LookY > 0;
+                }
+                if (t is >= .8 and <= .93) fear = Math.Max(fear, v.Openness);
+                if (prev.Scale > 0)
+                {
+                    jumpScale = Math.Max(jumpScale, Math.Abs(v.Scale - prev.Scale));
+                    jumpOpen = Math.Max(jumpOpen, Math.Abs(v.Openness - prev.Openness));
+                    jumpLook = Math.Max(jumpLook, Math.Max(Math.Abs(v.LookX - prev.LookX), Math.Abs(v.LookY - prev.LookY)));
+                }
+                prev = v;
+            }
+            Check($"{intensity}: escala, abertura e olhar ficam nos limites", bounded);
+            Check($"{intensity}: o olhar aponta para o cometa no meio do voo", aims);
+            Check($"{intensity}: arregala perto do fim", fear > 1.1, $"pico {fear:0.00}");
+            Check($"{intensity}: olhos fechados na batida", At(1).Openness <= .05 && At(1).Scale > 0, $"{At(1)}");
+            Check($"{intensity}: sem saltos entre passos de 1/240 s",
+                jumpScale <= .15 && jumpOpen <= .2 && jumpLook <= .1,
+                $"escala {jumpScale:0.000}, abertura {jumpOpen:0.000}, olhar {jumpLook:0.000}");
         }
     }
 
