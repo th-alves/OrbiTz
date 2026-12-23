@@ -1341,7 +1341,7 @@ public sealed class SettingsWindow : Window
         Btn(p, "Pré-visualizar animação", () => Settings.RequestPreview());
         Check(p, "Olhos na ilha recolhida e expandida", () => S.EyesEnabled, v => S.EyesEnabled = v);
         Combo(p, "Frequência das expressões dos olhos", EyeModes.All, () => S.EyesFrequency, v => S.EyesFrequency = v);
-        Note(p, "Os olhos são brancos e sem pupilas. Na madrugada (00h–06h) se movem mais devagar; durante o foco do Pomodoro e em tela cheia as expressões ficam mais raras.");
+        Note(p, "Os olhos são malvados, sem pupilas e com um brilho na cor de destaque. Com a ilha aberta, seguem o cursor como um rosto redondo; quando o cometa bate, acordam. Na madrugada (00h–06h) se movem mais devagar; durante o foco do Pomodoro e em tela cheia as expressões ficam mais raras.");
         Check(p, "Sombra externa (halo em volta da ilha)", () => S.WindowShadow, v => S.WindowShadow = v);
         Check(p, "Desfoque de fundo com a arte do álbum", () => S.MediaBlurBackground, v => S.MediaBlurBackground = v);
         Check(p, "Capa inteira na tela de Mídia (sem corte; retrato/ultrawide ficam com faixa)", () => S.CoverContain, v => S.CoverContain = v);

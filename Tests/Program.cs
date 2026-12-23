@@ -4331,116 +4331,240 @@ static class Program
             new[] { "", "12:", "24:00", "08:60", "01/03 14:00" }.All(s => !AgendaView.TryEventTime(day, s, out _)));
     }
 
+    static void WaterTankTests()
+    {
+        Console.WriteLine("tanque de água (WaterTank)");
+        const int windows = 12, nodes = 8;
+        double Run(WaterTank tank, double seconds, double dt = 1 / 120d)
+        {
+            double t = 0;
+            while (t < seconds) { t += dt; if (!tank.Step(dt)) break; }
+            return t;
+        }
+        double Mean(WaterTank tank, int window) => Enumerable.Range(0, nodes).Average(k => tank.Height(window, k));
+        double Highest(WaterTank tank, int from, int to) =>
+            Enumerable.Range(from, to - from).SelectMany(w => Enumerable.Range(0, nodes).Select(k => tank.Height(w, k))).Max();
+
+        var tank = new WaterTank(windows, nodes);
+        tank.Pour(6, 1);
+        Run(tank, .3);
+        Check("a água entra pela esquerda e atravessa as barras",
+            Mean(tank, 0) > Mean(tank, 1) + .05 && Mean(tank, 1) > Mean(tank, 3) + .05 && Mean(tank, 5) < .02,
+            string.Join(" ", Enumerable.Range(0, 6).Select(w => Mean(tank, w).ToString("0.00"))));
+        double rest = Run(tank, 9);
+        Check("encher assenta sozinho em até 4,5 s, liso e na altura", !tank.Moving && rest < 4.2
+            && Enumerable.Range(0, windows).All(w => Mean(tank, w) == (w < 6 ? 1 : 0)), $"{rest + .3:0.00} s");
+        Check("tanque parado não pede quadro", !tank.Step(1 / 60d));
+
+        // Volume: no meio da altura nada é cortado pela borda, então a média da ondulação tem de ser zero.
+        tank = new WaterTank(windows, nodes);
+        tank.Pour(12, .5);
+        tank.Settle();
+        tank.Splash(.3, Tz.Water.Splash);
+        double drift = 0, sway = 0;
+        for (int i = 0; i < 240; i++)
+        {
+            tank.Step(1 / 120d);
+            drift = Math.Max(drift, Math.Abs(Enumerable.Range(0, windows).Average(w => Mean(tank, w)) - .5));
+            sway = Math.Max(sway, Highest(tank, 0, windows) - .5);
+        }
+        Check("a ondulação não cria nem some com água", drift < 1e-9 && sway > .02, $"desvio {drift:0.0e0}, crista {sway:0.000}");
+
+        // A onda anda: um respingo na esquerda chega à direita depois, e volta.
+        tank = new WaterTank(windows, nodes);
+        tank.Pour(12, .5);
+        tank.Settle();
+        tank.Splash(0, Tz.Water.Splash);
+        double reached = 0;
+        for (double t = 0; t < 4 && reached == 0; t += 1 / 120d)
+        {
+            tank.Step(1 / 120d);
+            if (Math.Abs(tank.Height(11, 4) - .5) > .003) reached = t;
+        }
+        Check("a crista leva tempo para atravessar o tanque", reached is > 1.2 and < 3, $"{reached:0.00} s");
+
+        // O mesmo instante em qualquer taxa de quadros.
+        double[] At(double dt)
+        {
+            var other = new WaterTank(windows, nodes);
+            other.Pour(6, 1);
+            for (int i = 0; i < (int)Math.Round(.5 / dt); i++) other.Step(dt);
+            return Enumerable.Range(0, 6).Select(w => Mean(other, w)).ToArray();
+        }
+        double[] fast = At(1 / 120d), slow = At(1 / 30d);
+        Check("a onda é a mesma a 30 e a 120 quadros por segundo", fast.Zip(slow).All(p => Math.Abs(p.First - p.Second) < .03));
+
+        // Inverter no meio continua de onde está; nada fora da faixa nem inválido em nenhuma ordem de pedidos.
+        tank = new WaterTank(windows, nodes);
+        tank.Pour(9, 1);
+        Run(tank, .4);
+        double before = Mean(tank, 1);
+        tank.Pour(2, .3);
+        Check("mudar de ideia no meio continua da altura atual", Mean(tank, 1) == before);
+        var random = new Random(7);
+        bool sane = true;
+        for (int i = 0; i < 4000; i++)
+        {
+            if (i % 37 == 0) tank.Pour(random.Next(0, 13), random.NextDouble());
+            if (i % 91 == 0) tank.Splash(random.NextDouble(), Tz.Water.Splash);
+            if (i % 113 == 0) tank.Tide(random.Next(2) == 0);
+            tank.Step(random.NextDouble() * .04);
+            for (int w = 0; w < windows; w++)
+                for (int k = 0; k < nodes; k++)
+                    sane &= tank.Height(w, k) is >= 0 and <= 1 && tank.Height(w, k, true) is >= 0 and <= 1;
+        }
+        tank.Tide(false);
+        double end = Run(tank, 20);
+        Check("pedidos em qualquer ordem mantêm a água na janela e assentam", sane && !tank.Moving, $"{end:0.0} s");
+
+        // O tempo passando: sobe sem levantar onda, com o mar de fundo só enquanto corre.
+        tank = new WaterTank(windows, nodes);
+        tank.Pour(6, .4);
+        tank.Tide(true);
+        tank.Settle();
+        double top = Highest(tank, 0, 6);
+        tank.Step(.5);
+        Check("mar de fundo ondula com o tanque assentado", !tank.Moving && top > .41 && tank.Height(2, 3) != .4 && Highest(tank, 6, 12) == 0);
+        tank.Tide(false);
+        Run(tank, 3);
+        Check("pausar acalma a superfície por inteiro", !tank.Moving && tank.Swell == 0
+            && Enumerable.Range(0, nodes).All(k => tank.Height(3, k) == .4));
+        tank.Pour(6, .405);
+        double rough = 0;
+        while (tank.Step(1 / 120d)) rough = Math.Max(rough, Enumerable.Range(0, nodes).Max(k => tank.Height(0, k)) - Enumerable.Range(0, nodes).Min(k => tank.Height(0, k)));
+        Check("o tempo passando sobe a água lisa", rough < .001 && tank.Height(5, 7) == .405, $"{rough:0.0000}");
+
+        tank = new WaterTank(windows, nodes);
+        tank.Pour(0, .5);
+        tank.Splash(.5, Tz.Water.Splash);
+        Check("tanque seco não tem onda nem respingo", Enumerable.Range(0, windows).All(w => Enumerable.Range(0, nodes)
+            .All(k => tank.Height(w, k) == 0 && tank.Height(w, k, true) == 0)));
+        tank.Pour(3, .5);
+        tank.Settle();
+        tank.Splash(.5, Tz.Water.Splash);
+        Run(tank, 9);
+        Check("respingo em tanque parcial assenta", !tank.Moving && tank.Height(1, 2) == .5 && Highest(tank, 3, 12) == 0);
+
+        long bytes = GC.GetAllocatedBytesForCurrentThread();
+        tank.Pour(12, 1);
+        for (int i = 0; i < 200; i++) { tank.Step(1 / 120d); tank.Height(3, 2); }
+        Check("a água não aloca por quadro", GC.GetAllocatedBytesForCurrentThread() == bytes);
+    }
+
     static void TimerWaveTests()
     {
-        const int width = 40, height = 120; // 32 × 96 DIPs a 125%
-        var wave = new FocusPage.WaveFill(12);
+        const double dip = 1.25;                       // 125%
+        const int width = 455, height = 140;           // 364 × 112 DIPs
+        var blocks = FocusPage.BuildBlocks(out var water, _ => { });
+        blocks.Width = 364; blocks.Height = 112;
+        blocks.Measure(new Size(364, 112));
+        blocks.Arrange(new Rect(0, 0, 364, 112));
+        blocks.UpdateLayout();
         int baseline = MotionHost.SinksCount;
-        var active = new List<IFrameSink>();
-        void Advance(int milliseconds)
-        {
-            // Somente as barras deste teste, sem avançar outros consumidores do host.
-            for (int ms = 0; ms < milliseconds; ms += 5)
-                for (int i = active.Count - 1; i >= 0; i--)
-                    if (!active[i].Step(.005))
-                    {
-                        MotionHost.Detach(active[i]);
-                        active.RemoveAt(i);
-                    }
-        }
+        int Added() => MotionHost.SinksCount - baseline;
+        var buttons = blocks.Children.OfType<Grid>().Select(c => c.TranslatePoint(new Point(0, 0), blocks)).ToArray();
+        var sizes = blocks.Children.OfType<Grid>().Select(c => c.RenderSize).ToArray();
+        double top = buttons[0].Y, tall = sizes[0].Height;
 
-        byte[] Render(int index)
+        // Só a água, sem os trilhos por baixo.
+        byte[] Render()
         {
-            var bar = wave.Fill[index];
-            bar.Measure(new System.Windows.Size(32, 96));
-            bar.Arrange(new Rect(0, 0, 32, 96));
-            bar.UpdateLayout();
-            var image = new RenderTargetBitmap(width, height, 120, 120, PixelFormats.Pbgra32);
-            image.Render(bar);
+            blocks.UpdateLayout();
+            var image = new RenderTargetBitmap(width, height, 96 * dip, 96 * dip, PixelFormats.Pbgra32);
+            image.Render(water);
             var pixels = new byte[width * height * 4];
             image.CopyPixels(pixels, width * 4, 0);
             return pixels;
         }
-
-        // Primeira linha opaca por coluna, sem contar a camada translúcida da crista.
-        static double[] Profile(byte[] pixels)
+        Vector origin = VisualTreeHelper.GetOffset(water);
+        // Altura opaca (0 a 1) em cada coluna do miolo de uma barra, longe dos cantos arredondados; o vaso e a onda de trás são translúcidos.
+        double[] Profile(byte[] pixels, int bar)
         {
-            var heights = new double[width];
-            for (int x = 0; x < width; x++)
-                for (int y = 0; y < height; y++)
-                    if (pixels[(y * width + x) * 4 + 3] >= 220)
-                    {
-                        heights[x] = height - y;
-                        break;
-                    }
+            int x0 = (int)Math.Ceiling((buttons[bar].X + 6) * dip), x1 = (int)((buttons[bar].X + sizes[bar].Width - 6) * dip);
+            int y0 = (int)Math.Round(top * dip), y1 = (int)Math.Round((top + tall) * dip);
+            var heights = new double[x1 - x0];
+            for (int x = x0; x < x1; x++)
+                for (int y = y0; y < y1; y++)
+                    if (pixels[(y * width + x) * 4 + 3] >= 220) { heights[x - x0] = (y1 - y) / (double)(y1 - y0); break; }
             return heights;
+        }
+        double Mean(byte[] pixels, int bar) => Profile(pixels, bar).Average();
+        void Advance(double seconds)
+        {
+            for (double t = 0; t < seconds; t += 1 / 120d)
+                if (!water.Step(1 / 120d)) { MotionHost.Detach(water); break; }
         }
 
         try
         {
-            wave.Set(0, false);
-            wave.Set(12, true);
-            active.AddRange(wave.Fill);
-            Check("timer registra as doze barras", MotionHost.SinksCount == baseline + 12);
-            Advance(300);
-            var early = Profile(Render(0));
-            Advance(95);
-            double previous = Profile(Render(0)).Average();
-            Advance(55);
-            var middle = Profile(Render(0));
-            double level = middle.Average(), neighbor = Profile(Render(1)).Average();
-            Check("timer ainda sobe aos 0,45 s", level > early.Average() && level / height is > .4 and < .7,
-                $"altura={level:0.0}/{height}");
-            Check("barra vizinha segue com 55 ms de atraso",
-                level > neighbor + 1 && Math.Abs(neighbor - previous) < 2,
-                $"primeira={level:0.0} anterior={previous:0.0} vizinha={neighbor:0.0}");
-            // Remover a subida média distingue a crista móvel de um perfil que só sobe.
-            double rise = level - early.Average();
-            int moved = middle.Where((h, x) => Math.Abs(h - early[x] - rise) > 2).Count();
-            Check("crista do timer muda de coluna", moved >= width / 4 && middle.Max() - middle.Min() > 5,
-                $"colunas={moved}");
-
-            Advance(405);
-            Check("primeira barra ainda anima aos 855 ms", active.Count == 12);
-            Advance(10);
-            Check("somente a primeira barra assentou aos 865 ms",
-                active.Count == 11 && !active.Contains(wave.Fill[0]));
-            Advance(735);
-            var orange = ((SolidColorBrush)K.Orange).Color;
-            bool Solid(int index)
-            {
-                var pixels = Render(index);
-                int p = ((height / 2) * width + width / 2) * 4;
-                return pixels[p] == orange.B && pixels[p + 1] == orange.G &&
-                    pixels[p + 2] == orange.R && pixels[p + 3] == 255;
-            }
-            Check("doze barras assentam em laranja sólido até 1,6 s",
-                active.Count == 0 && Enumerable.Range(0, 12).All(Solid));
-            Check("cascata devolve os consumidores ao nível inicial", MotionHost.SinksCount == baseline);
-
-            wave.Set(0, false);
-            active.Clear();
-            wave.Set(1, true);
-            active.Add(wave.Fill[0]);
-            Advance(450);
-            var before = Profile(Render(0));
-            wave.Set(0, true);
+            water.Set(0, 1, false, false, true);
+            Check("timer vazio não desenha nem pede quadro", Added() == 0 && Render().All(b => b == 0));
+            water.Set(6, 1, false, false, true);
+            Check("escolher a duração usa um relógio só", Added() == 1, $"{Added()}");
+            Advance(.45);
+            var early = Render();
+            Check("a água entra pela esquerda e a frente ainda não chegou à última barra",
+                Mean(early, 0) > .6 && Mean(early, 0) > Mean(early, 2) + .1 && Mean(early, 5) < .1 && Mean(early, 6) == 0,
+                string.Join(" ", Enumerable.Range(0, 7).Select(b => Mean(early, b).ToString("0.00"))));
+            var slope = Profile(early, 2);
+            Check("a superfície é inclinada dentro da janela, não uma barra que sobe", slope.Max() - slope.Min() > .04, $"{slope.Max() - slope.Min():0.000}");
             Advance(5);
-            var after = Profile(Render(0));
-            Check("inverter a barra preserva o nível sem salto",
-                before.Average() > 1 && before.Zip(after, (a, b) => Math.Abs(a - b)).Max() <= 2);
-            Advance(445);
-            double falling = Profile(Render(0)).Average();
-            Check("barra invertida esvazia gradualmente", falling > 0 && falling < after.Average());
-            Advance(1150);
-            Check("inversão termina vazia e libera o consumidor",
-                Profile(Render(0)).Max() == 0 && active.Count == 0 && MotionHost.SinksCount == baseline);
+            var full = Render();
+            bool flat = true;
+            for (int bar = 0; bar < 6; bar++)
+            {
+                int x = (int)((buttons[bar].X + sizes[bar].Width / 2) * dip), y = (int)((top + tall / 2) * dip), at = (y * width + x) * 4;
+                var o = ((SolidColorBrush)K.Orange).Color;
+                flat &= full[at] == o.B && full[at + 1] == o.G && full[at + 2] == o.R && full[at + 3] == 255 && Profile(full, bar).Min() > .985;
+            }
+            Check("cheia e parada, a barra é laranja chapado e nenhum quadro é pedido", flat && Added() == 0);
+            // As janelas do desenho coincidem com as barras de verdade, em pixels.
+            bool aligned = true;
+            for (int bar = 0; bar < 6; bar++)
+            {
+                int y = (int)((top + tall / 2) * dip), a = width, b = 0;
+                for (int x = (int)((buttons[bar].X - 2) * dip); x < (buttons[bar].X + sizes[bar].Width + 2) * dip; x++)
+                    if (x >= 0 && full[(y * width + x) * 4 + 3] >= 128) { a = Math.Min(a, x); b = Math.Max(b, x + 1); }
+                aligned &= Math.Abs(a - buttons[bar].X * dip) <= .75 && Math.Abs(b - (buttons[bar].X + sizes[bar].Width) * dip) <= .75;
+            }
+            Check("a água cabe exatamente nas barras a 125%", aligned);
+
+            water.Set(6, 1, false, false, true);
+            Check("repetir o mesmo pedido não acorda o relógio", Added() == 0);
+            water.Set(6, .3, true, true, true);
+            Check("iniciar liga a onda e o mar de fundo", Added() == 2, $"{Added()}");
+            Advance(6);
+            Check("correndo e assentado, só o mar de fundo pede quadro", Added() == 1 && !water.Tank.Moving && water.Tank.Swell == 1, $"{Added()}");
+            var sea = Render();
+            Check("correndo, a água fica no nível do tempo e ondula", Math.Abs(Enumerable.Range(0, 6).Average(b => Mean(sea, b)) - .3) < .04
+                && Enumerable.Range(0, 6).Max(b => Profile(sea, b).Max()) - Enumerable.Range(0, 6).Min(b => Profile(sea, b).Min()) > .04 && Mean(sea, 7) == 0);
+            water.Set(6, .3, true, false, true);
+            Advance(6);
+            var still = Render();
+            Check("pausar deixa a água lisa e zero quadros", Added() == 0
+                && Enumerable.Range(0, 6).All(b => Profile(still, b).Max() - Profile(still, b).Min() < .015), $"{Added()}");
+            water.Set(6, .3, true, true, true);
+            Advance(.2);
+            water.Set(6, .3, true, true, false);
+            Check("esconder a página solta tudo na hora", Added() == 0 && !water.Tank.Moving && water.Tank.Swell == 0);
+
+            water.Set(12, 1, false, false, true);
+            Advance(.4);
+            water.Set(3, 1, false, false, true);
+            Advance(6);
+            var few = Render();
+            Check("inverter no meio esvazia as barras que sobraram", Added() == 0 && Mean(few, 2) > .985 && Mean(few, 3) == 0 && Mean(few, 8) == 0);
         }
         finally
         {
-            foreach (var bar in wave.Fill) MotionHost.Detach(bar);
-            if (MotionHost.SinksCount == 0) MotionHost.Stop();
+            water.Set(0, 1, false, false, false);
+            Check("timer não deixa consumidor para trás", Added() == 0);
         }
+
+        Check("parado, as barras mostram a duração escolhida", FocusPage.Fill(false, 30, 0) == (6, 1) && FocusPage.Fill(false, 3, 0) == (0, 1)
+            && FocusPage.Fill(false, 180, .5) == (12, 1));
+        Check("andando, a água é o tempo que passou, com pelo menos uma barra", FocusPage.Fill(true, 30, .4) == (6, .4)
+            && FocusPage.Fill(true, 1, .4) == (1, .4) && FocusPage.Fill(true, 90, 0) == (12, 0));
     }
 
     static void FocusFillTests()
@@ -4483,40 +4607,52 @@ static class Program
         Check("meia escala preenche o pé e deixa o topo vazio", Alpha(10, 3) == 0 && Alpha(10, 16) > 200,
             $"topo={Alpha(10, 3)} pé={Alpha(10, 16)}");
 
-        var wave = new FocusPage.WaveFill(4);
-        bool Filled(int index)
-        {
-            var surface = wave.Fill[index];
-            surface.Measure(new System.Windows.Size(20, 40));
-            surface.Arrange(new System.Windows.Rect(0, 0, 20, 40));
-            surface.UpdateLayout();
-            var image = new RenderTargetBitmap(20, 40, 96, 96, PixelFormats.Pbgra32);
-            image.Render(surface);
-            var pixel = new byte[4];
-            image.CopyPixels(new System.Windows.Int32Rect(10, 30, 1, 1), pixel, 4, 0);
-            return pixel[3] > 0;
-        }
-        wave.Set(2, false);
-        Check("timer preenche somente os blocos ativos", Filled(0) && Filled(1) && !Filled(2) && !Filled(3));
+        var strip = FocusPage.BuildBlocks(out var water12, _ => { });
+        strip.Width = 364; strip.Height = 112;
+        strip.Measure(new System.Windows.Size(364, 112));
+        strip.Arrange(new System.Windows.Rect(0, 0, 364, 112));
+        bool Filled(int index) => Enumerable.Range(0, TimerWater.Nodes).All(k => water12.Tank.Height(index, k) == 1);
+        bool Empty(int index) => Enumerable.Range(0, TimerWater.Nodes).All(k => water12.Tank.Height(index, k) == 0);
+        water12.Set(2, 1, false, false, false);
+        Check("timer preenche somente os blocos ativos", Filled(0) && Filled(1) && Empty(2) && Empty(3));
         bool oldAnim = Settings.Current.Animations, oldReduced = SystemMotion.Reduced;
         try
         {
             Settings.Current.Animations = true;
             SystemMotion.Reduced = false;
+            WaterTankTests();
             TimerWaveTests();
-            wave.Set(4, true);
-            wave.Set(1, true);
-            wave.Set(1, false);
-            Check("ocultar resolve a onda invertida", Filled(0) && !Filled(1) && !Filled(2) && !Filled(3));
+            water12.Set(4, 1, false, false, true);
+            water12.Set(1, 1, false, false, true);
+            water12.Set(1, 1, false, false, false);
+            Check("ocultar resolve a onda invertida", Filled(0) && Empty(1) && Empty(2) && Empty(3));
             SystemMotion.Reduced = true;
-            wave.Set(3, true);
-            Check("movimento reduzido preenche imediatamente", Filled(0) && Filled(1) && Filled(2) && !Filled(3));
+            water12.Set(3, 1, false, false, true);
+            Check("movimento reduzido preenche imediatamente", Filled(0) && Filled(1) && Filled(2) && Empty(3));
+            water12.Set(3, .5, true, true, true);
+            Check("movimento reduzido não liga o mar de fundo", water12.Tank.Swell == 0 && water12.Tank.Height(1, 3) == .5);
         }
         finally
         {
             Settings.Current.Animations = oldAnim;
             SystemMotion.Reduced = oldReduced;
         }
+
+        // Iniciar pelo comando rápido ou por IPC (TimerSet + TimerStart) também precisa ligar o relógio do serviço.
+        var direct = new FocusService();
+        var savedTimer = (Settings.Current.TimerMinutes, Settings.Current.TimerSeconds);
+        int beats = 0;
+        direct.TimerSet(25);
+        direct.Tick += () => beats++;
+        direct.TimerStart();
+        var beatFrame = new System.Windows.Threading.DispatcherFrame();
+        var beatEnd = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+        beatEnd.Tick += (_, _) => { beatEnd.Stop(); beatFrame.Continue = false; };
+        beatEnd.Start();
+        System.Windows.Threading.Dispatcher.PushFrame(beatFrame);
+        direct.Stop();
+        (Settings.Current.TimerMinutes, Settings.Current.TimerSeconds) = savedTimer;
+        Check("temporizador iniciado por comando rápido anda", beats >= 2, $"{beats} avisos em 0,7 s");
 
         // Meta de água editável e persistida no JSON, sempre limitada a 1..12 copos.
         var water = new WaterTracker();

@@ -25,6 +25,8 @@ public abstract class ClockBase
     public void Start() { if (Running) return; _startTs = Stopwatch.GetTimestamp(); StartedAt = DateTime.UtcNow; Running = true; }
     public void Pause() { if (!Running) return; _accum = Elapsed; Running = false; }
     public void Clear() { _accum = TimeSpan.Zero; Running = false; }
+    /// <summary>Só o harness: coloca o relógio no meio do caminho para a foto e a medição.</summary>
+    internal void Skip(TimeSpan ahead) => _accum += ahead;
 }
 
 public sealed class PomodoroClock : ClockBase
@@ -152,6 +154,9 @@ public sealed class FocusService
 
     // ---------- Timer ----------
     public void TimerToggle() { if (Timer.Running) Timer.Pause(); else Timer.Start(); Changed(); }
+    // Comando rápido e IPC: Timer.Start() sozinho não liga o tique, e o tempo corria sem atualizar nem terminar.
+    public void TimerStart() { Timer.Start(); Changed(); }
+    public void TimerPause() { Timer.Pause(); Changed(); }
     public void TimerReset() { Timer.Clear(); Changed(); }
     public void TimerSet(int minutes, int seconds = 0)
     {

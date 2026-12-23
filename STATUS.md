@@ -729,3 +729,15 @@ Os olhos voltam a ser os malvados (lâminas brancas inclinadas, com sobrancelha 
 - ✅ **Harness:** `--shot <pasta> --eyes [--scale N]` grava `folha-olhos.png` com olhares, aberturas e expressões; estados novos `eyes-curious`, `eyes-wake` e `expanded-look`; `--comet` aceita `--no-eyes`. `--comet --live` espera o despertar terminar antes da volta seguinte e mede cometa e despertar em separado.
 - ✅ **Medido (monitor de 143 Hz):** em rodadas alternadas, cometa com olhos p50 7,2 a 7,3 ms e p95 13,6 a 14,5 ms, sem olhos p50 7,1 a 7,4 e p95 13,6 a 14,6; `--bench 10 --no-media --gate` ok, com 0 quadros em repouso na recolhida; aberta, só as piscadas dos primeiros 12 s e depois 0.
 - ⚠️ **Não verificado:** seguir o cursor com o mouse de verdade, segundo monitor com outro DPI e bloqueio de sessão durante o despertar.
+
+## Etapa 86 — Água nos timers: um tanque só, visto pelas barras
+
+As barras de cinco minutos do Timer e do Pomodoro mostravam só a duração escolhida, cada uma com a sua onda. Agora são janelas de um mesmo tanque, e a água sobe com o tempo que passa.
+
+- ✅ **Física (`Core/Motion/WaterTank.cs`, `Tz.Water`):** nível que muda quando a frente de água passa, ondulação que anda pelo tanque, bate nas paredes e volta (o volume se conserva) e mar de fundo enquanto o tempo corre. Passo fixo de 1/240 s: a onda é a mesma em qualquer taxa de quadros. Sem alocação no passo.
+- ✅ **Timer e Pomodoro (`Ui/Pages/TimerWater.cs`, `FocusPage.Fill`):** parado, as barras cheias são a duração escolhida, e mudar inunda ou esvazia em sequência. Ao iniciar, a água escoa e volta a subir com o tempo decorrido; pausar alisa a superfície e zera os quadros. Substitui `TimerBar` e `WaveFill`.
+- ✅ **Copo da aba Água (`Ui/Pages/WaterSurface.cs`):** mesma física num tanque estreito, com respingo ao beber. Passa a respeitar também o corte de animações do modo jogo.
+- ✅ **Corrigido:** temporizador iniciado pelo comando rápido ou por `--timer` não ligava o tique do serviço, então não atualizava nem avisava o fim (`FocusService.TimerStart`/`TimerPause`).
+- ✅ **Harness:** `--shot <pasta> --waves` grava `folha-ondas.png`; `--elapsed N` adianta o relógio de `--live-*`; `--bench N --expanded --live-pomo` mede a página Foco com o Pomodoro andando.
+- ✅ **Medido:** Pomodoro andando à vista, 30 quadros/s só do mar de fundo, CPU 0,5%, trabalho p95 0,02 ms, 1,3 MB/s alocados (era 2,8 com o recorte em grupo). Parado, 0 quadros, recolhida e aberta.
+- ⚠️ **Não verificado:** clique e rolagem com o mouse de verdade, modo economia ligando no meio e um Pomodoro inteiro até o fim. A pílula recolhida e o cartão do Início continuam com o anel.

@@ -789,6 +789,95 @@ public static class Shot
         }
     }
 
+    /// <summary>
+    /// Folha da água dos timers (<c>--waves</c>): cada linha é um momento (escolher, mudar, iniciar, correr, pausar, zerar,
+    /// beber) em seis instantes. Devolve o caminho e quantas células que deveriam ter água saíram vazias.
+    /// </summary>
+    public static (string Path, int Dry) WavesSheet(string dir, double scale)
+    {
+        const double cellW = 400, cellH = 150;
+        var cells = new List<(BitmapSource, string)>();
+        int dry = 0;
+        var back = new SolidColorBrush(Color.FromRgb(0x2A, 0x2A, 0x2C));
+        back.Freeze();
+        var stage = new Grid { Width = cellW, Height = cellH, Background = back };
+        stage.Measure(new Size(cellW, cellH));
+        stage.Arrange(new Rect(0, 0, cellW, cellH));
+
+        void Take(string label, bool water = true)
+        {
+            stage.UpdateLayout();
+            var image = Rasterize(stage, cellW, cellH, scale);
+            if (water && !Colored(image)) dry++;
+            cells.Add((image, label));
+        }
+        void Frames(string name, WaterTank tank, UIElement surface, double[] times, bool startsEmpty = false)
+        {
+            double now = 0;
+            foreach (double t in times)
+            {
+                for (; now < t - 1e-9; now += 1 / 120d) tank.Step(1 / 120d);
+                surface.InvalidateVisual();
+                Take(string.Create(CultureInfo.InvariantCulture, $"{name} {t:0.00} s"), !startsEmpty || t > .1);
+            }
+        }
+
+        var blocks = FocusPage.BuildBlocks(out var water, _ => { });
+        blocks.Width = 364; blocks.Height = 112; blocks.VerticalAlignment = VerticalAlignment.Top;
+        blocks.Margin = new Thickness(0, 6, 0, 0);
+        stage.Children.Add(blocks);
+        stage.UpdateLayout();
+        try
+        {
+            double[] flood = { .1, .25, .45, .7, 1.0, 1.6 };
+            water.Set(0, 1, false, false, false);
+            water.Set(6, 1, false, false, true); Frames("escolher 30", water.Tank, water, flood, true);
+            water.Tank.Settle();
+            water.Set(12, 1, false, false, true); Frames("30 para 60", water.Tank, water, flood);
+            water.Tank.Settle();
+            water.Set(4, 1, false, false, true); Frames("60 para 20", water.Tank, water, flood);
+            water.Tank.Settle();
+            water.Set(8, 1, false, false, true); water.Tank.Settle();
+            water.Set(8, .04, true, true, true); Frames("iniciar", water.Tank, water, flood);
+            foreach (double level in new[] { .12, .3, .5, .7, .88, .97 })
+            {
+                water.Set(8, level, true, true, true);
+                water.Tank.Settle();
+                Frames($"correndo {level * 100:0}%", water.Tank, water, new[] { 1.3 * level * 6 });
+            }
+            water.Set(8, .5, true, true, true); water.Tank.Settle();
+            water.Set(8, .5, true, false, true); Frames("pausar", water.Tank, water, new[] { .05, .3, .6, .9, 1.2, 2.5 });
+            water.Set(8, 1, false, false, true); Frames("zerar", water.Tank, water, flood);
+        }
+        finally { water.Set(0, 1, false, false, false); }
+
+        stage.Children.Remove(blocks);
+        var cup = new WaterSurface { Width = 112, Height = 112, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 0, 0) };
+        stage.Children.Add(cup);
+        stage.UpdateLayout();
+        try
+        {
+            cup.Set(.25, false);
+            cup.Set(.5, true); Frames("beber", cup.Tank, cup, new[] { .08, .2, .4, .7, 1.1, 2.2 });
+        }
+        finally { cup.Set(0, false); }
+
+        Directory.CreateDirectory(dir);
+        string path = System.IO.Path.Combine(dir, "folha-ondas.png");
+        ContactSheet(cells, path, (int)(cellW * Math.Min(scale, 1.5)), 6, Colors.White);
+        return (path, dry);
+
+        // Água é cor: algum ponto com os canais bem separados. O fundo, os rótulos e o fio de luz são neutros.
+        static bool Colored(BitmapSource image)
+        {
+            var px = new byte[image.PixelWidth * image.PixelHeight * 4];
+            image.CopyPixels(px, image.PixelWidth * 4, 0);
+            for (int i = 0; i < px.Length; i += 4)
+                if (Math.Abs(px[i] - px[i + 2]) > 20) return true;
+            return false;
+        }
+    }
+
     /// <summary>Folha de contato: células de <paramref name="cell"/> px de largura com a legenda no canto.</summary>
     public static void ContactSheet(IReadOnlyList<(BitmapSource Image, string Label)> cells, string path, int cell, int columns, Color ink)
     {

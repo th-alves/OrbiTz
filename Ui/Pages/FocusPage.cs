@@ -27,12 +27,12 @@ public sealed class FocusPage : PollingPage
     int _tab;
 
     // Pomodoro
-    readonly WaveFill _pBlocks = new(Blocks);
+    TimerWater _pTank = null!;
     readonly TextBlock _pTime = K.Num("25:00", 54, Orange), _pPhase = K.T("Foco", 10.5, K.Dim);
     readonly TextBlock _pShortV = K.T("", 13, Orange, true), _pLongV = K.T("", 13, Orange, true),
                       _pCyclesV = K.T("", 13, Orange, true), _pDoneV = K.T("", 13, Orange, true);
     // Timer
-    readonly WaveFill _tBlocks = new(Blocks);
+    TimerWater _tTank = null!;
     readonly TextBlock _tTime = K.Num("10:00", 54, Orange);
     // Cronômetro
     readonly TextBlock _wTime = K.Num("0:00.00", 60, K.Fg);
@@ -78,30 +78,14 @@ public sealed class FocusPage : PollingPage
         SelectTab(1);
     }
 
-    internal sealed class WaveFill(int cells)
-    {
-        internal readonly TimerBar[] Fill = Enumerable.Range(0, cells)
-            .Select(i => new TimerBar(i)).ToArray();
-        int _count = -1;
-        bool _animated;
+    /// <summary>
+    /// Quantas barras guardam água e até onde. Parado, as barras mostram a duração escolhida, cheias; iniciado, o
+    /// tanque tem o tamanho da duração (ao menos uma barra) e sobe com o tempo decorrido.
+    /// </summary>
+    internal static (int Windows, double Level) Fill(bool started, double totalMinutes, double progress) =>
+        (Math.Clamp((int)(totalMinutes / Cell), started ? 1 : 0, Blocks), started ? progress : 1);
 
-        internal void Set(int count, bool visible)
-        {
-            count = Math.Clamp(count, 0, Fill.Length);
-            bool animate = visible && Settings.Current.Animations && !SystemMotion.Snap && _count >= 0;
-            if (_count == count && (animate || !_animated)) return;
-            for (int i = 0; i < Fill.Length; i++)
-            {
-                if (animate && (i < _count) == (i < count)) continue;
-                int order = count > _count ? i - _count : _count - 1 - i;
-                Fill[i].Set(i < count, animate, animate ? Tz.Stagger(order, Tz.Delays.MinuteBar) : 0);
-            }
-            _count = count;
-            _animated = animate;
-        }
-    }
-
-    static Grid BuildBlocks(WaveFill wave, Action<int> pick)
+    internal static Grid BuildBlocks(out TimerWater water, Action<int> pick)
     {
         var g = K.Rows("18", "*", "18");
         g.UseLayoutRounding = true;
@@ -117,6 +101,7 @@ public sealed class FocusPage : PollingPage
             g.Children.Add(lbl.At(col: 2 * at));
         }
         var track = AyaKit.Soft(Orange, 0x33);
+        var cells = new FrameworkElement[Blocks];
         for (int i = 0; i < Blocks; i++)
         {
             int minutes = Cell * (i + 1);
@@ -125,16 +110,20 @@ public sealed class FocusPage : PollingPage
                 Style = K.Ghost, Tag = new CornerRadius(8), Background = track, Cursor = Cursors.Hand,
                 Padding = new Thickness(0)
             };
-            // O template Ghost centraliza o conteúdo. O preenchimento fica sobre o fundo
-            // do botão, na célula inteira, para que sua largura possa variar com a ilha.
+            // A célula é a janela da água: o template Ghost centraliza o conteúdo do botão, e a célula
+            // inteira acompanha a largura da ilha.
             var cell = new Grid { ClipToBounds = true };
             cell.Children.Add(b);
-            cell.Children.Add(wave.Fill[i]);
+            cells[i] = cell;
             Interaction.Press(b, 0.96);
             b.Click += (_, _) => pick(minutes);
             FK.Accessible(b, $"Definir {minutes} minutos");
             g.Children.Add(cell.At(row: 1, col: 2 * i));
         }
+        // Um elemento só por cima de todas: a onda atravessa de uma barra para a outra.
+        water = new TimerWater(cells);
+        Grid.SetColumnSpan(water, g.ColumnDefinitions.Count);
+        g.Children.Add(water.At(row: 1));
         return g;
     }
 
@@ -216,9 +205,10 @@ public sealed class FocusPage : PollingPage
 
     void BuildPomo()
     {
-        var blocks = BuildBlocks(_pBlocks, m =>
+        var blocks = BuildBlocks(out _pTank, m =>
         {
-            if (F.Pomo.Running) return;
+            // Numa pausa já iniciada as barras mostram a pausa: mudar o foco ali não teria efeito visível.
+            if (F.Pomo.Running || (F.Pomo.Touched && F.Pomo.Phase != FocusPhase.Focus)) return;
             Settings.Current.FocusMinutes = m;
             Settings.Apply(SettingsChange.Behavior);
             RefreshPomo();
@@ -327,7 +317,7 @@ public sealed class FocusPage : PollingPage
 
     void BuildTimer()
     {
-        var blocks = BuildBlocks(_tBlocks, m =>
+        var blocks = BuildBlocks(out _tTank, m =>
         {
             if (F.Timer.Running) return;
             F.TimerSet(m);
@@ -544,8 +534,9 @@ public sealed class FocusPage : PollingPage
             MotionEngine.Jump(_wRing, RingArc.ValueProperty, _wRingTarget);
         ClosePicker();
         SyncAction(false);
-        _pBlocks.Set(Settings.Current.FocusMinutes / Cell, false);
-        _tBlocks.Set(F.Timer.Minutes / Cell, false);
+        // Polling já é false: os dois tanques assentam e soltam o mar.
+        SyncPomoWater();
+        SyncTimerWater();
         _header.Stop();
         F.Tick -= OnTick; W.Changed -= OnWater;
     }
@@ -588,7 +579,7 @@ public sealed class FocusPage : PollingPage
         var pm = F.Pomo; var cfg = Settings.Current;
         _pTime.Text = FocusService.FormatRemaining(pm.Remaining);
         _pPhase.Text = pm.PhaseLabel;
-        _pBlocks.Set(cfg.FocusMinutes / Cell, Polling && _tab == 1);
+        SyncPomoWater();
         _pShortV.Text = $"{cfg.ShortBreakMinutes} min";
         _pLongV.Text = $"{cfg.LongBreakMinutes} min";
         _pCyclesV.Text = $"{cfg.SessionsBeforeLongBreak}";
@@ -599,7 +590,23 @@ public sealed class FocusPage : PollingPage
     void RefreshTimer()
     {
         _tTime.Text = FocusService.FormatRemaining(F.Timer.Remaining);
-        _tBlocks.Set(F.Timer.Minutes / Cell, Polling && _tab == 0);
+        SyncTimerWater();
+    }
+
+    void SyncPomoWater()
+    {
+        var pm = F.Pomo;
+        bool started = pm.Touched;
+        var (windows, level) = Fill(started, started ? pm.Total.TotalMinutes : Settings.Current.FocusMinutes, pm.Progress);
+        _pTank.Set(windows, level, started, pm.Running, Polling && _tab == 1);
+    }
+
+    void SyncTimerWater()
+    {
+        var timer = F.Timer;
+        bool started = timer.Touched;
+        var (windows, level) = Fill(started, timer.Total.TotalMinutes, timer.Progress);
+        _tTank.Set(windows, level, started, timer.Running, Polling && _tab == 0);
     }
 
     static string Fmt2(TimeSpan t) => $"{(int)t.TotalMinutes}:{t.Seconds:00}.{t.Milliseconds / 10:00}";
@@ -638,7 +645,7 @@ public sealed class FocusPage : PollingPage
         _wLiters.Text = Liters(liters);
         _wGoal.Text = $"de {Liters(goalL)}";
         bool visible = Polling && _tab == 3;
-        bool animate = visible && Settings.Current.Animations && !SystemMotion.Reduced;
+        bool animate = visible && Settings.Current.Animations && !SystemMotion.Snap;
         double pct = Math.Clamp(g / (double)goal, 0, 1);
         if (double.IsNaN(_wRingTarget) || Math.Abs(pct - _wRingTarget) > 0.0005
             || (!animate && MotionEngine.IsAnimating(_wRing, RingArc.ValueProperty)))

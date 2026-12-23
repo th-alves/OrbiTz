@@ -272,7 +272,17 @@ public partial class App : Application
         }
         int oi = Array.IndexOf(args, "--out");
         if (oi >= 0 && oi + 1 < args.Length) _benchOut = args[oi + 1];
-        if (expanded) IslandWindow.Instance?.OpenPage("home");
+        // --live-pomo: mede a página Foco com o Pomodoro andando, o único repouso que desenha de propósito (mar de fundo).
+        bool live = expanded && args.Contains("--live-pomo");
+        if (live)
+        {
+            Settings.Ephemeral = true;      // a medição não pode gravar nada no perfil do usuário
+            Settings.Current.Modules["focus"] = true;
+            Svc.Focus.Pomo.Skip(TimeSpan.FromMinutes(8));
+            Svc.Focus.PomoToggle();
+        }
+        if (live) IslandWindow.Instance?.OpenFocus(1);
+        else if (expanded) IslandWindow.Instance?.OpenPage("home");
         // A abertura é descartada: o morph da forma (~620 ms) e a cascata dos cartões entregam ~100 quadros
         // de 30+ ms que mediriam o custo de abrir, não o de ficar aberto. As estatísticas de quadro e a base
         // de CPU só passam a contar depois disso: piso de 1,5 s e, na expandida, espera o laço parar (assentar
@@ -513,6 +523,19 @@ public partial class App : Application
         if (args.Contains("--bond")) { RunBond(shot.Dir, args.Contains("--open")); return; }
 
         // --eyes: folha dos olhos da pílula (olhares, abertura e expressões), offscreen.
+        if (args.Contains("--waves"))
+        {
+            int code = 0;
+            try
+            {
+                var (path, dry) = Shot.WavesSheet(shot.Dir, shot.EffectiveScale);
+                Console.WriteLine($"ondas: {path} · células sem água {dry}");
+                if (dry > 0) code = 1;
+            }
+            catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex.Message); code = 1; }
+            Shutdown(code);
+            return;
+        }
         if (args.Contains("--eyes"))
         {
             int code = 0;
@@ -642,6 +665,13 @@ public partial class App : Application
         {
             Settings.Current.Modules["focus"] = true;
             Svc.Focus.Watch.Start();
+        }
+        // --elapsed N: o relógio de --live-* já nasce com N minutos corridos.
+        int el = Array.IndexOf(args, "--elapsed");
+        if (el >= 0 && el + 1 < args.Length && double.TryParse(args[el + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out var gone))
+        {
+            ClockBase live = args.Contains("--live-timer") ? Svc.Focus.Timer : args.Contains("--live-watch") ? Svc.Focus.Watch : Svc.Focus.Pomo;
+            live.Skip(TimeSpan.FromMinutes(Math.Clamp(gone, 0, 180)));
         }
         // --glasses N: preenche o contador de água (fotografa a página Foco>Água sem depender do uso real).
         int gl = Array.IndexOf(args, "--glasses");

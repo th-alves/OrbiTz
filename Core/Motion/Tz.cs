@@ -223,6 +223,24 @@ public static class Tz
         public const double ScaleFrom = 0.34;    // largura inicial da ilha (fração) ao nascer da batida
     }
 
+    /// <summary>Água dos timers e do copo (<see cref="WaterTank"/>). Larguras em janelas, alturas em fração da janela.</summary>
+    public static class Water
+    {
+        public const double Rise = 8;         // frequência da subida: firme, sem passar do ponto
+        public const double Front = 10;       // velocidade da frente que enche ou esvazia (janelas/s)
+        public const double Wave = 5;         // velocidade da crista (janelas/s): vai e volta em seis barras em ~2,4 s
+        public const double Drag = 3.4;       // atrito: a água assenta em 2 a 4 s
+        public const double Push = 3.6;       // quanto a frente empurra a superfície: é o que levanta a crista
+        public const double Tide = .05;       // altura do mar de fundo com o tempo correndo
+        public const double Calm = .9;        // tempo para o mar crescer ou se acalmar (s)
+        public const double Shallow = .16;    // abaixo desta altura a ondulação vai sumindo
+        public const double Seep = .02;       // subida menor que isto não levanta onda
+        public const double Loop = 14;        // período do mar de fundo (s), para a fase nunca dar salto
+        public const double Pace = 1 / 30d;   // ritmo do mar de fundo sozinho
+        public const double Splash = 1.5;     // força do gole no copo
+        public const double Cup = 1.5;        // velocidade da crista no copo (larguras/s): um balanço a cada ~0,7 s
+    }
+
     /// <summary>Descolar e grudar ao arrastar (modo Clássico): pescoço entre a ilha e a borda da tela, em DIPs.</summary>
     public static class Bond
     {
@@ -268,7 +286,6 @@ public static class Tz
         public const double PageIn = 0.07;    // a página antiga sai antes da nova entrar
         public const double Stagger = 0.05;   // cascata
         public const double Wave = 0.028;     // propagação de preenchimento (bloco a bloco)
-        public const double MinuteBar = .055; // intervalo entre barras de cinco minutos
         public const double CollapseEdge = 0.02;  // recolher: altura entra depois da largura
         public const double CollapseRadius = 0.04; // recolher: o raio fecha por último (peso da forma)
     }

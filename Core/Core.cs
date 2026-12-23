@@ -1041,8 +1041,8 @@ public static class Hub
                 // certa: 90 s viravam 2:30 e 45 s viravam 1:45. O total é decomposto em minutos + segundos.
                 int total = (int)Math.Round(m.Value ?? 1500);
                 Svc.Focus.TimerSet(total / 60, total % 60);
-                if (m.Mode is null or "start") Svc.Focus.Timer.Start();
-                else if (m.Mode == "pause") Svc.Focus.Timer.Pause();
+                if (m.Mode is null or "start") Svc.Focus.TimerStart();
+                else if (m.Mode == "pause") Svc.Focus.TimerPause();
                 else if (m.Mode == "stop") Svc.Focus.TimerReset();
                 IslandWindow.Instance?.OpenPage("focus");
                 break;
