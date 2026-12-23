@@ -809,4 +809,5 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Início com o Windows:** o valor passa para o nome novo e respeita quem o desativou no Gerenciador de Tarefas.
 - ✅ **Ficam com o nome antigo de propósito:** `packId`, repositório, mutex e pipe (ver `docs/VELOPACK.md`).
 - ✅ **Verificado:** troca de `TzIsland.exe` por `OrbiTz.exe` com o `Update.exe` numa cópia portátil da 4.3.0.
-- ⚠️ **Falta antes de publicar:** subir a versão e atualizar uma instalação 4.3.0 de verdade (atalho, item em Aplicativos, início com o Windows e dados).
+- ✅ **Instalação real da 4.3.0 atualizada com um pacote local:** atalho, item em Aplicativos, início com o Windows e dados conferidos.
+- ⚠️ **Não verificado:** download pelo feed do GitHub e volta para a 4.3.0. Falta subir a versão para publicar.

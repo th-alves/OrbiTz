@@ -30,8 +30,9 @@ da atualização, e o que mudar lá não volta para o OrbiTz (use Exportar/Impor
 Hooks ou atalhos feitos à mão para `...\TzIsland\current\TzIsland.exe` param de funcionar; aponte para
 `%LocalAppData%\TzIsland\OrbiTz.exe`.
 
-> Status em 23/12/2026: a troca do executável foi testada com o `Update.exe` numa cópia **portátil** da 4.3.0. Falta
-> testar numa instalação real: atalho, item em Aplicativos, início com o Windows e migração dos dados.
+> Status em 23/12/2026: testado numa **instalação real** da 4.3.0, com um pacote local 4.3.1 aplicado pelo `Update.exe`:
+> executável, atalho, item em Aplicativos, início com o Windows e migração dos dados. Falta exercitar o download pelo
+> feed do GitHub e a volta para a 4.3.0.
 
 **Repositório:** ao renomeá-lo no GitHub, troque `UpdateService.RepoUrl`, `Diagnostics.IssueUrl`, `$Repo` do
 `release.ps1` e os links do README. Nunca crie outro repositório com o nome `TzIsland` na mesma conta: isso
