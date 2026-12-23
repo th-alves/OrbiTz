@@ -18,6 +18,16 @@ public sealed class MirrorPage : PageBase
         return b;
     }
 
+    static readonly Brush PowerFill = MakePowerFill();
+
+    static Brush MakePowerFill()
+    {
+        var b = new SolidColorBrush(((SolidColorBrush)K.Red).Color with { A = 0x2E });
+        b.Freeze();
+        return b;
+    }
+
+    const double MaxStage = 344;        // teto da imagem: em 4:3 ela ainda usa a coluna inteira e a ilha fica com ~400 de altura
     bool _renderOnly;
     // A MOLDURA tem a proporção do quadro da câmera (ver Fit): preencher a célula do painel cortava a cena nas
     // laterais e ajustar pela imagem deixava faixa. Com a moldura na proporção certa, a imagem preenche sem sobra.
@@ -78,15 +88,16 @@ public sealed class MirrorPage : PageBase
 
         _prev = AyaKit.Circle("chevron-left", "Câmera anterior", () => Cycle(-1), 30, Brushes.Transparent);
         _next = AyaKit.Circle("chevron-right", "Próxima câmera", () => Cycle(1), 30, Brushes.Transparent);
-        _flip = K.IconBtn("\uE8AB", "Espelhar imagem",
-            () => { Settings.Current.MirrorFlip = !Settings.Current.MirrorFlip; Settings.Apply(); ApplyFlip(); }, 13, 30, 30);
-        _power = FK.RoundButton("\uE714", "Ligar câmera", () => _ = ToggleAsync(), 40, K.White, K.Ink, 15);
+        _flip = AyaKit.Circle("flip", "Espelhar imagem",
+            () => { Settings.Current.MirrorFlip = !Settings.Current.MirrorFlip; Settings.Apply(); ApplyFlip(); }, 30, Brushes.Transparent);
+        // Do mesmo tamanho dos vizinhos: a cor já diz que é o que encerra.
+        _power = AyaKit.Circle("camera-off", "Desligar câmera", () => _ = ToggleAsync(), 30, PowerFill, K.Red);
         _full = AyaKit.Circle("maximize", "Tela cheia", OpenFullscreen, 30, Brushes.Transparent);
         _full.IsEnabled = false;
         _prev.Visibility = _next.Visibility = Visibility.Collapsed;
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var b in new[] { _prev, _flip, _power, _full, _next })
+        foreach (var b in new[] { _prev, _flip, _full, _power, _next })
         {
             b.Margin = new Thickness(3, 0, 3, 0);
             b.VerticalAlignment = VerticalAlignment.Center;
@@ -110,7 +121,7 @@ public sealed class MirrorPage : PageBase
         };
         _stage.Children.Add(_frame);
         _stage.Margin = new Thickness(0, 0, K.Gap, 0);
-        _stage.SizeChanged += (_, _) => Fit();
+        _stage.SizeChanged += (_, _) => { Fit(); AskHeight(); };
         var g = K.Cols("*", "auto");
         g.Children.Add(_stage);
 
@@ -204,7 +215,7 @@ public sealed class MirrorPage : PageBase
         if (Svc.Camera.Frame is { PixelHeight: > 0 } f)
         {
             double ar = MediaFit.Aspect(f.PixelWidth, f.PixelHeight);
-            if (Math.Abs(ar - _ar) > 0.01) { _ar = ar; Fit(); }
+            if (Math.Abs(ar - _ar) > 0.01) { _ar = ar; Fit(); AskHeight(); }
         }
     }
 
@@ -222,6 +233,27 @@ public sealed class MirrorPage : PageBase
         var (w, h) = MediaFit.FrameIn(_stage.ActualWidth, _stage.ActualHeight, _ar);
         if (w <= 1 || h <= 1) return;
         _frame.Width = w; _frame.Height = h;      // sem arredondar: a proporção fica exata e a imagem não sofre nem 1 px de corte
+    }
+
+    internal Size FrameSize => new(_frame.ActualWidth, _frame.ActualHeight);
+
+    /// <summary>
+    /// Com a câmera ligada a ilha cresce para baixo até a imagem usar a largura toda da coluna; desligada, volta à altura
+    /// das outras seções.
+    /// </summary>
+    void AskHeight()
+    {
+        // Fora da medida que está em curso: mudar a ilha daqui refaria o layout por dentro dele mesmo.
+        if (_asking) return;
+        _asking = true;
+        View.Dispatcher.InvokeAsync(() => { _asking = false; ApplyHeight(); }, DispatcherPriority.Loaded);
+    }
+    bool _asking;
+
+    void ApplyHeight()
+    {
+        if (!_active || !(_stage.ActualWidth > 1) || (Window.GetWindow(View) as IslandWindow ?? IslandWindow.Instance) is not { } island) return;
+        island.RequestHeight("mirror", Svc.Camera.Requested ? Math.Min(MaxStage, _stage.ActualWidth / _ar) - _stage.ActualHeight : null);
     }
 
     /// <summary>Resoluções distintas que o dispositivo informa, na ordem em que ele as devolve (da maior para a menor).</summary>
@@ -349,15 +381,11 @@ public sealed class MirrorPage : PageBase
         bool requested = Svc.Camera.Requested;
         bool on = Svc.Camera.IsOn;
         bool ready = requested && on && !_busy && !_fmtBusy;
-        string action = requested ? "Desligar câmera" : "Ligar câmera";
-        _power.Content = K.Glyph(requested ? "\uE71A" : "\uE714", 15, requested ? K.Fg : K.Ink);
-        _power.Background = requested ? K.Red : K.White;
-        _power.ToolTip = action;
-        AutomationProperties.SetName(_power, action);
         _full.IsEnabled = ready;
         // Ligar e desligar trocam de botão: o foco do teclado passa de um para o outro.
         _refocus |= _start.IsKeyboardFocused || _power.IsKeyboardFocused;
         SyncDock();
+        AskHeight();
         SyncQuality();
         _status.Text = requested ? (_fmtBusy ? "Trocando formato…" : "Iniciando feed…")
             : on ? "Encerrando câmera…" : "Câmera desligada";

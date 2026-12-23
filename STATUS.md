@@ -843,3 +843,11 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Seções compactas:** o padrão passou de 620×290 para 660×240, a mesma área do Início. Ajustes v9 levam quem usa o controle proporcional ao padrão novo, uma vez; largura e altura separadas ficam como estavam. A altura agora sai sempre da mesma escala da largura.
 - ✅ **Ditado:** sem o pacote de fala do idioma, o Windows devolvia um código sem texto ("erro desconhecido"). A página diz o que falta e tem o botão que resolve (instalar o pacote ou abrir o ajuste do Windows). Harness `--dictation-error`.
 - ⚠️ **Não verificado:** a instalação do pacote de fala pelo botão (pede administrador e baixa do Windows Update); o painel em monitor com DPI diferente.
+
+## Etapa 98 — Rolagem que se desfaz no vidro, Espelho maior e aviso que fecha no meio
+
+- ✅ **Beiradas da rolagem (`Ui/SoftScroll.cs`):** em todas as seções, o conteúdo que passa do corte desfoca e some no próprio vidro (ou no cartão em que a lista está), em cima e embaixo. Substitui o `EdgeFadeAdorner`, que pintava uma tarja escura. O texto continua com ClearType: quem some é coberto por uma cópia do fundo, sem `OpacityMask` no conteúdo.
+- ✅ **Espelho:** com a câmera ligada a ilha cresce para baixo (`RequestHeight`) e a imagem usa a coluna inteira: 455×256 em 16:9 e 456×342 em 4:3, contra 234×176 antes. Desligar ou sair devolve o tamanho; perto do pé da tela a ilha sobe para caber. Desligar virou um botão do tamanho dos vizinhos, com a câmera riscada.
+- ✅ **Tempo do aviso:** as pontas da luz andam juntas e se apagam no meio do pé do balão, em vez de voltar ao ícone.
+- ✅ **`--sections`:** tela real, com quadro sintético no lugar da câmera. Crescer e encolher sem piscar, e ritmo da rolagem com e sem as faixas.
+- ⚠️ **Não verificado:** o Espelho com uma câmera de verdade; monitores com DPIs diferentes.

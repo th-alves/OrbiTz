@@ -559,6 +559,8 @@ public partial class App : Application
 
         // --home-edit: atalho de edição do Início e a marca do topo, com o teclado da janela.
         if (args.Contains("--home-edit")) { RunHomeEdit(shot.Dir); return; }
+        // --sections: Espelho crescendo e rolagem das seções, na tela de verdade.
+        if (args.Contains("--sections")) { RunSections(shot.Dir); return; }
         // --bond: descolar/grudar na borda da tela, quadro a quadro, sem mexer no mouse.
         if (args.Contains("--bond")) { RunBond(shot.Dir, args.Contains("--open")); return; }
 
@@ -2211,17 +2213,19 @@ public partial class App : Application
                 // 2) Moldura do espelho: 4:3 e 16:9, cada uma com a proporção do quadro, sem corte nem faixa.
                 foreach (var (tag, cw, ch) in new[] { ("4x3", 1024, 768), ("16x9", 1600, 900) })
                 {
+                    Svc.Camera.FixtureFrame(Shot.SyntheticFrame(cw, ch));     // antes da página: ela abre já com a câmera ligada
                     var win = await FixtureWindow("mirror");
-                    Svc.Camera.FixtureFrame(Shot.SyntheticFrame(cw, ch));
                     await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                     win.UpdateLayout();
                     string p = Shot.Save((FrameworkElement)win.Content, win.Width, win.Height, shot.Dir, $"fixture-dpi{dpi}-mirror-{tag}", sc);
                     var info = Shot.Inspect(p);
                     double ar = MediaFit.Aspect(cw, ch);
                     int mwp = (int)Math.Ceiling(win.Width * sc), mhp = (int)Math.Ceiling(win.Height * sc);
-                    bool ok = info.Width == mwp && info.Height == mhp && info.Ink >= 0.05;
+                    var frame = win.ShotMirror();
+                    bool ok = info.Width == mwp && info.Height == mhp && info.Ink >= 0.05
+                        && frame.Height >= 240 && Math.Abs(frame.Width / frame.Height - ar) < .02;
                     if (!ok) failures++;
-                    lines.Add($"{dpi,3}% · espelho {tag} ({ar:0.##}:1) · tinta {info.Ink:P0}{(ok ? "" : "  FALHOU")}");
+                    lines.Add($"{dpi,3}% · espelho {tag} ({ar:0.##}:1) · {frame.Width:0}×{frame.Height:0} · tinta {info.Ink:P0}{(ok ? "" : "  FALHOU")}");
                     win.Close();
                 }
                 Svc.Camera.FixtureFrame(null);

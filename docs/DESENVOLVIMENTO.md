@@ -108,6 +108,7 @@ OrbiTz.exe --shot shots --state expanded --page home --edit [galeria]  # Início
 OrbiTz.exe --shot shots --state expanded --page dictation --dictation-error idioma    # avisos do Ditado: idioma, fala, microfone ou outro
 OrbiTz.exe --shot shots --state expanded --look liquid --behind claro --opacity 85   # vidro sobre fundo claro, escuro ou foto
 OrbiTz.exe --shot shots --glass-live                                  # tela real: minimizar a janela de trás não a deixa no vidro
+OrbiTz.exe --shot shots --sections                                    # tela real: Espelho crescendo com quadro sintético (sem ligar a câmera) e ritmo da rolagem
 OrbiTz.exe --shot shots --home-edit                                   # tela real: atalho de edição do Início, Esc e a marca que abre os ajustes
 OrbiTz.exe --shot shots --hop [--open]                                # tela real: chiclete na troca Clássico/Flutuante
 OrbiTz.exe --shot shots --matrix --state expanded     # 4 DPIs x Clássico/Flutuante = 8 PNGs + relatório

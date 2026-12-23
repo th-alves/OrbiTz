@@ -594,7 +594,7 @@ sealed class AgendaView : PageBase
         btnRow.Children.Add(refresh);
         rightIn.Children.Add(btnRow);
         rightIn.Children.Add(_form);
-        var scroll = K.Scroll(rightIn, false);
+        var scroll = K.Scroll(rightIn);
         _form.IsVisibleChanged += (_, _) => scroll.ScrollToTop();
         var right = AyaKit.Card(scroll, 14, 20);
         right.SizeChanged += (_, e) =>

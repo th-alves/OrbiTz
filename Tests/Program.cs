@@ -1286,6 +1286,26 @@ static class Program
         bool more = true;
         for (int i = 0; i < 45 && more; i++) more = card.Tick(.05);
         Check("a contagem termina e solta o relógio", !card.Held && card.Left == 0 && !more);
+        foreach (bool closed in new[] { true, false })
+        {
+            var lit = new BannerCard { Width = 420 };
+            if (closed) lit.Body(0, 420, 84, 38); else lit.Notch(420, 84, 11, 26, 0, 11, false);
+            lit.Back.Arrange(new Rect(0, 0, 420, 84));
+            lit.Fade(1);
+            var full = lit.Light();
+            lit.ShotLeft(.5);
+            var half = lit.Light();
+            lit.ShotLeft(.01);
+            var end = lit.Light();
+            var meet = lit.Path.At((end.From + end.To) / 2);
+            Check(closed ? "contagem do Flutuante fecha no meio do pé" : "contagem do Clássico fecha no meio do pé",
+                Math.Abs(full.To - full.From - lit.Path.Length) < .01 && half.From > full.From && half.To < full.To
+                && Math.Abs(meet.X - 210) < 1 && Math.Abs(meet.Y - 84) < .5, $"{meet}");
+        }
+        Check("faixa da rolagem só do lado que tem mais conteúdo", SoftScroll.Strength(0, 100, 200) == (0, 1) && SoftScroll.Strength(100, 100, 200) == (1, 0)
+            && SoftScroll.Strength(50, 100, 200) == (1, 1) && SoftScroll.Strength(0, 0, 200) == (0, 0) && SoftScroll.Strength(0, 100, 30) == (0, 0));
+        Check("pouco para rolar: a faixa aparece inteira e mais baixa", SoftScroll.Strength(0, 5, 200) == (0, 1) && SoftScroll.Strength(2.5, 5, 200) == (1, 1) && SoftScroll.Band(5, 200) < SoftScroll.Band(100, 200)
+            && SoftScroll.Band(100, 80) <= 16);
         card.Fade(.5, true, .4);
         bool shrunk = card.RenderTransform.Value.M11 < 1;
         card.Fade(0, true, .4);

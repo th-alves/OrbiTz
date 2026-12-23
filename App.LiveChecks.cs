@@ -188,6 +188,168 @@ public partial class App
         finally { ExitHarness(code); }
     }
 
+    /// <summary>Intervalos entre quadros enquanto está ligado ao relógio do app.</summary>
+    sealed class FrameLog : IFrameSink
+    {
+        public readonly List<double> Gaps = new(512);
+        public bool On = true;
+        public bool Step(double dt) { Gaps.Add(dt * 1000); return On; }
+    }
+
+    /// <summary>
+    /// --sections: com um quadro sintético no lugar da câmera, o Espelho cresce, encolhe e volta ao lugar sem piscar; e
+    /// a rolagem das seções mantém o ritmo com as beiradas suaves.
+    /// </summary>
+    async void RunSections(string dir)
+    {
+        int code = 1;
+        var mouse = System.Windows.Forms.Cursor.Position;
+        try
+        {
+            var screen = System.Windows.Forms.Screen.PrimaryScreen!;
+            System.Windows.Forms.Cursor.Position = new System.Drawing.Point(screen.Bounds.Left + 40, screen.Bounds.Bottom - 120);
+            Directory.CreateDirectory(dir);
+            var s = Settings.Current;
+            s.PinIsland = true;
+            s.Modules["mirror"] = s.Modules["ai"] = s.Modules["inbox"] = true;
+            Demo.Fill();
+            var win = new IslandWindow();
+            win.Show();
+            await Task.Delay(1200);
+            double dpi = Native.ScaleFor(screen.Bounds) ?? 1;
+            bool ok = true;
+            void Say(bool good, string what) { ok &= good; Console.WriteLine($"{(good ? "ok    " : "FALHOU")} {what}"); }
+            double High() => win.BodyOnScreen().Body.Height / dpi;
+            IEnumerable<FrameworkElement> Focusables(DependencyObject node)
+            {
+                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+                {
+                    var child = VisualTreeHelper.GetChild(node, i);
+                    if (child is FrameworkElement { Focusable: true, IsVisible: true } f) yield return f;
+                    foreach (var inner in Focusables(child)) yield return inner;
+                }
+            }
+            async Task Photo(string name)
+            {
+                int cw = (int)(1000 * dpi), ch = (int)(520 * dpi);
+                for (int i = 0; i < 40 && win.GlassBusy; i++) await Task.Delay(15);
+                await Task.Run(() => Shot.CaptureRect(new System.Drawing.Rectangle(screen.Bounds.Left + (screen.Bounds.Width - cw) / 2, screen.Bounds.Top, cw, ch), dir, name));
+            }
+
+            win.OpenPage("mirror");
+            await Task.Delay(1500);
+            double rest = High(), canvas = win.BodyOnScreen().Canvas;
+            var spot = win.NavSpot("mirror");
+            var seen = new List<System.Drawing.Color>();
+            bool watching = true;
+            var watcher = Task.Run(() =>
+            {
+                using var dot = new System.Drawing.Bitmap(1, 1);
+                using var g = System.Drawing.Graphics.FromImage(dot);
+                while (watching)
+                {
+                    g.CopyFromScreen((int)spot.X, (int)spot.Y, 0, 0, new System.Drawing.Size(1, 1));
+                    seen.Add(dot.GetPixel(0, 0));
+                }
+            });
+            await Task.Delay(200);
+            Svc.Camera.FixtureFrame(Shot.SyntheticFrame(640, 480));
+            await Task.Delay(1000);
+            double four = High();
+            var size = win.ShotMirror();
+            Say(four > rest + 100 && size.Height > 300, $"ligar a câmera faz a ilha crescer: {rest:0} -> {four:0}, imagem {size.Width:0}×{size.Height:0}");
+            await Photo("1-espelho");
+            Svc.Camera.FixtureFrame(Shot.SyntheticFrame(1280, 720));
+            await Task.Delay(1000);
+            double wide = High();
+            size = win.ShotMirror();
+            Say(wide > rest && wide < four && Math.Abs(size.Width / size.Height - 16 / 9d) < .02, $"quadro 16:9: {wide:0}, imagem {size.Width:0}×{size.Height:0}");
+            Svc.Camera.FixtureFrame(null);
+            await Task.Delay(1200);
+            Say(Math.Abs(High() - rest) < 1 && Math.Abs(win.BodyOnScreen().Canvas - canvas) < 1, $"desligar devolve o tamanho: {High():0}, janela {win.BodyOnScreen().Canvas:0} de {canvas:0}");
+            watching = false;
+            await watcher;
+            int lost = seen.Count(c => Math.Abs(c.G - seen[0].G) > 24);
+            Say(s.Look != IslandLook.SolidBlack || seen[0].G > 40 && lost == 0, $"crescer e encolher não pisca a ilha: {lost} de {seen.Count} leituras (vale no preto sólido)");
+
+            Svc.Camera.FixtureFrame(Shot.SyntheticFrame(640, 480));
+            await Task.Delay(900);
+            win.OpenPage("ai");
+            await Task.Delay(1200);
+            Say(Math.Abs(High() - rest) < 1 && Math.Abs(win.BodyOnScreen().Canvas - canvas) < 1 && !Svc.Camera.Requested, $"sair com a câmera ligada desliga a câmera e devolve o tamanho: {High():0}");
+
+            // Ilha solta perto do pé da tela.
+            s.Anchor = IslandAnchor.Custom; s.CustomX = screen.Bounds.Left + screen.Bounds.Width / 2; s.CustomY = screen.WorkingArea.Bottom - (int)(rest + 30);
+            Settings.Apply(SettingsChange.Layout);
+            win.OpenPage("mirror");
+            await Task.Delay(1000);
+            double top = win.BodyOnScreen().Body.Top;
+            Svc.Camera.FixtureFrame(Shot.SyntheticFrame(640, 480));
+            await Task.Delay(1000);
+            var low = win.BodyOnScreen().Body;
+            Say(low.Bottom <= screen.WorkingArea.Bottom + 1 && low.Top < top, $"no pé da tela a ilha sobe para a imagem caber: {low.Bottom:0} de {screen.WorkingArea.Bottom}");
+            Svc.Camera.FixtureFrame(null);
+            await Task.Delay(1200);
+            Say(Math.Abs(win.BodyOnScreen().Body.Top - top) < 2, "e volta ao lugar ao desligar");
+            s.Animations = false;
+            Svc.Camera.FixtureFrame(Shot.SyntheticFrame(640, 480));
+            await Task.Delay(500);
+            low = win.BodyOnScreen().Body;
+            bool grew = low.Height / dpi > rest + 100 && low.Bottom <= screen.WorkingArea.Bottom + 1;
+            Svc.Camera.FixtureFrame(null);
+            await Task.Delay(500);
+            Say(grew && Math.Abs(win.BodyOnScreen().Body.Top - top) < 2 && Math.Abs(win.BodyOnScreen().Canvas - canvas) < 1, "sem animações, o mesmo vai e volta");
+            s.Animations = true;
+            s.Anchor = IslandAnchor.TopCenter;
+            Settings.Apply(SettingsChange.Layout);
+
+            foreach (string page in new[] { "ai", "inbox" })
+            {
+                win.OpenPage(page);
+                await Task.Delay(1300);
+                if (win.PageScroll() is not { } sv) { Say(false, $"{page}: nada para rolar"); continue; }
+                var p95 = new double[2];
+                int frames = 0;
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    SoftScroll.Plain = pass == 0;
+                    sv.ScrollToVerticalOffset(0);
+                    await Task.Delay(300);
+                    var log = new FrameLog();
+                    MotionHost.Attach(log);
+                    for (int i = 0; i < 8; i++)
+                    {
+                        sv.RaiseEvent(new System.Windows.Input.MouseWheelEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, i % 2 == 0 ? -120 : 120) { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+                        await Task.Delay(350);
+                    }
+                    log.On = false;
+                    var gaps = log.Gaps.Skip(2).OrderBy(g => g).ToList();
+                    p95[pass] = gaps[(int)(gaps.Count * .95)];
+                    frames = gaps.Count;
+                }
+                Say(frames > 60 && p95[1] < Math.Max(25, p95[0] * 1.25), $"{page}: rolagem com p95 de {p95[1]:0.0} ms em {frames} quadros (sem as faixas, {p95[0]:0.0} ms)");
+                // O último item focável da lista, trazido como o Tab traz: fica acima da faixa, não embaixo dela.
+                sv.ScrollToVerticalOffset(0);
+                await Task.Delay(100);
+                var hidden = Focusables((DependencyObject)sv.Content).FirstOrDefault(b => b.TranslatePoint(new Point(0, b.ActualHeight), sv).Y > sv.ViewportHeight - 4);
+                if (hidden != null)
+                {
+                    hidden.BringIntoView();
+                    await Task.Delay(200);
+                    double foot = hidden.TranslatePoint(new Point(0, hidden.ActualHeight), sv).Y, band = SoftScroll.Band(sv.ScrollableHeight, sv.ActualHeight);
+                    bool atEnd = sv.VerticalOffset > sv.ScrollableHeight - 1;
+                    Say(atEnd || foot <= sv.ViewportHeight - Math.Min(band, (sv.ViewportHeight - hidden.ActualHeight) / 2) + 1, $"{page}: item trazido pelo teclado para antes da faixa: {foot:0} de {sv.ViewportHeight:0}");
+                }
+                sv.ScrollToVerticalOffset(sv.ScrollableHeight / 2);
+                await Task.Delay(300);
+                await Photo("2-" + page);
+            }
+            code = ok ? 0 : 1;
+        }
+        catch (Exception e) { Log.Write(e); Console.WriteLine(e); }
+        finally { System.Windows.Forms.Cursor.Position = mouse; ExitHarness(code); }
+    }
+
     /// <summary>
     /// --home-edit: o que o Ctrl+Alt+E faz, na tela e com o teclado de verdade da janela: abre no Início em
     /// edição, Esc volta um passo por vez, clicar em outra janela encerra, e a marca do topo abre as Configurações.

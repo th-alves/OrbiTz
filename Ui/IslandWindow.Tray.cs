@@ -18,6 +18,7 @@ public sealed partial class IslandWindow
         HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
         Visibility = Visibility.Collapsed, Opacity = 0, IsHitTestVisible = false
     };
+    readonly Grid _trayStage = new() { IsHitTestVisible = false };      // vidro, tom e borda do painel
     readonly Border _trayBody = new();
     readonly TranslateTransform _trayShift = new();
     readonly Image _trayBackdrop = new() { Stretch = Stretch.Fill };
@@ -44,7 +45,8 @@ public sealed partial class IslandWindow
         photo.Children.Add(_trayBackdrop);
         _trayOutline.Data = _trayInner.Data = _trayClip;
         _trayInner.Stroke = InnerRimBrush;
-        var stage = new Grid { IsHitTestVisible = false, Clip = _trayClip };
+        var stage = _trayStage;
+        stage.Clip = _trayClip;
         foreach (var layer in new UIElement[] { photo, _trayTint, _traySheen, _trayGrain, _trayOutline, _trayInner })
             stage.Children.Add(layer);
         _trayHost.Children.Add(stage);

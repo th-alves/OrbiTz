@@ -42,7 +42,7 @@ internal sealed class WidgetTray
 
         KeyboardNavigation.SetDirectionalNavigation(_grid, KeyboardNavigationMode.Contained);
         // A folga dos cartões (e do anel de foco) sai pela margem negativa da rolagem, que não a recorta.
-        var scroll = K.Scroll(_grid, edgeFade: false);     // o degrau de fim de rolagem é opaco e apareceria sobre o vidro
+        var scroll = K.Scroll(_grid);
         scroll.Margin = new Thickness(-CardGap / 2, HeadGap - CardGap / 2, -CardGap / 2, -CardGap / 2);
         body.Children.Add(scroll.At(row: 1));
         _root.Children.Add(body);

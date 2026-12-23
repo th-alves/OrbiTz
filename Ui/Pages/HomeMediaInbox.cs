@@ -185,7 +185,7 @@ public sealed class MediaPage : PollingPage
         right.Children.Add(_info.At(row: 1));
         _plainText.TextWrapping = TextWrapping.Wrap;
         _plainText.TextTrimming = TextTrimming.None;
-        _plain = K.Scroll(_plainText, edgeFade: false);
+        _plain = K.Scroll(_plainText);
         _lyricsHost.Children.Add(_pane);
         _lyricsHost.Children.Add(_plain);
         right.Children.Add(_lyricsHost.At(row: 1));

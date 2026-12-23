@@ -581,35 +581,6 @@ public static class K
 /// Rolagem suave: cada giro da roda soma ao alvo acumulado (girar rápido anda mais) e a posição o persegue
 /// com suavização exponencial a cada frame — sem reiniciar animações.
 /// </summary>
-/// <summary>
-/// Degradê de fim de rolagem desenhado ACIMA do conteúdo, na camada de adorners. Faz o mesmo trabalho do
-/// OpacityMask sem custar o ClearType: o texto continua desenhado direto na tela, não num bitmap intermediário.
-/// </summary>
-sealed class EdgeFadeAdorner : Adorner
-{
-    public bool Top, Bottom;
-    public EdgeFadeAdorner(UIElement target) : base(target) { IsHitTestVisible = false; }
-
-    protected override void OnRender(DrawingContext dc)
-    {
-        double w = AdornedElement.RenderSize.Width, h = AdornedElement.RenderSize.Height;
-        if (h < 40 || (!Top && !Bottom)) return;
-        double f = Math.Min(26, h * 0.14);
-        var c = K.BgColor;
-        // Na ilha o fundo é vidro: a cor cheia aparecia como uma tarja escura no pé da lista.
-        byte full = (byte)(Window.GetWindow(AdornedElement) is IslandWindow ? 150 : 255);
-        if (Top) dc.DrawRectangle(Fade(c, full, 0), null, new Rect(0, 0, w, f));
-        if (Bottom) dc.DrawRectangle(Fade(c, 0, full), null, new Rect(0, h - f, w, f));
-    }
-
-    static Brush Fade(Color c, byte from, byte to)
-    {
-        var b = new LinearGradientBrush(Color.FromArgb(from, c.R, c.G, c.B), Color.FromArgb(to, c.R, c.G, c.B), 90);
-        b.Freeze();
-        return b;
-    }
-}
-
 public static class SmoothScroll
 {
     const double PixelsPerDelta = 1.9;   // 120 de delta ≈ 228 px por "clique"
@@ -648,43 +619,11 @@ public static class SmoothScroll
 
     public static ScrollViewer Create(UIElement content, bool edgeFade = true)
     {
-        var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = content };
+        // Bordas suaves: quando há mais conteúdo para um lado, ele se desfaz no vidro em vez de ser cortado a seco.
+        var sv = new SoftScroll(edgeFade) { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = content };
         // O conteúdo de um ScrollViewer continua sendo desenhado FORA da viewport: ao rolar, os pés dos cartões
         // apareciam por cima do cabeçalho da página e na borda da ilha. O recorte prende o conteúdo à área visível.
         sv.ClipToBounds = true;
-
-        // Bordas suaves: em vez de a próxima linha de cartões ser cortada a seco, ela some em degradê. Cada
-        // borda só é esmaecida quando existe mais conteúdo para aquele lado (no topo do conteúdo nada é apagado).
-        // O degradê é um adorner DESENHADO POR CIMA, nunca um OpacityMask: a máscara rasteriza a subárvore num
-        // bitmap e o ClearType morre (texto com AA cinza, o "pixelado" do print). Antes só as Configurações
-        // escapavam disso; agora Início, Mídia, Foco, Clipboard e o resto usam este mesmo caminho.
-        var fade = new EdgeFadeAdorner(sv);
-        bool fadeTop = false, fadeBottom = false;
-        void SyncFade()
-        {
-            if (!edgeFade) return;
-            double h = sv.ActualHeight;
-            bool top = sv.VerticalOffset > 0.5 && sv.ScrollableHeight > 0.5;
-            bool bottom = sv.ScrollableHeight - sv.VerticalOffset > 0.5;
-            if (h < 40 || (!top && !bottom)) { top = bottom = false; }
-            if (top == fadeTop && bottom == fadeBottom) return;
-            fadeTop = top; fadeBottom = bottom;
-            fade.Top = top; fade.Bottom = bottom;
-            fade.InvalidateVisual();
-        }
-        sv.Loaded += (_, _) =>
-        {
-            if (!edgeFade) return;
-            // GetAdorners devolve null quando não há nenhum: sem esta checagem o app morria no Loaded.
-            if (AdornerLayer.GetAdornerLayer(sv) is { } layer)
-            {
-                var list = layer.GetAdorners(sv);
-                if (list == null || !list.Contains(fade)) layer.Add(fade);
-            }
-            SyncFade();
-        };
-        sv.SizeChanged += (_, _) => SyncFade();
-        sv.ScrollChanged += (_, _) => SyncFade();
         var sink = new Sink(sv);
 
         sv.PreviewMouseWheel += (_, e) =>

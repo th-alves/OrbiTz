@@ -239,6 +239,9 @@ public sealed class CameraService
     public void FixtureFrame(BitmapSource? frame)
     {
         Frame = frame as WriteableBitmap;
+        IsOn = frame != null;
+        _ = _requests.Request(frame != null);
+        StateChanged?.Invoke();
         FrameUpdated?.Invoke();
     }
 

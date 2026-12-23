@@ -237,6 +237,10 @@ public sealed partial class IslandWindow
 
     void SyncGlassTimer() => _glassLive.IsEnabled = AllowLiveGlass(LiveGlass, Game.QuietAnimations, Game.PauseServices);
 
+    /// <summary>Vidro que está atrás de um elemento: o da ilha ou o do painel de widgets; null fora da ilha.</summary>
+    internal static Visual? GlassBehind(Visual el) =>
+        Window.GetWindow(el) is not IslandWindow w ? null : w._trayHost.IsAncestorOf(el) ? w._trayStage : w._shell;
+
     /// <summary>Caixa das camadas de vidro: a foto cobre a ilha com a folga do desfoque e a faixa fica no topo.</summary>
     void SyncGlassFrame()
     {

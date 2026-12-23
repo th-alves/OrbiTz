@@ -85,9 +85,10 @@ public sealed partial class IslandWindow : Window, IFrameSink
     public static double RailOffsetFor(int icons, double max)
         => Math.Max(0, max - RailHeightFor(icons, max)) / 2;
 
-    double RailDip => RailHeightFor(_nav.Children.Count, PageHeight);
+    // A barra não acompanha a altura que uma página pede a mais: os ícones não andam embaixo do mouse.
+    double RailDip => RailHeightFor(_nav.Children.Count, BaseHeight);
     /// <summary>Topo da cápsula: centralizada na ilha enquanto é mais curta que ela; cheia, volta ao topo (posição de sempre).</summary>
-    double RailTop => BodyTop + RailOffsetFor(_nav.Children.Count, PageHeight);
+    double RailTop => BodyTop + RailOffsetFor(_nav.Children.Count, BaseHeight);
     readonly Grid _railHost = new()
     {
         Width = RailW, Opacity = 0, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
@@ -606,9 +607,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _navTrack.Children.Add(_nav);
         _drop.Moved += OnDropMoved;
         _railLight.Span = RailSpan;
-        // SEM o degrau de fim de rolagem (EdgeFadeAdorner): ele pinta um retângulo OPACO cor do fundo na largura
-        // inteira do ScrollViewer, com cantos retos e sem recorte de cápsula — ao rolar, isso aparecia como um
-        // quadrado preto no topo ou no rodapé da barra. A barra já tem o próprio esmaecimento (UpdateNavFade).
+        // Sem as beiradas de SoftScroll: a barra só tem ícones e já tem o próprio esmaecimento (UpdateNavFade).
         _navScroll = K.Scroll(_navTrack, edgeFade: false);
         InitNavHover();
         _navScroll.SizeChanged += (_, _) => { UpdateNavFade(); _railLight.InvalidateVisual(); };
@@ -1150,7 +1149,71 @@ public sealed partial class IslandWindow : Window, IFrameSink
     Point? _railClick;
     bool _movingRail;
     double PageWidth => PageSize(S, _pageId, AvailableBody).w;
-    double PageHeight => PageSize(S, _pageId, AvailableBody).h;
+    double BaseHeight => PageSize(S, _pageId, AvailableBody).h;
+    double PageHeight => _wantPage != null && _wantPage == _pageId ? Math.Max(BaseHeight, _wantHeight) : BaseHeight;
+    string? _wantPage;            // página que pediu altura (o Espelho, com a câmera ligada)
+    double _wantHeight, _wantRoom;    // a pedida e a que o canvas ainda reserva até a ilha assentar
+    bool _wantPushed;             // a ilha subiu para a altura pedida caber; volta ao lugar no fim
+
+    /// <summary>
+    /// A página aberta precisa de <paramref name="extra"/> DIPs a mais (ou a menos) do que tem agora; null volta ao padrão.
+    /// </summary>
+    internal void RequestHeight(string page, double? extra)
+    {
+        if (_closed || _pageId != page || _st != St.Expanded || !(_exp.ActualHeight > 0)) return;
+        var (area, dpi, _) = IslandArea();
+        double most = Math.Max(BaseHeight, area.Height / dpi - BodyTop - 2 * TrayFoot);
+        double want = extra is { } more ? Math.Min(most, Math.Round(_exp.ActualHeight + more)) : 0;
+        if (want <= BaseHeight) want = 0;
+        if (_wantPage == page && Math.Abs(want - _wantHeight) < 1 || _wantPage == null && want == 0) return;
+        _wantPage = want > 0 ? page : null;
+        _wantHeight = want;
+        if (want > _wantRoom) { _wantRoom = want; ResizeCanvas(); LiftFor(want); }
+        FitPage(!RenderOnly);
+        // Sem animação a ilha já está no tamanho final e nenhum quadro virá para assentar.
+        if (_phase == Phase.Settled) { SettleHeight(); ResizeCanvas(); }
+    }
+
+    /// <summary>Ilha solta na parte de baixo da tela: sobe o que faltar para a altura nova caber.</summary>
+    void LiftFor(double height)
+    {
+        var (area, dpi, rc) = IslandArea();
+        if (rc is not { } at) return;
+        int over = Math.Min(at.Top - area.Top, at.Top + (int)Math.Ceiling((BodyTop + height) * dpi) - area.Bottom);
+        if (over <= 0) return;
+        _wantPushed = true;
+        Native.SetWindowPos(_hwnd, IntPtr.Zero, at.Left, at.Top - over, 0, 0, Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+    }
+
+    /// <summary>Área de trabalho do monitor em que o corpo da ilha está, a escala dele e o retângulo da janela (em pixels).</summary>
+    (System.Drawing.Rectangle Area, double Dpi, Native.RECT? Window) IslandArea()
+    {
+        double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        if (RenderOnly || _hwnd == IntPtr.Zero || !Native.GetWindowRect(_hwnd, out var rc))
+        {
+            var main = SystemParameters.WorkArea;
+            return (new System.Drawing.Rectangle(0, 0, (int)(main.Width * dpi), (int)(main.Height * dpi)), dpi, null);
+        }
+        var body = new System.Drawing.Point((rc.Left + rc.Right) / 2, rc.Top + (int)((BodyTop + BaseHeight / 2) * dpi));
+        return (System.Windows.Forms.Screen.FromPoint(body).WorkingArea, dpi, rc);
+    }
+
+    /// <summary>Com a ilha assentada, devolve o canvas e o lugar que a altura pedida tinha tomado.</summary>
+    void SettleHeight()
+    {
+        if (_wantPage != null && (_st != St.Expanded || _wantPage != _pageId))
+        {
+            _wantPage = null; _wantHeight = 0;
+            _exp.Height = PageHeight;
+            SyncGlassFrame();
+        }
+        if (_wantRoom == _wantHeight) return;
+        _wantRoom = _wantHeight;
+        if (!_wantPushed || _wantHeight > 0) return;
+        _wantPushed = false;
+        // Fora do quadro: o Place mexe na janela e na região que este quadro ainda vai usar.
+        Dispatcher.InvokeAsync(Place, DispatcherPriority.Loaded);
+    }
     bool Fluid => S.IslandAnim == IslandAnim.Fluid && S.MotionIntensity == MotionIntensity.Natural;
     /// <summary>
     /// Largura do canvas — a MESMA nos três estados, de propósito. A ilha é centrada na janela: encolher a largura
@@ -1231,7 +1294,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     /// recolhida, só a pílula mais a folga do halo. A janela inteira é a superfície que o DWM compõe, então
     /// mantê-la na altura da expandida custava RAM e banda sem aparecer em nada — a altura é o que se encolhe.
     /// </summary>
-    (double w, double h) CanvasSize() => (CanvasWidth, Math.Max(Math.Max(S.ExpandedHeight, BannerHeight) + 12 + 76, _trayRoom));
+    (double w, double h) CanvasSize() => (CanvasWidth, Math.Max(Math.Max(Math.Max(S.ExpandedHeight, _wantRoom), BannerHeight) + 12 + 76, _trayRoom));
 
     /// <summary>
     /// Mantém a janela no tamanho do canvas. Na prática só muda quando o tamanho da expandida muda (ajustes):
@@ -2897,10 +2960,34 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _navScroll.UpdateLayout();
     }
 
+    /// <summary>Tamanho da imagem do Espelho em DIPs (fixture).</summary>
+    internal Size ShotMirror() => CurrentPage() is MirrorPage mirror ? mirror.FrameSize : default;
+
+    /// <summary>Corpo da ilha na tela, em pixels, e a altura da janela em DIPs (testes em tela real).</summary>
+    internal (Rect Body, double Canvas) BodyOnScreen()
+    {
+        var (w, h) = IslandDip();
+        return (new Rect(PointToScreen(new Point(BodyLeft(w), BodyTop)), PointToScreen(new Point(BodyLeft(w) + w, BodyTop + h))), Height);
+    }
+
+    internal ScrollViewer? PageScroll() => CurrentPage() is { } page ? FindScroll(page.View) : null;
+
+    static ScrollViewer? FindScroll(DependencyObject from)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
+        {
+            var child = VisualTreeHelper.GetChild(from, i);
+            if (child is SoftScroll { IsVisible: true, ScrollableHeight: > 0 } hit) return hit;
+            if (FindScroll(child) is { } deep) return deep;
+        }
+        return null;
+    }
+
     /// <summary>Rola a página aberta até o deslocamento pedido, sem animar (modo --shot: o Início passa da altura).</summary>
     public void ShotScroll(double offset)
     {
-        if (CurrentPage() is not ICardPage { Scroller: { } sv }) return;
+        var page = CurrentPage();
+        if (((page as ICardPage)?.Scroller ?? (page == null ? null : FindScroll(page.View))) is not { } sv) return;
         sv.UpdateLayout();
         sv.ScrollToVerticalOffset(offset);
         sv.UpdateLayout();
@@ -3420,6 +3507,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         {
             _movingRail = false;
             UpdateRegion();
+            SettleHeight();
         }
         // Na sobra da mola o corpo empurra a barra, em vez de passar por baixo dela.
         double push = (w - PageWidth) / 2;
