@@ -1,6 +1,6 @@
 using NAudio.Wave;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Ambientação: liga/desliga cada som, ajusta o volume de cada camada e o volume geral, e fecha tudo sozinho

@@ -2,7 +2,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Disco do orbe: miolo que enche com a cor da seção quando o som liga e anel fino com o volume dele.</summary>
 sealed class OrbDisc : FrameworkElement

@@ -4,7 +4,7 @@ using NAudio.CoreAudioApi.Interfaces;
 using NAudio.Wasapi.CoreAudioApi.Interfaces;
 using NAudio.Wave;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Acha o processo de um app pelo AppUserModelID (o mesmo que a sessão do SMTC informa). O Windows grava o
@@ -93,7 +93,7 @@ sealed class ProcessLoopbackCapture : IDisposable
 
     public void Start()
     {
-        _thread = new Thread(Run) { IsBackground = true, Name = "TzIsland.SpectrumProc" };
+        _thread = new Thread(Run) { IsBackground = true, Name = "OrbiTz.SpectrumProc" };
         _thread.Start();
     }
 

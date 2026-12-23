@@ -6,7 +6,7 @@ using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using Windows.Devices.Enumeration;
 using Windows.Devices.Radios;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 public sealed class BatteryService
 {

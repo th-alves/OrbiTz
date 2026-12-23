@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Água do copo: a mesma física dos timers, num tanque de uma janela só e sem mar de fundo.</summary>
 internal sealed class WaterSurface : FrameworkElement, IFrameSink

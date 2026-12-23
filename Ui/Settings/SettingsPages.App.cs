@@ -1,7 +1,7 @@
 using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Grupo APLICATIVO: geral, atalhos, jogos, privacidade e diagnóstico.</summary>
 sealed partial class SettingsPage
@@ -403,7 +403,7 @@ sealed partial class SettingsPage
     void LocalDataSection()
     {
         var data = Section("Dados neste computador");
-        Row(data, "Pasta de dados", "Notas, tarefas, ajustes e registros ficam na pasta TzIsland do seu perfil.",
+        Row(data, "Pasta de dados", "Notas, tarefas, ajustes e registros ficam na pasta OrbiTz do seu perfil.",
             SettingsUi.MakeButton("Abrir pasta", () =>
             {
                 try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Settings.DataDir}\"") { UseShellExecute = true }); }

@@ -1,6 +1,6 @@
 using System.Windows;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Mantém a ilha dentro da área de trabalho. A posição livre era salva como veio: arrastar a ilha para um

@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Modo jogo: com um app em tela cheia ou janela sem bordas em primeiro plano, aplica o perfil do app (ou o

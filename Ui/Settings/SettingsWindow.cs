@@ -3,7 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Interop;
 using System.Windows.Shell;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Janela de Ajustes: moldura própria, barra lateral com busca e a página escolhida.</summary>
 public sealed class SettingsWindow : Window
@@ -90,7 +90,7 @@ public sealed class SettingsWindow : Window
 
     public SettingsWindow()
     {
-        Title = "TzIsland — Configurações";
+        Title = "OrbiTz — Configurações";
         Icon = AppIcon.Window();
         MinWidth = 940; MinHeight = 560;
         // Cabe na área de trabalho de verdade (a 125% em 1080p sobram ~830 DIP).
@@ -384,7 +384,7 @@ public sealed class SettingsWindow : Window
         var b = new BitmapImage();
         b.BeginInit();
         // URI qualificada pelo assembly: resolve também fora do exe do app (testes).
-        b.UriSource = new Uri("pack://application:,,,/TzIsland;component/Assets/icon-256.png");
+        b.UriSource = new Uri("pack://application:,,,/OrbiTz;component/Assets/icon-256.png");
         b.CacheOption = BitmapCacheOption.OnLoad;
         b.EndInit();
         b.Freeze();
@@ -408,7 +408,7 @@ public sealed class SettingsWindow : Window
         var g = K.Cols("auto", "*", "auto", "auto", "auto", "auto");
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(FramePad, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         brand.Children.Add(LogoMark(26, 7));
-        brand.Children.Add(K.T("TzIsland — Configurações", 12.8, K.Dim, true).M(12, 0, 0, 0).Vc());
+        brand.Children.Add(K.T("OrbiTz — Configurações", 12.8, K.Dim, true).M(12, 0, 0, 0).Vc());
         g.Children.Add(brand);
         var max = WinBtn("\uE922", "Maximizar", () => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized);
         var min = WinBtn("\uE921", "Minimizar", () => WindowState = WindowState.Minimized);

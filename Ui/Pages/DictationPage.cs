@@ -2,7 +2,7 @@ using System.Windows.Automation;
 using System.Windows.Documents;
 using Shapes = System.Windows.Shapes;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Voice Dictation Page: Hands-free enterprise speech recognition with live hypotheses,

@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 using System.Windows.Automation;
 using System.Windows.Media.Imaging;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Plataforma de vídeo reconhecida pela URL ativa/sessão do navegador ou pelo aplicativo da sessão.</summary>
 public enum VideoPlatform

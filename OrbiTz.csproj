@@ -8,16 +8,16 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>TzIsland</AssemblyName>
-    <RootNamespace>TzIsland</RootNamespace>
+    <AssemblyName>OrbiTz</AssemblyName>
+    <RootNamespace>OrbiTz</RootNamespace>
     <Version>4.3.0</Version>
-    <Product>TzIsland</Product>
-    <AssemblyTitle>TzIsland</AssemblyTitle>
+    <Product>OrbiTz</Product>
+    <AssemblyTitle>OrbiTz</AssemblyTitle>
     <Description>Dynamic Island para Windows</Description>
     <Company>Thigas</Company>
     <Copyright>© 2026 Thigas</Copyright>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>Assets\TzIsland.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\OrbiTz.ico</ApplicationIcon>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
@@ -32,10 +32,11 @@
          O smoke confirma o contexto DPI real da janela Win32. -->
     <NoWarn>$(NoWarn);CA1416;CS8618;WFAC010</NoWarn>
     <!-- Velopack (vpk): empacota publish/ como instalador + atualizações -->
+    <!-- Id antigo de propósito: é a identidade da instalação; com outro, a 4.3.0 não atualizaria. -->
     <VpkPackId>TzIsland</VpkPackId>
-    <VpkPackTitle>TzIsland</VpkPackTitle>
+    <VpkPackTitle>OrbiTz</VpkPackTitle>
     <VpkPackAuthors>Thigas</VpkPackAuthors>
-    <VpkMainExe>TzIsland.exe</VpkMainExe>
+    <VpkMainExe>OrbiTz.exe</VpkMainExe>
     <VpkChannel>win</VpkChannel>
   </PropertyGroup>
 
@@ -64,7 +65,7 @@
   <ItemGroup>
     <!-- Inter estática (OFL): fonte embutida (Inter-Regular/Medium/SemiBold/Bold.ttf), não depende de nada instalado no Windows -->
     <Resource Include="Fonts\*.ttf" />
-    <Resource Include="Assets\TzIsland.ico" />
+    <Resource Include="Assets\OrbiTz.ico" />
     <!-- Logo real do app (a mesma arte do executável): barra de título, marca da sidebar e prévia da ilha. -->
     <Resource Include="Assets\icon-256.png" />
   </ItemGroup>

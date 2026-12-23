@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Matched geometry (Etapa 4): um "portador" atravessa a transição entre duas superfícies.

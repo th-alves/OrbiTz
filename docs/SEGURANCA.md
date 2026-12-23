@@ -1,6 +1,6 @@
 # Segurança — o que o app protege e o que ele não protege
 
-O TzIsland é um app local: não tem servidor, conta nem banco de dados. A superfície se resume a três
+O OrbiTz é um app local: não tem servidor, conta nem banco de dados. A superfície se resume a três
 perguntas — o que outro processo da mesma máquina pode fazer, o que fica gravado em disco e o que o app
 baixa da internet. Este documento diz o que está coberto hoje e o que ainda não está.
 
@@ -17,14 +17,14 @@ baixa da internet. Este documento diz o que está coberto hoje e o que ainda nã
 ## Dados em disco
 
 - **Sessões do Claude Code** (`~/.claude/projects`, módulo IA): leitura local do fim do arquivo, **só leitura**; nada vai para o log nem sai do PC, só uma mensagem curta aparece na interface.
-- `%AppData%\TzIsland`: ajustes, notas, tarefas, água, agenda fixada e log. **Não são cifrados** — são do
+- `%AppData%\OrbiTz`: ajustes, notas, tarefas, água, agenda fixada e log. **Não são cifrados** — são do
   próprio usuário, na pasta do perfil dele, e ficam legíveis para backup e suporte.
 - O cofre **DPAPI (CurrentUser)** cobre só o histórico **fixado** da área de transferência
   (`clipboard.bin` e as imagens fixadas). O resto do histórico vive em memória e não vai para o disco.
 - O log guarda erros e estado da pílula, sem registrar título ou nome do player. Caminhos e URLs são
   ocultados nos registros e relatórios de diagnóstico.
 - **Backup** (`.zip`) usa um manifesto com esquema/versão, valida os dados antes da restauração e limita os
-  arquivos elegíveis aos dados reconhecidos pelo TzIsland e às imagens fixadas em `clips/`. Os dados gerais
+  arquivos elegíveis aos dados reconhecidos pelo OrbiTz e às imagens fixadas em `clips/`. Os dados gerais
   dentro do ZIP ficam legíveis, portanto guarde os backups em um local privado.
   - **Local** (também usado pelo backup automático) inclui os itens fixados da área de transferência.
     O cofre `clipboard.bin` e as imagens atuais são protegidos pelo DPAPI do perfil de origem. Backups
@@ -36,7 +36,7 @@ baixa da internet. Este documento diz o que está coberto hoje e o que ainda nã
     de um backup local de outro perfil, inclusive se o cofre não puder ser aberto. A restauração seletiva
     mantém os itens fixados já existentes no destino e aguarda o reinício do aplicativo para aplicar os dados.
   - A bandeja, os atalhos e os caminhos das pastas monitoradas guardam referências ao computador de
-    origem. Confira essas configurações no destino, pois o backup do TzIsland não copia os arquivos externos.
+    origem. Confira essas configurações no destino, pois o backup do OrbiTz não copia os arquivos externos.
 - A exclusão de dados locais fecha o app, termina o backup pendente e remove produtividade, histórico de
   foco e água, bandeja, cofre e PNGs, cache de letras, logs, restaurações pendentes e backups automáticos.
   Ajustes e backups exportados fora da pasta de dados são preservados. O app informa falhas de exclusão.

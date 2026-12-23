@@ -1,6 +1,6 @@
 using System.Windows.Automation;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 public sealed partial class IslandWindow
 {

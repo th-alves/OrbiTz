@@ -1,7 +1,7 @@
 using System.Windows.Media.Animation;
 using Shapes = System.Windows.Shapes;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Página que hospeda cartões que o usuário pode arrastar (Início, Sistema…).</summary>
 public interface ICardPage : IPage

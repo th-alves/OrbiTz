@@ -1,4 +1,6 @@
-# Registro de funcionalidades — TzIsland 2.0
+# Registro de funcionalidades — OrbiTz
+
+> O app se chamava **TzIsland** até a 4.3.0. As etapas antigas guardam os nomes de arquivo e comandos da época.
 
 Legenda: ✅ implementado · 🟡 implementado com limitação · ⛔ bloqueado por limitação técnica · ⏳ pendente
 **Estado:** o app é compilado e executado em **Windows 10/11 x64** (o aviso antigo de "escrito no Linux, nada executado
@@ -799,3 +801,12 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 
 - ✅ **Versão 4.3.0 no `TzIsland.csproj`**, com as Etapas 81 a 91.
 - ⚠️ **Falta antes de publicar:** atualizar uma instalação 4.2.0 de verdade e conferir se os ajustes continuam. Release ainda não gerado.
+
+## Etapa 93 — TzIsland vira OrbiTz
+
+- ✅ **Nome novo em tudo que se vê e no código:** namespace, projetos, `OrbiTz.exe`, ícone, textos, scripts e CI. O nome combina com o cometa que orbita a ilha na abertura e com o logo, que já tinha a órbita.
+- ✅ **Dados (`Core/Rebrand.cs`):** a primeira abertura copia `%AppData%\TzIsland` para `%AppData%\OrbiTz`; se falhar, o app segue na pasta antiga e tenta de novo na próxima. Excluir dados limpa as duas pastas. Backups antigos continuam sendo aceitos.
+- ✅ **Início com o Windows:** o valor passa para o nome novo e respeita quem o desativou no Gerenciador de Tarefas.
+- ✅ **Ficam com o nome antigo de propósito:** `packId`, repositório, mutex e pipe (ver `docs/VELOPACK.md`).
+- ✅ **Verificado:** troca de `TzIsland.exe` por `OrbiTz.exe` com o `Update.exe` numa cópia portátil da 4.3.0.
+- ⚠️ **Falta antes de publicar:** subir a versão e atualizar uma instalação 4.3.0 de verdade (atalho, item em Aplicativos, início com o Windows e dados).

@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 public enum ClipKind { Text, Image, Files }
 
@@ -7,7 +7,7 @@ public sealed class ClipItem
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public ClipKind Kind { get; set; }
     public string Text { get; set; } = "";               // texto, ou caminhos (um por linha) para arquivos
-    public string ImagePath { get; set; } = "";          // PNG em %AppData%\TzIsland\clips (só itens fixados são gravados em disco)
+    public string ImagePath { get; set; } = "";          // PNG em %AppData%\OrbiTz\clips (só itens fixados são gravados em disco)
     public bool Pinned { get; set; }
     public DateTime Time { get; set; } = DateTime.Now;
     [System.Text.Json.Serialization.JsonIgnore] public BitmapSource? Image { get; set; }
@@ -201,7 +201,7 @@ public sealed class ClipboardService
     {
         if (_vaultUnreadable)
         {
-            if (Application.Current != null) Hub.Notify("Área de transferência", "Cofre indisponível", "Reabra o TzIsland para tentar ler os itens fixados.");
+            if (Application.Current != null) Hub.Notify("Área de transferência", "Cofre indisponível", "Reabra o OrbiTz para tentar ler os itens fixados.");
             return;
         }
         if (!it.Pinned && Items.Count(x => x.Pinned) >= MaxPinned) return;

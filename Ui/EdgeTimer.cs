@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Borda laranja da pílula recolhida: a luz percorre a silhueta junto com o tempo decorrido (quando fecha, acabou).

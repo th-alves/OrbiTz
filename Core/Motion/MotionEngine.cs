@@ -1,6 +1,6 @@
 using System.Windows.Media.Animation;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Parâmetros de uma mola, em (rigidez, amortecimento) mais tolerâncias próprias por grandeza.</summary>
 public readonly struct SpringSpec

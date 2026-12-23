@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Harness <c>--demo</c>: preenche os serviços com dados de mentira para fotografar cada seção cheia, sem rede, som,
@@ -69,7 +69,7 @@ static class Demo
 
     static readonly InboxItem[] Notices =
     {
-        new() { Source = "Claude Code", Title = "Tarefa concluída", Text = "Redesign do balão pronto · TzIsland" },
+        new() { Source = "Claude Code", Title = "Tarefa concluída", Text = "Redesign do balão pronto · OrbiTz" },
         new() { Source = "WhatsApp", Title = "Marina Costa", Text = "Subi a versão nova do layout, dá uma olhada quando puder? Fiz também os ajustes de ontem." },
         new() { Source = "Bateria", Title = "Bateria crítica", Text = "8% restantes. Conecte o carregador.", Important = true },
         new() { Source = "Água", Title = "Hora de beber água", Text = "3 de 8 copos hoje." },

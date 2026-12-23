@@ -6,7 +6,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Markup;
 using System.Windows.Media.Animation;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Apple-inspired futuristic design system: refined typography, glassmorphic surfaces, elastic micro-interactions.</summary>
 public static class K

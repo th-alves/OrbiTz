@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Régua da corrida longa (<c>--endurance</c>, Fase 11.1): amostra o app offscreen por horas e compara o fim

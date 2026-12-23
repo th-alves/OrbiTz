@@ -3,7 +3,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Desfoque de caixa em CPU pura (três passadas ≈ gaussiana): roda em qualquer thread, sem efeito do WPF, e o custo

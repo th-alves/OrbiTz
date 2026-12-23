@@ -4,7 +4,7 @@ A ilha tem oito sons na página **Ambientação**: `rain`, `forest`, `cafe`, `of
 `fire`, `stream`, `waves`. Sem arquivo, cada um é **sintetizado** pelo motor
 (`Services/AmbienceEngine.cs`). Com arquivo, o app toca a gravação real em loop no lugar do som
 sintetizado — `FileLayer.TryCreate` procura `Sounds/<id>.mp3` (ou `.wav`, `.ogg`, `.flac`, `.m4a`,
-nessa ordem) na pasta do executável e em `%AppData%\TzIsland\Sounds`.
+nessa ordem) na pasta do executável e em `%AppData%\OrbiTz\Sounds`.
 
 ## Como colocar uma gravação
 

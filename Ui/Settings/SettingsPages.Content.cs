@@ -1,13 +1,13 @@
 using System.Windows.Automation;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Grupo CONTEÚDO: módulos, foco, mídia, notificações e integrações.</summary>
 sealed partial class SettingsPage
 {
     // ---------------- Módulos ----------------
 
-    static readonly DragGroup ModuleDrag = new("TzIsland.Module", Modules.Order, Modules.Commit, Modules.MoveTo, Modules.Move,
+    static readonly DragGroup ModuleDrag = new("OrbiTz.Module", Modules.Order, Modules.Commit, Modules.MoveTo, Modules.Move,
         "cima", "baixo", "o topo");
 
     public void ModulesPage()

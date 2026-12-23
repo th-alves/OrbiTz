@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 public class TrayFile
 {

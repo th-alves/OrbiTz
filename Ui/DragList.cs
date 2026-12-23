@@ -4,7 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// O que muda entre as listas arrastáveis: formato do arraste (para uma não aceitar o item da outra), ordem atual,

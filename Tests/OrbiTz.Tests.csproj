@@ -7,8 +7,8 @@
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>TzIsland.Tests</AssemblyName>
-    <RootNamespace>TzIsland.Tests</RootNamespace>
+    <AssemblyName>OrbiTz.Tests</AssemblyName>
+    <RootNamespace>OrbiTz.Tests</RootNamespace>
     <NoWarn>$(NoWarn);CA1416;CS8618</NoWarn>
     <!-- O app é publicado self-contained; o SDK exige o mesmo do projeto que o referencia. -->
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -16,7 +16,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\TzIsland.csproj" />
+    <ProjectReference Include="..\OrbiTz.csproj" />
   </ItemGroup>
 
 </Project>

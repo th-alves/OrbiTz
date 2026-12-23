@@ -2,7 +2,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Azulejo de conexão no estilo de uma Central de Controle: disco que acende quando ligado, título e subtítulo.

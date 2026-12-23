@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Medição de custo em repouso (Etapa 24): CPU médio do processo, RAM privada, pico, alocação por segundo,

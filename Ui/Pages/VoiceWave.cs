@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Barras de voz decorativas ao lado do microfone (o serviço não informa o nível de áudio). Só andam com

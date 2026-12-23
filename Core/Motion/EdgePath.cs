@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Contorno da ilha (ou da barra de seções) medido em comprimento: diz onde fica o ponto a tantos DIPs do começo e

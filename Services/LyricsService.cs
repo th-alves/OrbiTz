@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 public enum LyricsState { Idle, Loading, Synced, Plain, Instrumental, NotFound, Error }
 
@@ -18,7 +18,7 @@ public sealed class LyricsService
     static HttpClient CreateHttp()
     {
         var h = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-        h.DefaultRequestHeaders.UserAgent.ParseAdd("TzIsland/2.4 (app pessoal para Windows)");
+        h.DefaultRequestHeaders.UserAgent.ParseAdd("OrbiTz/2.4 (app pessoal para Windows)");
         return h;
     }
 

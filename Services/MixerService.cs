@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Um app no mixer. Várias sessões do mesmo programa (Chrome abre várias) viram um item só.</summary>
 public sealed class MixerApp

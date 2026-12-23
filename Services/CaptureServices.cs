@@ -7,7 +7,7 @@ using Windows.Media.SpeechRecognition;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Storage.Streams;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Serializa operações nativas e cancela a intenção anterior antes de esperar pelo dispositivo.</summary>
 internal sealed class CaptureRequests

@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Trecho de luz em acento na borda esquerda de uma barra de navegação, ao lado do item ativo. Mesma linguagem da

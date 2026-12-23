@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Água do Timer e do Pomodoro: um tanque só, visto pelas janelas das barras de cinco minutos. Fica por cima das

@@ -1,6 +1,6 @@
 using System.Windows.Threading;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Registro dos serviços (singletons). Cada módulo só inicia se estiver habilitado.

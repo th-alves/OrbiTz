@@ -1,4 +1,4 @@
-# Velopack — empacotar, instalar e atualizar o TzIsland
+# Velopack — empacotar, instalar e atualizar o OrbiTz
 
 O app usa o **Velopack** para instalar e se atualizar (substitui o Inno Setup). O `installer.iss` é legado e não é usado pelo release.
 
@@ -10,14 +10,41 @@ O app usa o **Velopack** para instalar e se atualizar (substitui o Inno Setup). 
   - `SetAutoApplyOnStartup(true)` aplica automaticamente o pacote baixado na próxima abertura.
 - Em `dotnet run` (sem instalação Velopack) as atualizações ficam desativadas com o motivo na tela.
 
+## Nome antigo que continua de propósito
+O app se chamava TzIsland. Estas chaves internas **não** mudam, porque é por elas que quem já instalou é reconhecido:
+
+| Chave | Por quê |
+|---|---|
+| `packId` `TzIsland` (`UpdateService.PackId`, `<VpkPackId>`, `-u` do `release.ps1`) | a 4.3.0 só aceita pacotes com esse id; com outro, ninguém recebe a atualização |
+| `%LocalAppData%\TzIsland`, `TzIsland-win-Setup.exe`, `TzIsland-X.Y.Z-full.nupkg` | derivam do `packId` |
+| `https://github.com/th-alves/TzIsland` | endereço atual do repositório |
+| mutex `TzIsland.SingleInstance` e pipe `TzIsland.ipc.v2` | impedem duas ilhas abertas e mantêm os comandos chegando à instância principal |
+
+O que muda na atualização: o executável passa a `OrbiTz.exe`, e o título (`--packTitle OrbiTz`) faz o Velopack
+renomear o atalho e o item em Aplicativos. O `TzIsland.exe` da raiz da instalação continua abrindo o app novo.
+Na primeira abertura, `Core/Rebrand.cs` **copia** `%AppData%\TzIsland` para `%AppData%\OrbiTz` e o início com o
+Windows passa para o nome novo. Builds de desenvolvimento e o portátil não migram enquanto a versão antiga estiver
+instalada: usam a pasta antiga. A pasta antiga fica como estava: quem voltar para a 4.3.0 encontra os dados do dia
+da atualização, e o que mudar lá não volta para o OrbiTz (use Exportar/Importar backup para levar).
+
+Hooks ou atalhos feitos à mão para `...\TzIsland\current\TzIsland.exe` param de funcionar; aponte para
+`%LocalAppData%\TzIsland\OrbiTz.exe`.
+
+> Status em 23/12/2026: a troca do executável foi testada com o `Update.exe` numa cópia **portátil** da 4.3.0. Falta
+> testar numa instalação real: atalho, item em Aplicativos, início com o Windows e migração dos dados.
+
+**Repositório:** ao renomeá-lo no GitHub, troque `UpdateService.RepoUrl`, `Diagnostics.IssueUrl`, `$Repo` do
+`release.ps1` e os links do README. Nunca crie outro repositório com o nome `TzIsland` na mesma conta: isso
+desfaz o redirecionamento de que as versões antigas dependem.
+
 ## 1. Ferramenta
     dotnet tool install vpk --tool-path tools      # uma vez; fica em tools\vpk.exe
 
 ## 2. Gerar um release
-A versão vem do `TzIsland.csproj` (`<Version>`). Publique e empacote:
+A versão vem do `OrbiTz.csproj` (`<Version>`). Publique e empacote:
 
     dotnet publish -c Release -r win-x64 -o publish
-    tools\vpk.exe pack -u TzIsland -v 2.4.0 -p publish -e TzIsland.exe -c win -o releases
+    tools\vpk.exe pack -u TzIsland -v 2.4.0 -p publish -e OrbiTz.exe -c win -o releases
 
 Saída em `releases\`: `TzIsland-win-Setup.exe` (instalador), `TzIsland-2.4.0-full.nupkg`,
 `RELEASES-win` e `releases.win.json` (o feed que o app lê).
@@ -43,10 +70,10 @@ cria atalhos e registra a desinstalação. O `installer.iss` é legado e não é
 ## 4. Publicar a atualização
 Envie para o Release do GitHub (tag `vX.Y.Z`) **todos** os arquivos de `releases\`:
 
-    gh release create v2.4.1 releases\* --title "TzIsland 2.4.1" --notes "..."
+    gh release create v2.4.1 releases\* --title "OrbiTz 2.4.1" --notes "..."
 
 Próxima versão = aumentar `<Version>` no `.csproj`, repetir o passo 2 e publicar o Release novo.
-Repositório privado: defina `TZISLAND_GH_TOKEN` (token com leitura de Releases) antes de abrir o app.
+Repositório privado: defina `ORBITZ_GH_TOKEN` (token com leitura de Releases) antes de abrir o app. `TZISLAND_GH_TOKEN` continua valendo.
 
 ## 5. Testar o fluxo de atualização
 Instale a versão anterior pelo Setup, publique o Release novo e use Configurações > Geral > "Procurar agora"
@@ -91,10 +118,11 @@ sair antes.
 O botão (a) não aparece em build de desenvolvimento nem quando não há versão anterior registrada.
 
 ## Pendências conhecidas
-- As tags remotas acompanham o `<Version>` do `TzIsland.csproj` (hoje `4.3.0`). Um clone local pode ficar para trás porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
+- As tags remotas acompanham o `<Version>` do `OrbiTz.csproj` (hoje `4.3.0`). Um clone local pode ficar para trás porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
 - Falta o teste real de instalação/atualização/rollback da linha 4.x numa máquina limpa (ver seção 5).
 - O instalador e o executável não são assinados (ver `docs/SEGURANCA.md`); o SmartScreen mostra "editor desconhecido".
 
 ## Desinstalar
-Configurações do Windows > Aplicativos > TzIsland (o Velopack remove a instalação; `%AppData%\TzIsland`
-com suas configurações permanece — apague à mão se quiser).
+Configurações do Windows > Aplicativos > OrbiTz (o Velopack remove a instalação; `%AppData%\OrbiTz`
+com suas configurações permanece — apague à mão se quiser). Quem veio do TzIsland tem também a cópia antiga em
+`%AppData%\TzIsland`: para não deixar nada, apague as duas; se só a nova for apagada, a antiga é copiada de novo.

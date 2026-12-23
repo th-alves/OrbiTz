@@ -1,6 +1,6 @@
 using System.Windows.Automation;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Grupo ILHA: aparência, movimento, comportamento e ilha recolhida.</summary>
 sealed partial class SettingsPage

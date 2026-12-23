@@ -3,7 +3,7 @@ using Windows.Media;
 using Windows.Media.Control;
 using Windows.Storage.Streams;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Controles globais de mídia do Windows (SMTC): Spotify, Apple Music, navegadores, players...</summary>
 public sealed class MediaService

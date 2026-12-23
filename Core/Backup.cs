@@ -1,7 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Backup dos dados locais (ajustes, notas, tarefas, água, clipboard fixado) em um .zip.
@@ -46,9 +46,9 @@ public static class Backup
     {
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
-            Title = portable ? "Exportar backup portátil do TzIsland" : "Exportar backup local do TzIsland",
-            Filter = "Backup do TzIsland (*.zip)|*.zip",
-            FileName = $"TzIsland-{(portable ? "portatil" : "local")}-{DateTime.Now:yyyy-MM-dd}.zip"
+            Title = portable ? "Exportar backup portátil do OrbiTz" : "Exportar backup local do OrbiTz",
+            Filter = "Backup do OrbiTz (*.zip)|*.zip",
+            FileName = $"OrbiTz-{(portable ? "portatil" : "local")}-{DateTime.Now:yyyy-MM-dd}.zip"
         };
         return dlg.ShowDialog() == true ? dlg.FileName : null;
     }
@@ -125,10 +125,13 @@ public static class Backup
         foreach (var name in files.Where(n => n.Contains('/'))) Add(name);
     }
 
+    // Backups feitos antes da troca de nome continuam valendo.
+    static bool IsThisApp(string? app) => app is "OrbiTz" or Rebrand.OldName;
+
     static void WriteManifest(ZipArchive zip, string[] names)
     {
         // Manifest primeiro: um leitor sabe o que esperar antes de extrair qualquer coisa.
-        var manifest = new Manifest(SchemaVersion, "TzIsland", Version(), DateTime.UtcNow, names.Length, names);
+        var manifest = new Manifest(SchemaVersion, "OrbiTz", Version(), DateTime.UtcNow, names.Length, names);
         using var w = new StreamWriter(zip.CreateEntry(ManifestName, CompressionLevel.Optimal).Open(), Encoding.UTF8);
         w.Write(JsonSerializer.Serialize(manifest, Settings.JsonOpt));
     }
@@ -145,8 +148,8 @@ public static class Backup
         LastMessage = null;
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Title = withoutClipboard ? "Importar dados do TzIsland sem itens fixados" : "Importar dados do TzIsland",
-            Filter = "Backup do TzIsland (*.zip)|*.zip"
+            Title = withoutClipboard ? "Importar dados do OrbiTz sem itens fixados" : "Importar dados do OrbiTz",
+            Filter = "Backup do OrbiTz (*.zip)|*.zip"
         };
         if (dlg.ShowDialog() != true) return 0;
         try { return StageRestore(dlg.FileName, Settings.DataDir, withoutClipboard); }
@@ -172,7 +175,7 @@ public static class Backup
         {
             using var input = entry.Open();
             var m = JsonSerializer.Deserialize<Manifest>(input, Settings.JsonOpt);
-            if (m?.App != "TzIsland" || m.Schema is < 1 or > SchemaVersion ||
+            if (!IsThisApp(m?.App) || m == null || m.Schema is < 1 or > SchemaVersion ||
                 m.Files != entries.Count || m.Names?.Length != m.Files ||
                 !entries.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(m.Names))
                 throw new InvalidDataException("Manifesto inválido ou versão incompatível.");
@@ -288,7 +291,7 @@ public static class Backup
             if (manifest != null && manifest.Length <= 1 << 20)
             {
                 using var input = manifest.Open();
-                try { return JsonSerializer.Deserialize<Manifest>(input, Settings.JsonOpt)?.App == "TzIsland"; }
+                try { return IsThisApp(JsonSerializer.Deserialize<Manifest>(input, Settings.JsonOpt)?.App); }
                 catch (JsonException) { return false; }
             }
             return zip.Entries.Count > 0 && zip.Entries.All(e => Allowed(e.FullName.Replace('\\', '/')));
@@ -447,7 +450,7 @@ public static class Backup
     }
 
     /// <summary>
-    /// Um backup por dia em %AppData%\TzIsland\backups, mantendo os 7 últimos. Roda no início do app;
+    /// Um backup por dia em %AppData%\OrbiTz\backups, mantendo os 7 últimos. Roda no início do app;
     /// se já existe o do dia, não faz nada. Devolve o caminho criado (ou nulo).
     /// </summary>
     public static string? AutoBackupIfDue()

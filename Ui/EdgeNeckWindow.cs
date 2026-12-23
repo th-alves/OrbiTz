@@ -2,7 +2,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Desenho do pescoço entre a borda da tela e a ilha (<see cref="EdgeBond"/>). A janela da ilha é recortada na

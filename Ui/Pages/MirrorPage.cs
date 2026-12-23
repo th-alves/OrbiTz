@@ -1,6 +1,6 @@
 using System.Windows.Automation;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Camera Mirror: Quick private video check with low latency, hardware feed cycling

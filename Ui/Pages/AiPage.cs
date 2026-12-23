@@ -2,7 +2,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Shapes;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Agentes de IA: um cartão por agente, com o estado num anel em volta da marca e o uso real quando informado.</summary>
 public sealed class AiPage : PollingPage, IFrameSink

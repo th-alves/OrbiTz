@@ -1,6 +1,6 @@
 using System.Windows.Automation;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Medidor fininho de nível (pico do áudio) com queda suave, desenhado à mão.</summary>
 sealed class PeakBar : FrameworkElement

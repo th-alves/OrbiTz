@@ -3,7 +3,7 @@
 Baixa sons de ambientação da Freesound (CC0) para Sounds/<id>.mp3.
 
 O app toca o arquivo no lugar do som sintetizado quando ele existe: `FileLayer.TryCreate`
-procura `Sounds/<id>.mp3` na pasta do executável e em %AppData%\\TzIsland\\Sounds.
+procura `Sounds/<id>.mp3` na pasta do executável e em %AppData%\\OrbiTz\\Sounds.
 
 A API da Freesound exige chave (freesound.org/apiv2/apply, gratuita). Ela NÃO deve entrar no
 projeto: exporte no ambiente antes de rodar. Downloads da Freesound CC0 podem ser distribuídos
@@ -34,7 +34,7 @@ try:  # console do Windows sai em cp1252 e derrubava a listagem em títulos acen
 except Exception:
     pass
 
-UA = "TzIsland-ambience/1.0 (https://github.com/th-alves/TzIsland)"
+UA = "OrbiTz-ambience/1.0 (https://github.com/th-alves/TzIsland)"
 # Consultas curtas de propósito: a Freesound exige todos os termos (E lógico), e consulta longa
 # devolve quase nada em CC0. O filtro de licença e duração vai no search(), não na consulta.
 QUERIES = {

@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Interpreta o fim de um arquivo de sessão do Claude Code (~/.claude/projects/&lt;pasta&gt;/&lt;guid&gt;.jsonl).

@@ -1,6 +1,6 @@
 using System.Windows.Media.Animation;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Anel de LEDs em volta do ícone do aparelho: segmentos que acendem conforme a %, com cor por nível

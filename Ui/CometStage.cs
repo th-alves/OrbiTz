@@ -1,6 +1,6 @@
 using System.Windows.Media.Imaging;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Silhueta do corpo da ilha, em DIP; TopRadius 0 = colada na borda (Clássico).</summary>
 public readonly record struct CometShape(double Width, double Height, double TopRadius, double BaseRadius);

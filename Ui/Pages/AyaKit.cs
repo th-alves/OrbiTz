@@ -1,12 +1,12 @@
 using System.Windows.Automation;
 using System.Windows.Shapes;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Peças do layout de páginas inspirado no app de referência (Aya Notch): barra superior com anel, data, relógio
 /// e botão de fixar; cartões escuros; abas com sublinhado; botões em pílula e em círculo. Usa só os tokens K.*
-/// (o acento de cada página sai de K.Orange/K.Sky/K.Accent/K.Red) e mantém a barra lateral do TzIsland.
+/// (o acento de cada página sai de K.Orange/K.Sky/K.Accent/K.Red) e mantém a barra lateral do OrbiTz.
 /// </summary>
 public static class AyaKit
 {

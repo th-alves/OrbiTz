@@ -1,6 +1,6 @@
 using System.Windows.Automation;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Um único botão mantém o foco enquanto a pílula vira o controle do timer.</summary>
 internal sealed class TimerAction : Grid

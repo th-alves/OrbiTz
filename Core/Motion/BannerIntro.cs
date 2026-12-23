@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Coreografia do balão de notificação em função do tempo (s): a gota de luz nasce no centro da pílula, dá uma volta por

@@ -28,26 +28,26 @@ jobs:
       # O caso que a última release mostrou faltar: instanciar IslandWindow nos estados recolhido/expandido e
       # reprovar em qualquer exceção (a matriz abaixo só reprovava PNG branco). Offscreen: nada aparece no desktop.
       - name: O app abre (smoke, offscreen)
-        run: dotnet run --project TzIsland.csproj -c Release --no-build -- --smoke
+        run: dotnet run --project OrbiTz.csproj -c Release --no-build -- --smoke
 
       # Estabilidade: repete a volta completa pela ilha (páginas, estados, estilos e temas) em memória e
       # reprova crescimento de handles/heap ou erro novo. Offscreen, como o smoke.
       - name: Estabilidade (soak, offscreen)
-        run: dotnet run --project TzIsland.csproj -c Release --no-build -- --soak
+        run: dotnet run --project OrbiTz.csproj -c Release --no-build -- --soak
 
       # Estresse ampliado: 1000 inversões, todos os módulos, mudanças de aparência e suspensão simulada, offscreen.
       - name: Estresse ampliado (soak --stress, offscreen)
-        run: dotnet run --project TzIsland.csproj -c Release --no-build -- --soak 2 --stress --defaults
+        run: dotnet run --project OrbiTz.csproj -c Release --no-build -- --soak 2 --stress --defaults
 
       # Isolamento de falhas: exceção real no construtor de uma página; a ilha e as outras páginas precisam seguir de pé.
       - name: Isolamento de falhas (offscreen)
-        run: dotnet run --project TzIsland.csproj -c Release --no-build -- --fault --defaults
+        run: dotnet run --project OrbiTz.csproj -c Release --no-build -- --fault --defaults
 
       # Matriz de DPI (4 densidades x Clássico/Flutuante) sem abrir janela: o harness usa RenderOnly,
       # então nada pisca no desktop e a tela não é capturada. Cada caso é conferido pelo tamanho em
       # pixels e pela fração de pixels desenhados; sai com código 1 se algum sair em branco.
       - name: Matriz de DPI (offscreen)
-        run: dotnet run --project TzIsland.csproj -c Release --no-build -- --shot shots/dpi-matrix --matrix --state expanded
+        run: dotnet run --project OrbiTz.csproj -c Release --no-build -- --shot shots/dpi-matrix --matrix --state expanded
 
       - name: Salvar a matriz de DPI
         if: always()
@@ -60,7 +60,7 @@ jobs:
       # As duas correções que só tinham sido vistas no estado vazio: capa 16:9 sintética e quadro falso de câmera
       # (4:3 e 16:9) na moldura do espelho, nas 4 densidades. Sem Spotify, YouTube ou webcam.
       - name: Fixtures (capa 16:9 e espelho 4:3/16:9)
-        run: dotnet run --project TzIsland.csproj -c Release --no-build -- --shot shots/fixtures --fixture
+        run: dotnet run --project OrbiTz.csproj -c Release --no-build -- --shot shots/fixtures --fixture
 
       - name: Salvar as fixtures
         if: always()

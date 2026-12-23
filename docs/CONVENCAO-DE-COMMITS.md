@@ -1,4 +1,4 @@
-# Convenção de commits — TzIsland
+# Convenção de commits — OrbiTz
 
 Padrão de mensagem de commit do projeto, montado a partir do que o repositório **já usa de bom**
 (`feat(ui):`, `fix(nav):`, `chore:`, `release:`, corpos com marcadores) e das boas práticas do
@@ -136,13 +136,13 @@ BREAKING CHANGE: quem já usava "Expandir ao clicar" é migrado automaticamente
 ## 6. Commits especiais do projeto
 
 ### Versão (`release`)
-O projeto empacota pelo Velopack, que lê a `<Version>` do `TzIsland.csproj`: **versão só muda em
+O projeto empacota pelo Velopack, que lê a `<Version>` do `OrbiTz.csproj`: **versão só muda em
 commit de release**, nunca misturada com código.
 
 ```
 release: v3.2.0 — relógio na pílula e fonte Manrope
 
-- Versão 3.2.0 no TzIsland.csproj
+- Versão 3.2.0 no OrbiTz.csproj
 - README e STATUS (Etapa 26) atualizados
 ```
 
@@ -150,7 +150,7 @@ release: v3.2.0 — relógio na pílula e fonte Manrope
 O trabalho acontece na branch `testes` e entra na `main` por merge:
 
 ```
-Merge testes → main: TzIsland 3.2.0 (relógio na pílula, Manrope)
+Merge testes → main: OrbiTz 3.2.0 (relógio na pílula, Manrope)
 ```
 
 ---

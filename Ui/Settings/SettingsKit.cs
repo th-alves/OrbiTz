@@ -2,7 +2,7 @@ using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
 using System.Windows.Markup;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Medidas, estilos e peças pequenas da janela de Ajustes.</summary>
 static class SettingsUi

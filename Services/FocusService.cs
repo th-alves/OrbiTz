@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 public enum FocusPhase { Focus, ShortBreak, LongBreak }
 public enum LiveKind { None, Pomodoro, Timer, Stopwatch }
@@ -80,7 +80,7 @@ public sealed class FocusService
     public PomodoroClock Pomo { get; } = new();
     public CountdownClock Timer { get; } = new();
     public StopwatchClock Watch { get; } = new();
-    /// <summary>Minutos de foco por dia e sequência, em %AppData%\TzIsland\focus-history.json (ver FocusLog).</summary>
+    /// <summary>Minutos de foco por dia e sequência, em %AppData%\OrbiTz\focus-history.json (ver FocusLog).</summary>
     readonly JsonStore<FocusLog> _hist = new("focus-history");
     public FocusLog History => _hist.Data;
 

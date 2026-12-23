@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Quem pede um passo por quadro. Devolve false quando assentou (sai do laço).</summary>
 public interface IFrameSink

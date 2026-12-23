@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// DPAPI (CurrentUser) sem dependência extra: os fixados da área de transferência ficam em disco
@@ -35,7 +35,7 @@ public static class Dpapi
         try
         {
             Marshal.Copy(plain, 0, input.Data, plain.Length);
-            if (!CryptProtectData(ref input, "TzIsland", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, UIForbidden, out var output))
+            if (!CryptProtectData(ref input, "OrbiTz", IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, UIForbidden, out var output))
                 throw Failure("CryptProtectData", Marshal.GetLastWin32Error());
             try { return Copy(output); }
             finally { if (output.Data != IntPtr.Zero) LocalFree(output.Data); }

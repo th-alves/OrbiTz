@@ -1,12 +1,12 @@
 ﻿<#
-  release.ps1 — publica uma nova versão do TzIsland com Velopack.
+  release.ps1 — publica uma nova versão do OrbiTz com Velopack.
 
   Uso (na pasta do projeto):
       powershell -NoProfile -ExecutionPolicy Bypass -File release.ps1 2.4.1
       powershell -NoProfile -ExecutionPolicy Bypass -File release.ps1 2.4.1 -Notes "corrige o áudio"
 
     O que faz:
-    1. confere a versão e atualiza <Version> no TzIsland.csproj
+    1. confere a versão e atualiza <Version> no OrbiTz.csproj
     2. dotnet publish -c Release -r win-x64 -o publish
     3. tools\vpk.exe pack -> releases\ (instalador, pacotes e feed)
     4. vpk upload github -> publica os arquivos do último empacotamento
@@ -48,8 +48,8 @@ if ($Version -notmatch '^\d+\.\d+\.\d+$') { Fail "versão inválida '$Version' (
 $tag = "v$Version"
 
 
-if (-not (Test-Path "TzIsland.csproj")) {
-    Fail "TzIsland.csproj nao encontrado - rode o script na pasta do projeto."
+if (-not (Test-Path "OrbiTz.csproj")) {
+    Fail "OrbiTz.csproj nao encontrado - rode o script na pasta do projeto."
 }
 
 if (-not (Test-Path "tools\vpk.exe")) {
@@ -60,7 +60,7 @@ if (-not (Test-Path "tools\vpk.exe")) {
 # Republicar um número que já está no csproj não chega a quem já instalou: o Velopack não baixa uma versão
 # igual à instalada, e o app fica na build antiga com o número novo na tela. Já aconteceu (v3.8.2), então
 # o script recusa em vez de gerar mais um Release que ninguém recebe.
-$csprojAtual = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "TzIsland.csproj"), [System.Text.Encoding]::UTF8)
+$csprojAtual = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "OrbiTz.csproj"), [System.Text.Encoding]::UTF8)
 $versaoAtual = if ($csprojAtual -match '<Version>([^<]+)</Version>') { $Matches[1] } else { "" }
 
 if ($versaoAtual -and [version]$Version -lt [version]$versaoAtual) {
@@ -69,7 +69,7 @@ if ($versaoAtual -and [version]$Version -lt [version]$versaoAtual) {
 
 function Get-ReleaseResource($path) {
     try {
-        return Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/$path" -Headers @{ "User-Agent" = "TzIsland-release" } -Method Get
+        return Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/$path" -Headers @{ "User-Agent" = "OrbiTz-release" } -Method Get
     } catch {
         if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) { return $null }
         throw
@@ -91,9 +91,9 @@ function Confirm-ReleaseTarget {
 }
 Confirm-ReleaseTarget
 # ---------------------------------------------------------------- 1. versão no csproj
-Step "Atualizando a versão para $Version em TzIsland.csproj"
+Step "Atualizando a versão para $Version em OrbiTz.csproj"
 
-$csprojPath = Join-Path $PSScriptRoot "TzIsland.csproj"
+$csprojPath = Join-Path $PSScriptRoot "OrbiTz.csproj"
 $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
 $csproj = [System.IO.File]::ReadAllText($csprojPath, [System.Text.Encoding]::UTF8)
 
@@ -128,11 +128,11 @@ else {
     Write-Host "publish pulado (-NoPublish)" -ForegroundColor Yellow
 }
 
-if (-not (Test-Path "publish\TzIsland.exe")) {
-    Fail "publish/TzIsland.exe nao existe - rode sem -NoPublish."
+if (-not (Test-Path "publish\OrbiTz.exe")) {
+    Fail "publish/OrbiTz.exe nao existe - rode sem -NoPublish."
 }
 
-$builtVersion = (Get-Item -LiteralPath "publish\TzIsland.exe").VersionInfo.ProductVersion
+$builtVersion = (Get-Item -LiteralPath "publish\OrbiTz.exe").VersionInfo.ProductVersion
 if (($builtVersion -split '\+', 2)[0] -ne $Version) {
     Fail "Executavel em publish e '$builtVersion', esperado '$Version'. Empacotamento cancelado."
 }
@@ -141,9 +141,9 @@ if (($builtVersion -split '\+', 2)[0] -ne $Version) {
 # Empacotar uma build que reprova o fixture repete o problema de outro jeito: o pacote sai, o app atualiza
 # e a tela continua errada. O fixture do Início roda fora da tela e devolve código 1 quando algo muda.
 Step "Conferindo a build com o fixture do Início"
-$shotDir = Join-Path $env:TEMP ("tzisland-shot-" + [guid]::NewGuid().ToString("N"))
+$shotDir = Join-Path $env:TEMP ("orbitz-shot-" + [guid]::NewGuid().ToString("N"))
 # WinExe não tem console: o PowerShell não espera nem preenche $LASTEXITCODE ao chamar direto.
-$shotProc = Start-Process -FilePath (Join-Path $PSScriptRoot "publish\TzIsland.exe") `
+$shotProc = Start-Process -FilePath (Join-Path $PSScriptRoot "publish\OrbiTz.exe") `
     -ArgumentList @("--shot", $shotDir, "--fixture") -Wait -PassThru -NoNewWindow
 $shotCode = $shotProc.ExitCode
 Remove-Item -LiteralPath $shotDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -155,10 +155,11 @@ Write-Host "fixture OK" -ForegroundColor Green
 Step "Empacotando com Velopack ($Version, canal $Channel)"
 if (-not (Test-Path "releases")) { New-Item -ItemType Directory -Path "releases" | Out-Null }
 
+# -u TzIsland: nome antigo de propósito; com outro id a instalação existente não atualizaria.
 & "tools\vpk.exe" pack `
-    -u TzIsland -v $Version -p publish -e TzIsland.exe `
+    -u TzIsland -v $Version -p publish -e OrbiTz.exe `
     --runtime win-x64 `
-    --packTitle TzIsland --packAuthors Thigas -i Assets\TzIsland.ico `
+    --packTitle OrbiTz --packAuthors Thigas -i Assets\OrbiTz.ico `
     -c $Channel -o releases -y
 if ($LASTEXITCODE -ne 0) { Fail "falha no vpk pack" }
 
@@ -202,7 +203,7 @@ if (-not $token) {
     --token $token `
     --publish `
     --merge `
-    --releaseName "TzIsland $Version" `
+    --releaseName "OrbiTz $Version" `
     --tag $tag `
     --targetCommitish "main"
 
@@ -216,7 +217,7 @@ if ($Notes) {
     Step "Publicando as notas do Release"
     $headers = @{
         Authorization = "Bearer $token"
-        "User-Agent"  = "TzIsland-release"
+        "User-Agent"  = "OrbiTz-release"
         Accept        = "application/vnd.github+json"
     }
     try {
@@ -245,7 +246,7 @@ catch { Write-Host "aviso: feed sem resposta por enquanto" -ForegroundColor Yell
 # e o script termina com código 1: quem publicou precisa abrir o Release e conferir.
 Step "Conferindo a versão servida pelo feed"
 try {
-    $feedData = Invoke-RestMethod -Uri ($feed + "?t=" + [DateTime]::UtcNow.Ticks) -Headers @{ "User-Agent" = "TzIsland-release" } -Method Get
+    $feedData = Invoke-RestMethod -Uri ($feed + "?t=" + [DateTime]::UtcNow.Ticks) -Headers @{ "User-Agent" = "OrbiTz-release" } -Method Get
     $servida = @($feedData.Assets | ForEach-Object { $_.Version } | Sort-Object -Unique)
     if ($servida -contains $Version) {
         Write-Host "feed serve a versão $Version" -ForegroundColor Green

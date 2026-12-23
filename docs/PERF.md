@@ -1,6 +1,6 @@
 # Desempenho — régua medida
 
-Toda decisão de desempenho do TzIsland é comparada com estes números. A rodada anterior provou
+Toda decisão de desempenho do OrbiTz é comparada com estes números. A rodada anterior provou
 por que: o teto de quadros era uma "otimização" sem medição que custou fluidez, e a Etapa 23 terminou
 com um "não medido" explícito.
 
@@ -8,7 +8,7 @@ com um "não medido" explícito.
 
 ### Resistência da interface
 
-Execute `bin/check/TzIsland.exe --soak 20 --defaults --burst --out soak.txt` após o build Release. A janela fica fora da área visível. A primeira passagem aquece os caches e fica fora das 20 rodadas. Cada passagem percorre os módulos cadastrados em dois estilos e três temas. A opção `--burst` acrescenta inversões de abertura, trocas rápidas de página, ocultação e retomada com um perfil de jogo simulado. Os serviços externos, a detecção real de jogos e a captura do fundo ficam fora do teste.
+Execute `bin/check/OrbiTz.exe --soak 20 --defaults --burst --out soak.txt` após o build Release. A janela fica fora da área visível. A primeira passagem aquece os caches e fica fora das 20 rodadas. Cada passagem percorre os módulos cadastrados em dois estilos e três temas. A opção `--burst` acrescenta inversões de abertura, trocas rápidas de página, ocultação e retomada com um perfil de jogo simulado. Os serviços externos, a detecção real de jogos e a captura do fundo ficam fora do teste.
 
 GDI, USER e heap são variações em relação ao aquecimento. A memória privada é absoluta, em MB, e serve para observar tendências. Erros no aquecimento, recursos gráficos sem leitura e crescimento superior a 8 objetos por categoria ou 8 MB no heap reprovam o teste. Para horas de execução, use a corrida longa (`--endurance`, abaixo).
 
@@ -17,22 +17,22 @@ GDI, USER e heap são variações em relação ao aquecimento. A memória privad
 O soak e o `--stress` percorrem as 12 páginas, e a primeira abertura do Mixer enumera as sessões de áudio reais e extrai os ícones dos apps pelo shell; isso inicializa a lista de imagens do sistema, uma alocação única de handles GDI/USER do processo. O harness faz esse priming depois do aquecimento e antes da linha de base (enumera as sessões e chama `Svc.Mixer.WarmShellIcons()` para inicializar a lista de ícones mesmo sem sessão de áudio ativa naquele instante), para essa inicialização não ser cobrada como vazamento nas rodadas ou no estresse.
 
 ```bash
-TzIsland.exe --soak 2 --defaults --burst --stress --out soak-stress.txt
+OrbiTz.exe --soak 2 --defaults --burst --stress --out soak-stress.txt
 ```
 
 ### Corrida longa (horas) — Fase 11.1
 
-`bin/check/TzIsland.exe --endurance <horas> [--every <s>] [--activity <s>] [--out arquivo] [--defaults]` roda a ilha offscreen (`RenderOnly`, `StressTransitions`) com os serviços de fundo em sessão efêmera (sem bandeja, sem gravar ajustes; arquivos, notificações e área de transferência não iniciam, e Clima, Calendário, Agentes e Atualizações ficam fora do início secundário; a mídia é suprimida). A cada `--activity` segundos (300 s por padrão) faz uma rajada curta (três inversões, cinco trocas de página e recolher) e espera o motor de animação ficar ocioso. A cada `--every` segundos (30 s) grava uma amostra (`segundos`, CPU %, RAM privada, heap, GDI/USER, threads, quadros, consumidores, repouso, erros, nomes ativos) no CSV ao lado do relatório e fecha com `Core/Endurance.cs`:
+`bin/check/OrbiTz.exe --endurance <horas> [--every <s>] [--activity <s>] [--out arquivo] [--defaults]` roda a ilha offscreen (`RenderOnly`, `StressTransitions`) com os serviços de fundo em sessão efêmera (sem bandeja, sem gravar ajustes; arquivos, notificações e área de transferência não iniciam, e Clima, Calendário, Agentes e Atualizações ficam fora do início secundário; a mídia é suprimida). A cada `--activity` segundos (300 s por padrão) faz uma rajada curta (três inversões, cinco trocas de página e recolher) e espera o motor de animação ficar ocioso. A cada `--every` segundos (30 s) grava uma amostra (`segundos`, CPU %, RAM privada, heap, GDI/USER, threads, quadros, consumidores, repouso, erros, nomes ativos) no CSV ao lado do relatório e fecha com `Core/Endurance.cs`:
 
 - GDI/USER até +8, heap até +8 MB, RAM privada até +24 MB, threads até +8 e nenhum erro contra a linha de base depois do aquecimento;
 - em repouso (recolhida, assentada, fora da rajada; olhos e mídia desligados para não contar piscadas nem espectro, e lembretes de água/alertas de bateria desligados para banners legítimos não contaminarem a amostra): 0 quadros, 0 consumidores no `MotionHost` e CPU média até 0,5%.
 
-Fora do escopo: vidro ao vivo (não roda em `RenderOnly`), captura de tela, bandeja, uso real de mouse/teclado, arquivos/notificações/área de transferência, os serviços que não iniciam em sessão efêmera (Clima, Calendário, Agentes, Atualizações) e eventos reais de energia/suspensão. O relatório final e o CSV ficam em `--out` (ou `%AppData%\TzIsland\endurance.txt` e `endurance.csv`).
+Fora do escopo: vidro ao vivo (não roda em `RenderOnly`), captura de tela, bandeja, uso real de mouse/teclado, arquivos/notificações/área de transferência, os serviços que não iniciam em sessão efêmera (Clima, Calendário, Agentes, Atualizações) e eventos reais de energia/suspensão. O relatório final e o CSV ficam em `--out` (ou `%AppData%\OrbiTz\endurance.txt` e `endurance.csv`).
 
 ```bash
-TzIsland.exe --endurance 1 --defaults --out endurance-1h.txt   # 1 h
-TzIsland.exe --endurance 4 --defaults --out endurance-4h.txt   # 4 h
-TzIsland.exe --endurance 8 --defaults --out endurance-8h.txt   # 8 h
+OrbiTz.exe --endurance 1 --defaults --out endurance-1h.txt   # 1 h
+OrbiTz.exe --endurance 4 --defaults --out endurance-4h.txt   # 4 h
+OrbiTz.exe --endurance 8 --defaults --out endurance-8h.txt   # 8 h
 ```
 
 #### Resultados medidos — 21/12/2026 (harness anterior à correção dos lembretes de água)
@@ -72,28 +72,28 @@ Para medir só a interface, use `--bench 10 --ui-only --defaults --gate` e depoi
 
 ```bash
 # recolhido (o estado em que o app passa a maior parte do tempo)
-TzIsland.exe --bench 10
+OrbiTz.exe --bench 10
 
 # expandido no Início
-TzIsland.exe --bench 10 --expanded
+OrbiTz.exe --bench 10 --expanded
 
 # a régua longa (10 min POR RODADA, 3 rodadas), como no levantamento inicial
-TzIsland.exe --bench 600
+OrbiTz.exe --bench 600
 
 # no tamanho máximo do modo livre (aceita min, max ou 820x400)
-TzIsland.exe --bench 10 --expanded --size max
+OrbiTz.exe --bench 10 --expanded --size max
 
 # repouso recolhido sem SMTC (o player de quem mede não conta quadros)
-TzIsland.exe --bench 10 --no-media
+OrbiTz.exe --bench 10 --no-media
 
 # mesma medição partindo dos ajustes padrão (não lê o settings.json do usuário)
-TzIsland.exe --bench 10 --no-media --defaults
+OrbiTz.exe --bench 10 --no-media --defaults
 
 # portão de regressão: sai com código 1 se p95/RAM/CPU/trabalho passarem do teto
-TzIsland.exe --bench 10 --expanded --gate
+OrbiTz.exe --bench 10 --expanded --gate
 
 # grava a saída num arquivo escolhido, além do bench.txt
-TzIsland.exe --bench 10 --out bench.txt
+OrbiTz.exe --bench 10 --out bench.txt
 ```
 
 `--size` só mexe na cópia em memória dos ajustes: a medição nunca sobrescreve o layout do usuário.
@@ -110,7 +110,7 @@ bench 10s (expandido · 3 rodadas · após 1,6 s) · CPU 0,0% · RAM 118 MB · p
 ```
 
 A medição roda **três vezes** e publica a **mediana** na linha principal, com uma linha por rodada abaixo — a variação entre execuções é ~10 ms, então valor isolado não compara versões. O N é **por rodada** (a medição toda leva ~3×N). Antes do relógio contar, ela leva **mais de 1,5 s** que o N pedido: esse primeiro trecho é a abertura, descartada do repouso.
-A mesma linha é gravada em `%AppData%\TzIsland\bench.txt` (o app é `WinExe`, então o console nem
+A mesma linha é gravada em `%AppData%\OrbiTz\bench.txt` (o app é `WinExe`, então o console nem
 sempre está disponível). As três medidas também aparecem no cartão **Diagnóstico** das Configurações e
 no relatório copiável (`Ctrl+Shift+M` continua mostrando o medidor de quadro da própria ilha).
 
@@ -226,8 +226,8 @@ RAM **≤ 230 MB recolhido / ≤ 260 MB expandido**. Sobrescreva por execução 
 medido.
 
 ```bash
-TzIsland.exe --bench 10 --no-media --gate
-TzIsland.exe --bench 10 --expanded --gate --max-ram 250
+OrbiTz.exe --bench 10 --no-media --gate
+OrbiTz.exe --bench 10 --expanded --gate --max-ram 250
 ```
 
 `p95` e `trabalho` só entram no gate quando houve quadro: no expandido parado o repouso saudável é **0 quadros**, e
@@ -320,6 +320,6 @@ transitórios do padrão são superfície **nativa** — captura do vidro e rend
 gerenciados. É exatamente o alvo de "captura em meia resolução" e "vidro pré-borrado".
 
 **Energia:** duas capturas de 20 s com `powercfg -energy` (elevado), uma com o app fechado e outra com
-o app aberto e parado, **não citam o TzIsland**: nenhum pedido de disponibilidade do sistema, wake timer
+o app aberto e parado, **não citam o OrbiTz**: nenhum pedido de disponibilidade do sistema, wake timer
 ou pedido de resolução de timer. Os pedidos de timer de 10 ms do relatório são do Freebuff.exe e do
 Discord.exe. Limite: a janela de 20 s não exercita mídia tocando nem foco rodando.

@@ -1,9 +1,9 @@
-namespace TzIsland;
+namespace OrbiTz;
 
-/// <summary>Ícone oficial do app (Assets/TzIsland.ico, embutido como recurso WPF), para a bandeja e as janelas.</summary>
+/// <summary>Ícone oficial do app (Assets/OrbiTz.ico, embutido como recurso WPF), para a bandeja e as janelas.</summary>
 public static class AppIcon
 {
-    static readonly Uri Pack = new("pack://application:,,,/Assets/TzIsland.ico");
+    static readonly Uri Pack = new("pack://application:,,,/Assets/OrbiTz.ico");
 
     /// <summary>Ícone da bandeja no tamanho que o Windows usa nesta tela (16 px a 100%, 24 px a 150%…).</summary>
     public static System.Drawing.Icon Tray()

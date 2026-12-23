@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// O destaque das barras de navegação, em forma de gota: a cabeça vai na frente, a cauda numa mola mais lenta, e o corpo

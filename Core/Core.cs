@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 public enum IslandStyle { Classic, Floating }
 public enum IslandLook { LiquidGlass, DarkGlass, SolidBlack }
@@ -55,7 +55,7 @@ public class EndpointItem
     public string Url { get; set; } = "";
 }
 
-/// <summary>Todas as preferências do usuário. Persistidas em %AppData%\TzIsland\settings.json.</summary>
+/// <summary>Todas as preferências do usuário. Persistidas em %AppData%\OrbiTz\settings.json.</summary>
 public class AppSettings
 {
     // Aparência
@@ -136,7 +136,7 @@ public class AppSettings
     // Energia e dados
     /// <summary>Em bateria fraca (menos de 20%) ou com a economia do Windows, espaça o tique e suspende clima/calendário.</summary>
     public bool AutoEco { get; set; } = true;
-    /// <summary>Um backup automático por dia em %AppData%\TzIsland\backups (mantém os 7 últimos).</summary>
+    /// <summary>Um backup automático por dia em %AppData%\OrbiTz\backups (mantém os 7 últimos).</summary>
     public bool AutoBackup { get; set; } = true;
 
     // Atualizações (GitHub Releases)
@@ -274,8 +274,8 @@ public static class Settings
     /// <summary>Pede à ilha para tocar o cometa de abertura na hora (botão "Pré-visualizar cometa").</summary>
     public static event Action? PreviewComet;
     public static void RequestCometPreview() => PreviewComet?.Invoke();
-    static string _dataDir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TzIsland");
+    // Enquanto a migração do nome antigo não acontece (ou se ela falhar), os dados continuam na pasta antiga.
+    static string _dataDir = Rebrand.Resolve(Rebrand.OldDir, Rebrand.NewDir);
     public static string DataDir
     {
         get => _dataDir;
@@ -565,8 +565,26 @@ public static class Settings
             // Executado no encerramento, após parar os serviços e o backup automático.
             Ephemeral = true;
             Log.SuppressFileWrites(true);
-            DeleteUserData(DataDir);
+            DeleteAllUserData(DataDir, Rebrand.OldDir, Rebrand.NewDir);
         }
+    }
+
+    /// <summary>
+    /// A migração do nome antigo deixa uma cópia na outra pasta padrão: excluir os dados alcança as duas.
+    /// settings.json e o marcador ficam, então nada é migrado de volta.
+    /// </summary>
+    internal static void DeleteAllUserData(string dataDir, string oldDir, string newDir)
+    {
+        var dirs = new List<string> { dataDir };
+        if (dataDir.Equals(newDir, StringComparison.OrdinalIgnoreCase)) dirs.Add(oldDir);
+        else if (dataDir.Equals(oldDir, StringComparison.OrdinalIgnoreCase)) dirs.Add(newDir);   // migração que falhou no meio
+        var errors = new List<Exception>();
+        foreach (string dir in dirs)
+        {
+            try { DeleteUserData(dir); }
+            catch (Exception e) { errors.Add(e); }
+        }
+        if (errors.Count > 0) throw new AggregateException("Não foi possível excluir todos os dados.", errors);
     }
 
     internal static void DeleteUserData(string dir)
@@ -592,7 +610,8 @@ public static class Settings
                 string name = Path.GetFileNameWithoutExtension(path);
                 bool atomicTemp = Path.GetExtension(path).Equals(".tmp", StringComparison.OrdinalIgnoreCase) && stores.Any(store =>
                     name.StartsWith(store + ".", StringComparison.OrdinalIgnoreCase) && Guid.TryParseExact(name[(store.Length + 1)..], "N", out _));
-                if (atomicTemp || Path.GetFileName(path).StartsWith("restore.pending.zip.", StringComparison.OrdinalIgnoreCase))
+                if (atomicTemp || path.EndsWith(Rebrand.TempSuffix, StringComparison.OrdinalIgnoreCase)
+                    || Path.GetFileName(path).StartsWith("restore.pending.zip.", StringComparison.OrdinalIgnoreCase))
                     Attempt(() => File.Delete(path));
                 else Attempt(() => { if (Backup.IsLegacyRestoreTemp(path)) File.Delete(path); });
             }

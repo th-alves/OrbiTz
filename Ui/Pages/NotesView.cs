@@ -2,7 +2,7 @@ using System.Text;
 using System.Windows.Media.Animation;
 using System.Windows.Documents;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Notas: editor de texto formatado com barra de formatação em cápsula; a lista de notas divide a largura quando pedida.

@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 public enum CityResult { Ok, NotFound, Offline }
 

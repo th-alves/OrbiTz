@@ -3,7 +3,7 @@ using Velopack;
 using Velopack.Locators;
 using Velopack.Sources;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Atualizações via Velopack (pacotes gerados por `vpk pack` e publicados como Releases no GitHub).
@@ -12,9 +12,12 @@ namespace TzIsland;
 /// </summary>
 public sealed class UpdateService
 {
-    // Repositório de onde saem os Releases (público; privado funciona com token em TZISLAND_GH_TOKEN)
+    // Repositório de onde saem os Releases (público; privado funciona com token em ORBITZ_GH_TOKEN)
+    // Nome antigo de propósito: RepoUrl e PackId são o que a instalação existente conhece; mudar quebra a atualização.
     public const string RepoUrl = "https://github.com/th-alves/TzIsland";
-    const string TokenVar = "TZISLAND_GH_TOKEN";
+    // A variável antiga continua valendo para quem já a configurou.
+    static string? Token() => Environment.GetEnvironmentVariable("ORBITZ_GH_TOKEN") is { Length: > 0 } token
+        ? token : Environment.GetEnvironmentVariable("TZISLAND_GH_TOKEN");
     // Id do `vpk pack -u`: é o prefixo dos pacotes (TzIsland-3.4.0-full.nupkg)
     const string PackId = "TzIsland";
     const string Channel = "win";
@@ -76,7 +79,7 @@ public sealed class UpdateService
             // AllowVersionDowngrade: um release pode ser retirado publicando-se a versão boa como mais
             // recente; sem esta opção o app instalado ignoraria a versão menor e ninguém voltaria.
             _mgr = new UpdateManager(
-                new GithubSource(RepoUrl, Environment.GetEnvironmentVariable(TokenVar), false),
+                new GithubSource(RepoUrl, Token(), false),
                 new UpdateOptions { AllowVersionDowngrade = true });
             IsInstalled = _mgr.IsInstalled;
             if (!IsInstalled) { SetStatus("Modo desenvolvimento (sem instalação Velopack) — atualizações só na versão instalada."); return; }
@@ -183,7 +186,7 @@ public sealed class UpdateService
             {
                 Settings.Current.UpdateNotifiedTag = tag; Settings.Save();
                 Hub.Notify("Atualização", info.IsDowngrade ? $"Voltando para a versão {tag}" : $"Nova versão {tag} disponível",
-                    info.IsDowngrade ? "Toque para voltar agora" : "Toque para atualizar o TzIsland agora", true, bypassDnd: true);
+                    info.IsDowngrade ? "Toque para voltar agora" : "Toque para atualizar o OrbiTz agora", true, bypassDnd: true);
             }
         }
         catch (Exception e) { Log.Write("update: " + e.Message); SetStatus("Não foi possível verificar (sem conexão?)."); }
@@ -200,7 +203,7 @@ public sealed class UpdateService
 
         try
         {
-            Hub.Notify("Atualização", $"Aplicando {LatestTag}…", "O TzIsland vai reiniciar sozinho.", false, bypassDnd: true);
+            Hub.Notify("Atualização", $"Aplicando {LatestTag}…", "O OrbiTz vai reiniciar sozinho.", false, bypassDnd: true);
             if (Application.Current is App app) app.RestartForUpdate = true;
             Application.Current.Shutdown();
         }
@@ -236,7 +239,7 @@ public sealed class UpdateService
             // download acontece na pasta temporária já com o nome definitivo: um .nupkg pela metade nunca
             // aparece na pasta de pacotes, onde a próxima abertura poderia tentar aplicá-lo.
             var name = UpdatePlan.PackageName(PackId, target);
-            partial = Path.Combine(Path.GetTempPath(), "TzIsland-rollback", name);
+            partial = Path.Combine(Path.GetTempPath(), "OrbiTz-rollback", name);
             Directory.CreateDirectory(Path.GetDirectoryName(partial)!);
             var url = UpdatePlan.PackageUrl(RepoUrl, PackId, target);
             SetStatus($"Baixando a versão {target}…");
@@ -290,10 +293,13 @@ public sealed class UpdateService
 
             Settings.Current.UpdateHoldVersion = CurrentText;
             Settings.Save();
+            // Até a 4.3.0 o app se chamava TzIsland e lia os ajustes de outra pasta.
+            if (wanted <= new Version(4, 3, 0) && !Settings.DataDir.Equals(Rebrand.OldDir, StringComparison.OrdinalIgnoreCase))
+                Rebrand.HoldUpdates(Rebrand.OldDir, CurrentText);
 
             _apply = asset;
             _pending = null;
-            Hub.Notify("Atualização", $"Voltando para a versão {target}", "O TzIsland vai reiniciar sozinho.", false, bypassDnd: true);
+            Hub.Notify("Atualização", $"Voltando para a versão {target}", "O OrbiTz vai reiniciar sozinho.", false, bypassDnd: true);
             if (Application.Current is App app) app.RestartForUpdate = true;
             Application.Current.Shutdown();
         }

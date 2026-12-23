@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Bateria do topo da ilha: uma cápsula de vidro que enche com a carga e traz o número por dentro. O preenchimento é

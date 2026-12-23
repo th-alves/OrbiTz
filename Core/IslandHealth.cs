@@ -1,6 +1,6 @@
 using System.Windows;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Respostas para "a ilha não aparece". A posição já é encaixada na tela (<see cref="Placement"/>), então o que

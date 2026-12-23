@@ -1,6 +1,6 @@
 using System.Windows.Automation;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Início no layout Nook do app de referência: barra superior (pílula "Início", data, relógio), quatro widgets

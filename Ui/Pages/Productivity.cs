@@ -1,9 +1,9 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Produtividade no layout do app de referência: abas Notas / Tarefas / Calendário / Atalhos com sublinhado,
 /// barra superior comum (data, relógio, alfinete, marca). Tarefas e Calendário seguem o desenho da referência;
-/// Notas e Atalhos mantêm as telas do TzIsland.
+/// Notas e Atalhos mantêm as telas do OrbiTz.
 /// </summary>
 public sealed class ProductivityPage : PageBase
 {

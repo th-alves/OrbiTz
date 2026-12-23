@@ -2,7 +2,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Fader vertical em cápsula (como os controles do iOS): preenche de baixo para cima, ícone na base e o pico do som

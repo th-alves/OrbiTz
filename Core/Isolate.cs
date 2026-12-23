@@ -1,4 +1,4 @@
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>
 /// Isola a falha de um módulo (Fase 11.3): um componente que lança ao iniciar ou ao abrir não derruba

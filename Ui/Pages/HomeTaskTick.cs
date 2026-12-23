@@ -1,6 +1,6 @@
 using System.Windows.Automation;
 
-namespace TzIsland;
+namespace OrbiTz;
 
 /// <summary>Conclui a tarefa exibida e protege a próxima contra o segundo clique.</summary>
 internal sealed class HomeTaskTick : Grid
