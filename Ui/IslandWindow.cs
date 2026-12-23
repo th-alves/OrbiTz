@@ -2961,7 +2961,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     }
 
     /// <summary>Tamanho da imagem do Espelho em DIPs (fixture).</summary>
-    internal Size ShotMirror() => CurrentPage() is MirrorPage mirror ? mirror.FrameSize : default;
+    internal Size ShotMirror(bool stage = false) => CurrentPage() is MirrorPage mirror ? stage ? mirror.StageSize : mirror.FrameSize : default;
 
     /// <summary>Corpo da ilha na tela, em pixels, e a altura da janela em DIPs (testes em tela real).</summary>
     internal (Rect Body, double Canvas) BodyOnScreen()

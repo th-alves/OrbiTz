@@ -117,7 +117,7 @@ public sealed class MirrorPage : PageBase
         {
             CornerRadius = new CornerRadius(20), Background = K.Surface, BorderBrush = K.CardStroke,
             BorderThickness = new Thickness(1), Child = inner,
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+            HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch
         };
         _stage.Children.Add(_frame);
         _stage.Margin = new Thickness(0, 0, K.Gap, 0);
@@ -227,15 +227,20 @@ public sealed class MirrorPage : PageBase
         AutomationProperties.SetItemStatus(_flip, flip ? "ligado" : "desligado");
     }
 
+    bool _live;        // há imagem na moldura (câmera ligada e pronta)
+
     /// <summary>Maior retângulo com a proporção do quadro que cabe na área do painel: sem corte e sem faixa.</summary>
     void Fit()
     {
+        // Sem imagem não há proporção a respeitar: o painel usa a coluna inteira.
+        if (!_live) { _frame.Width = _frame.Height = double.NaN; return; }
         var (w, h) = MediaFit.FrameIn(_stage.ActualWidth, _stage.ActualHeight, _ar);
         if (w <= 1 || h <= 1) return;
         _frame.Width = w; _frame.Height = h;      // sem arredondar: a proporção fica exata e a imagem não sofre nem 1 px de corte
     }
 
     internal Size FrameSize => new(_frame.ActualWidth, _frame.ActualHeight);
+    internal Size StageSize => new(_stage.ActualWidth, _stage.ActualHeight);
 
     /// <summary>
     /// Com a câmera ligada a ilha cresce para baixo até a imagem usar a largura toda da coluna; desligada, volta à altura
@@ -390,6 +395,7 @@ public sealed class MirrorPage : PageBase
         _status.Text = requested ? (_fmtBusy ? "Trocando formato…" : "Iniciando feed…")
             : on ? "Encerrando câmera…" : "Câmera desligada";
         _off.Visibility = ready ? Visibility.Collapsed : Visibility.Visible;
+        if (_live != ready) { _live = ready; Fit(); }
         _offExtras.Visibility = !requested && !on ? Visibility.Visible : Visibility.Collapsed;
         var heir = requested ? _power : _start;
         if (_refocus && heir.IsVisible)

@@ -252,6 +252,9 @@ public partial class App
             win.OpenPage("mirror");
             await Task.Delay(1500);
             double rest = High(), canvas = win.BodyOnScreen().Canvas;
+            var (idle, room) = (win.ShotMirror(), win.ShotMirror(stage: true));
+            Say(idle.Width > 300 && Math.Abs(idle.Width - room.Width) < .6 && Math.Abs(idle.Height - room.Height) < .6, $"desligado, o painel usa a coluna inteira: {idle.Width:0}×{idle.Height:0} de {room.Width:0}×{room.Height:0}");
+            await Photo("0-desligado");
             var spot = win.NavSpot("mirror");
             var seen = new List<System.Drawing.Color>();
             bool watching = true;
