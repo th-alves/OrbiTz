@@ -46,3 +46,5 @@ tmp/
 .agents/
 .codex/
 AGENTS.md
+CLAUDE.md
+.claude/
