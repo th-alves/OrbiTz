@@ -1,4 +1,4 @@
-// OrbiTz: a página é um filme de um dia. A rolagem é o tempo: ela move o relógio, o céu, as letras no mar e a ilha.
+// TzOrbity: a página é um filme de um dia. A rolagem é o tempo: ela move o relógio, o céu, as letras no mar e a ilha.
 (() => {
 "use strict";
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -211,7 +211,7 @@ $$("[data-baixar]").forEach(a => a.addEventListener("click", () => {
   baixando = 1; clearTimeout(fecha);
   aviso(["Download", "O instalador está vindo", "Quando terminar, abra o arquivo", "", AVISOS[2][4]]);
   vai("aviso"); reage("alegre", 2500);
-  $("#depois").innerHTML = "Abra o <span translate=\"no\">TzIsland-win-Setup.exe</span> quando o download terminar. Se o Windows avisar, clique em Mais informações e em Executar assim mesmo.";
+  $("#depois").innerHTML = "Abra o <span translate=\"no\">TzOrbity-win-Setup.exe</span> quando o download terminar. Se o Windows avisar, clique em Mais informações e em Executar assim mesmo.";
   setTimeout(() => { baixando = 0; vai(daHora()); }, 6500);
 }));
 
@@ -221,7 +221,7 @@ if (/Android|iPhone|iPad/i.test(navigator.userAgent)) {
   m.hidden = false; $("#experimente").hidden = true;
   m.addEventListener("click", async () => {
     try {
-      if (navigator.share) await navigator.share({ title: "OrbiTz para Windows", url: link });
+      if (navigator.share) await navigator.share({ title: "TzOrbity para Windows", url: link });
       else { await navigator.clipboard.writeText(link); m.textContent = "Link copiado"; }
     } catch (e) { if (e.name !== "AbortError") m.textContent = link; }
   });
