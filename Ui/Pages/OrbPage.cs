@@ -44,7 +44,7 @@ public sealed class OrbPage : PageBase
         ("bulb", "Com uma IA ligada", new[]
         {
             ("me lembra em meia hora", "peça do seu jeito"), ("quem inventou o avião", "tire dúvidas"), ("pesquisa o preço do dólar", "ache na internet"),
-            ("", "Há opções grátis em Configurações, Integrações.")
+            ("", "Há opções grátis na página \"E aí, Orb\" das Configurações.")
         })
     };
     internal static int Topic;      // o assunto aberto continua o mesmo ao voltar para a página

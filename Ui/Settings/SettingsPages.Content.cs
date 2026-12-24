@@ -347,8 +347,15 @@ sealed partial class SettingsPage
             () => S.DownloadsPath, v => S.DownloadsPath = v, Path.Combine(profile, "Downloads"));
         Folder(folders, "Capturas", "Monitorar capturas de tela", () => S.WatchScreenshots, v => S.WatchScreenshots = v,
             () => S.ScreenshotsPath, v => S.ScreenshotsPath = v, Path.Combine(pictures, "Screenshots"));
+    }
 
-        var voice = Section("E aí, Orb");
+    // ---------------- E aí, Orb ----------------
+
+    void OrbSettings()
+    {
+        var voice = Section("Ligar e ouvir");
+        Switch(voice, "Orb ligado", "Desligado, ele some da ilha e não ouve nada.", () => S.IsOn("orb"), v => S.Modules["orb"] = v,
+            SettingsChange.Modules, "orb assistente voz desligar desativar módulo");
         Switch(voice, "Escutar sempre",
             "O microfone fica aberto esperando \"E aí, Orb\". O chamado é reconhecido neste PC. Desligado, o Orb só ouve quando você aperta o atalho.",
             () => S.OrbAlways, v => S.OrbAlways = v, SettingsChange.Behavior, "voz fala microfone comando assistente", () => S.IsOn("orb"));
@@ -378,7 +385,7 @@ sealed partial class SettingsPage
         Switch(voice, "Continuar ouvindo depois de responder",
             "Por uns 8 segundos dá para emendar outro pedido sem chamar de novo. A ilha mostra \"Ouvindo…\" enquanto isso.",
             () => S.OrbFollow, v => S.OrbFollow = v, SettingsChange.Behavior, "voz fala microfone conversa seguida", () => S.IsOn("orb"));
-        OrbAiRows(voice);
+        OrbAiRows(Section("Inteligência artificial"));
 
         var style = Section("Como o Orb escreve");
         const string styleKeys = "mensagem whatsapp texto estilo jeito digitar letra ponto orb";

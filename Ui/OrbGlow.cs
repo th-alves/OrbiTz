@@ -597,7 +597,7 @@ internal sealed class OrbGlow : IFrameSink
     }
 
     /// <summary>Gira e estica em volta do meio dos olhos.</summary>
-    static Matrix Bend(double x, double y, double tilt, double wide, double tall)
+    internal static Matrix Bend(double x, double y, double tilt, double wide, double tall)
     {
         var m = Matrix.Identity;
         m.Scale(wide, tall);

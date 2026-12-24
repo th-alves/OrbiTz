@@ -1,44 +1,72 @@
 namespace OrbiTz;
 
-/// <summary>Uma versão, do jeito que quem usa o app percebe. <paramref name="Date"/> null = ainda não publicada.</summary>
-public sealed record Release(string Version, DateOnly? Date, string[] News, string[] Fixes);
+/// <summary>
+/// Uma versão, do jeito que quem usa o app percebe. <paramref name="Date"/> null = ainda não publicada. <paramref name="Title"/> é
+/// a frase que a resume, também no aviso da ilha.
+/// </summary>
+public sealed record Release(string Version, DateOnly? Date, string Title, string[] News, string[] Fixes)
+{
+    /// <summary>Uma linha embaixo do título, na abertura da página.</summary>
+    public string Lead { get; init; } = "";
+    public Highlight[] Highlights { get; init; } = Array.Empty<Highlight>();
+}
+
+/// <summary>
+/// Um destaque: até cinco palavras e uma frase. <paramref name="Go"/> é a página das Configurações, com "/Título do ajuste" se for um deles, ou "ilha:orb" e "ilha:inicio".
+/// </summary>
+public sealed record Highlight(string Icon, string Ink, string Title, string Text, string Go = "", string Act = "");
 
 /// <summary>
 /// As novidades mostradas em Configurações → Novidades, da mais nova para a mais antiga. Vão dentro do app: a página abre
-/// sem internet. Ao publicar, a primeira entrada ganha o número e a data (ver docs/DISTRIBUICAO.md); o teste confere que a
+/// sem internet. Frases curtas: o que mudou para a pessoa, sem explicar como. Ao publicar, a primeira entrada ganha o número e a data (ver docs/DISTRIBUICAO.md); o teste confere que a
 /// versão publicada mais nova é a do projeto.
 /// </summary>
 public static class Changelog
 {
     public static readonly Release[] All =
     {
-        new("4.6.0", new(2026, 12, 24), new[]
+        new("Na próxima versão", null, "Novidades fáceis de ler e uma página só do Orb", new[]
         {
-            "\"E aí, Orb\": comandos de voz para brilho, volume, música, timers, seções da ilha, programas e atalhos. O chamado é reconhecido no próprio PC.",
-            "IA opcional no Orb, com a sua chave: peça do seu jeito, faça perguntas e pesquise na internet. Há opções grátis.",
-            "Converse com o Orb por texto, direto na ilha.",
-            "Mensagens de WhatsApp pela ilha: peça \"manda um oi pra Maria\", e o Orb acha a pessoa, envia e confirma sem tirar você do que estava fazendo.",
-            "O Orb ganhou rosto: ao chamar, os olhos aparecem numa aura que reage à sua voz. Ele espera você terminar de falar, sem pressa, e só então faz.",
-            "Ensine a sua voz ao Orb, em Configurações, Integrações: ele ouve melhor o \"E aí, Orb\" e não ativa sozinho com outra conversa.",
-            "Os olhos do Orb têm vida própria do chamado à resposta: comemoram, estranham, pensam e ficam com sono. Depois de responder, ele ouve mais um pouco, com \"Ouvindo…\" na tela.",
-            "Escolha como o Orb escreve as suas mensagens: começando com minúscula e sem ponto final, se for o seu jeito.",
-            "Peça listas e mensagens formais: os itens saem um por linha, e o texto formal, com pontuação e maiúsculas.",
-            "Widget Monitores: brilho e contraste de cada tela.",
-            "Painel de widgets com prévia, categorias e arrastar para trocar de lugar. São 18, com Arquivos, Agentes de IA, Controles, Espelho e Avisos entre os novos. O Timer rápido passou para dentro do Pomodoro; Relógio mundial e Ambientação saíram do Início.",
-            "Seções mais compactas e Espelho com imagem maior.",
-            "Na primeira abertura, a ilha pergunta antes de buscar clima, letras e capas na internet, e cada busca tem seu botão.",
-            "Conecte o Claude Code à ilha por um botão em Integrações: ela avisa quando ele pede permissão ou termina.",
-            "O Calendário do Início ganha \"Entrar\" perto da hora da reunião, e a Prateleira copia com um clique.",
-            "A engrenagem no topo abre as Configurações, e a página Novidades conta o que mudou. Uma bolinha e um aviso na ilha mostram quando chega versão nova."
+            "Esta página ficou mais clara: destaques com atalhos e versões antigas fechadas.",
+            "\"E aí, Orb\" tem página própria nas Configurações, com exemplos para experimentar."
         }, new[]
         {
-            "O \"segundo monitor\" passa a ser o monitor ligado ao notebook, mesmo quando o Windows usa esse monitor como principal.",
-            "O \"Escutar sempre\" se recupera sozinho quando o Windows para de ouvir, e o Orb para de atender mesmo com conversa ou TV ao fundo.",
-            "Timers por voz aceitam qualquer duração em segundos.",
-            "Barra lateral mais nítida e sem a borda laranja solta ao iniciar um timer.",
-            "A resolução escolhida no Espelho passa a valer na câmera."
+            "\"Escutar sempre\" ficou bem mais leve e volta a ouvir em 2 s se o Windows parar."
         }),
-        new("4.5.0", new(2026, 12, 23), new[]
+        new("4.6.0", new(2026, 12, 24), "Fale com a sua ilha", new[]
+        {
+            "Ensine a sua voz: o Orb ouve melhor e não ativa sozinho.",
+            "Os olhos do Orb reagem: comemoram, estranham e pensam.",
+            "Peça listas e mensagens formais.",
+            "Escolha se as mensagens começam com minúscula e se levam ponto final.",
+            "Conecte o Claude Code e saiba quando ele pede permissão.",
+            "O Calendário mostra \"Entrar\" perto da hora da reunião.",
+            "A Prateleira copia com um clique.",
+            "Seções mais compactas e Espelho maior.",
+            "O Timer rápido agora fica no Pomodoro. Relógio mundial e Ambientação saíram do Início.",
+            "Uma bolinha e um aviso contam quando chega versão nova."
+        }, new[]
+        {
+            "O Orb acerta qual é o segundo monitor.",
+            "\"Escutar sempre\" volta sozinho quando o Windows para de ouvir.",
+            "Conversa ou TV ao fundo não prende mais o Orb.",
+            "Timers por voz aceitam segundos.",
+            "A barra lateral ficou mais nítida.",
+            "A resolução escolhida no Espelho passou a valer."
+        })
+        {
+            Lead = "O Orb chegou. Peça em voz alta ou escrevendo, e ele faz por você.",
+            Highlights = new Highlight[]
+            {
+                new("mic", "accent", "E aí, Orb", "Brilho, volume, música, timers e programas, só pedindo.", "orb", "Conhecer o Orb"),
+                new("chat", "violet", "WhatsApp pela ilha", "\"Manda um oi pra Maria.\" Ele acha a pessoa, envia e confirma.", "ilha:orb", "Escrever para o Orb"),
+                new("sparkle", "sky", "IA grátis, se quiser", "Tira dúvidas, pesquisa na internet e escreve por você.", "orb/IA do Orb", "Escolher a IA"),
+                new("home", "orange", "18 widgets no Início", "Arquivos, Agentes de IA, Controles e mais. Veja a prévia e arraste.", "ilha:inicio", "Montar o Início"),
+                new("monitor", "violet", "Cada monitor no ponto", "Brilho e contraste de cada tela, num widget ou por voz.", "ilha:inicio", "Adicionar o widget"),
+                new("globe", "pink", "Internet só com seu sim", "Clima, letras e capas perguntam antes de buscar.", "privacidade", "Ver privacidade")
+            }
+        },
+        new("4.5.0", new(2026, 12, 23), "Monte o Início do seu jeito", new[]
         {
             "Monte o Início do seu jeito: adicione, troque e remova widgets pelo lápis ou com Ctrl+Alt+E.",
             "Oito widgets novos: Relógio mundial, Sistema, Timer rápido, Notas, Atalhos, Som, Ambientação e Bateria.",
@@ -49,12 +77,12 @@ public static class Changelog
             "Navegador minimizado não aparece mais atrás da ilha.",
             "O atalho Ctrl+Alt+Home voltou a funcionar."
         }),
-        new("4.4.0", new(2026, 12, 23), new[]
+        new("4.4.0", new(2026, 12, 23), "Novo nome: OrbiTz", new[]
         {
             "O TzIsland agora se chama OrbiTz. Seus dados, ajustes e o início com o Windows são mantidos.",
             "O download completo ficou bem menor."
         }, Array.Empty<string>()),
-        new("4.3.0", new(2026, 12, 23), new[]
+        new("4.3.0", new(2026, 12, 23), "Olhos novos e seções redesenhadas", new[]
         {
             "Cometa na abertura e olhos novos, que seguem o cursor.",
             "Ondas nos timers e borda laranja que conta o tempo na ilha recolhida.",
@@ -62,7 +90,7 @@ public static class Changelog
             "Configurações com busca.",
             "Claude Code ao vivo, bateria em cápsula e novo balão de notificações."
         }, new[] { "Animações mais fluidas e correções nos olhos." }),
-        new("4.2.0", new(2026, 12, 22), new[]
+        new("4.2.0", new(2026, 12, 22), "Diagnóstico e mais estabilidade", new[]
         {
             "Página de Diagnóstico, com a saúde do app e o que fazer se algo falhar."
         }, new[]
@@ -70,12 +98,12 @@ public static class Changelog
             "A ilha se recupera sozinha de mais falhas.",
             "Notificações, ajustes e encerramento mais seguros."
         }),
-        new("4.1.0", new(2026, 12, 21), new[]
+        new("4.1.0", new(2026, 12, 21), "Prateleira e Início renovados", new[]
         {
             "Novo visual da Prateleira e do Início.",
             "A ilha aparece mais rápido: o que é pesado carrega depois."
         }, new[] { "Um módulo com defeito não derruba mais a ilha." }),
-        new("4.0.0", new(2026, 12, 21), new[]
+        new("4.0.0", new(2026, 12, 21), "Olhos expressivos e modo jogo", new[]
         {
             "Olhos expressivos na ilha e animações refinadas.",
             "Arquivos e Prateleira em um lugar só.",

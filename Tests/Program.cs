@@ -1689,6 +1689,9 @@ static class Program
 
         bool Renews(long age, params float[] levels) { var stall = new MicStall(); bool hit = false; foreach (var l in levels) hit |= stall.Step(age, l); return hit; }
         Check("microfone parado no mesmo nível renova a escuta", Renews(6000, 0, 0, 0, 0, 0, 0) && Renews(6000, .5f, .0096f, .0096f, .0096f, .0096f, .0096f, .0096f));
+        var idle = new MicStall(); for (int i = 0; i < 6; i++) idle.Step(6000, 0);
+        var aged = new MicStall(); for (int i = 0; i < 6; i++) aged.Step(MicStall.Old, .005f + i * .0001f);
+        Check("silêncio puro é diferente de sessão velha", idle.Frozen && !aged.Frozen);
         Check("voz, ruído ou sessão nova não renovam", !Renews(6000, .1f, .2f, .1f, .3f, .1f, .2f, .1f, .2f) && !Renews(6000, 0, 0, 0, 0, .001f, 0, 0) && !Renews(2000, 0, 0, 0, 0, 0, 0, 0, 0));
 
         bool Swaps(long age, float level, bool busy = false) { var stall = new MicStall(); bool hit = false; for (int i = 0; i < 8; i++) hit |= stall.Step(age, level + i * .0001f, busy); return hit; }
@@ -1698,6 +1701,10 @@ static class Program
         Check("Novidades: a versão publicada mais nova é a do projeto", Changelog.Latest.Version == UpdateService.CurrentText, $"{Changelog.Latest.Version} / {UpdateService.CurrentText}");
         Check("Novidades: em ordem, sem repetir, e toda versão diz algo", Changelog.All.Where(r => r.Date != null).Select(r => Version.Parse(r.Version)).ToList() is var versions && versions.SequenceEqual(versions.Distinct().OrderDescending())
             && Changelog.All.Skip(1).All(r => r.Date != null) && Changelog.All.All(r => r.News.Length > 0));
+        Check("Novidades: toda versão tem uma frase, e a atual tem abertura e destaques", Changelog.All.All(r => r.Title.Length is > 0 and <= 52) && Changelog.Latest is { Lead.Length: > 0, Highlights.Length: >= 3 });
+        Check("Novidades: frases curtas", Changelog.All.Take(2).SelectMany(r => r.News.Concat(r.Fixes).Concat(r.Highlights.Select(h => h.Text))).Where(t => t.Length > 95).ToList() is { Count: 0 });
+        Check("Novidades: todo destaque diz aonde leva, e o ícone existe", Changelog.All.SelectMany(r => r.Highlights).All(h => (h.Go.Length > 0) == (h.Act.Length > 0) && Ico.Has(h.Icon)
+            && (h.Go is "" or "ilha:orb" or "ilha:inicio" || SettingsWindow.PageIds.Contains(h.Go.Split('/')[0]))));
 
         var moved = new AppSettings { Modules = new() { ["dictation"] = false }, NavOrder = new() { "home", "dictation", "media" } };
         Modules.MigrateOrb(moved);
@@ -1955,6 +1962,19 @@ static class Program
         var noise = new byte[16000 * 2 * 4];
         new Random(5).NextBytes(noise);
         Check("chiado e silêncio também não", Far(noise, p) > p.Strict && Far(new byte[16000 * 2 * 4], p) > p.Strict);
+
+        // Com "Escutar sempre" esta conta roda o dia inteiro. Medida em tempo do processador por segundo de som.
+        double Cost(byte[] pcm)
+        {
+            Far(pcm, p);        // aquece
+            double least = double.PositiveInfinity;
+            for (int i = 0; i < 3; i++) { var clock = System.Diagnostics.Stopwatch.StartNew(); Far(pcm, p); least = Math.Min(least, clock.Elapsed.TotalMilliseconds); }
+            return least / (pcm.Length / 32000.0) / 10;     // % de um núcleo
+        }
+        var chatter = Enumerable.Range(0, 14).SelectMany(i => Talk(others[i % 3], 112 + i, 1, 60 + i, 60)).ToArray();
+        double calm = Cost(new byte[16000 * 2 * 15]), busy = Cost(chatter);
+        Console.WriteLine($"       escuta: {calm:0.00}% de um núcleo na sala quieta, {busy:0.00}% com conversa ao fundo");
+        Check("ouvir o dia inteiro quase não gasta: sala quieta e conversa ao fundo", calm < 1 && busy < 6, $"{calm:0.00}% e {busy:0.00}% de um núcleo");
 
         var back = CallProfile.Load(p.Save());
         Check("a voz guardada volta igual", back != null && back.Taught.Count == 6 && Math.Abs(back.Strict - p.Strict) < 1e-6 && Math.Abs(back.Loose - p.Loose) < 1e-6 && Math.Abs(Far(Talk(call, 124, 1.05, 90), back) - again) < 1e-3);
@@ -4055,12 +4075,25 @@ static class Program
                 window.UpdateLayout();
                 Pump();
                 Walk(window, page);
+                if (page is not ("novidades" or "orb")) continue;
+                static OrbPortrait? Eyes(DependencyObject node)
+                {
+                    if (node is OrbPortrait found) return found;
+                    for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++) if (Eyes(VisualTreeHelper.GetChild(node, i)) is { } inside) return inside;
+                    return null;
+                }
+                var eyes = Eyes(window);
+                bool rests = false;
+                for (int i = 0; i < 80 && !rests && eyes != null; i++) rests = !eyes.Step(.1);
+                Check($"os olhos da página {page} param de pedir quadros", rests);
             }
             var index = window.IndexForTest();
             Check("há páginas e o índice da busca", SettingsWindow.PageIds.Length > 0 && index.Count > 0);
             Check("todo item do índice tem página válida e título",
                 index.All(e => SettingsWindow.PageIds.Contains(e.Page) && !string.IsNullOrWhiteSpace(e.PageTitle) && !string.IsNullOrWhiteSpace(e.Title)));
             var repeated = index.GroupBy(e => (e.Page, e.Section, e.Title)).Where(g => g.Count() > 1).Select(g => $"{g.Key.Page}/{g.Key.Title}").ToList();
+            Check("os destaques que apontam para um ajuste o encontram", Changelog.All.SelectMany(r => r.Highlights).Where(h => h.Go.Contains('/'))
+                .All(h => index.Any(e => e.Page == h.Go.Split('/')[0] && e.Title == h.Go.Split('/')[1])));
             Check("índice sem duplicata", repeated.Count == 0, string.Join(", ", repeated));
             Check("todo controle focável tem nome acessível", unnamed.Count == 0, string.Join(", ", unnamed.Distinct()));
 

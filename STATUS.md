@@ -1006,3 +1006,13 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 
 - ✅ **Versão 4.6.0 no `OrbiTz.csproj`** e em `Core/Changelog.cs`, com as Etapas 97 a 113.
 - ⚠️ **Não verificado:** a atualização de uma 4.5.0 instalada para a 4.6.0.
+
+## Etapa 115 — Novidades, página "E aí, Orb" e desempenho da escuta
+
+- ✅ **Novidades (`SettingsPages.News.cs`, `SettingsCards.cs`):** abertura com uma frase, destaques em cartões que levam ao lugar certo, o resto em linhas curtas e versões antigas fechadas. `Release` ganhou título, abertura e destaques; o aviso da ilha usa o título.
+- ✅ **Página "E aí, Orb" (`SettingsPages.Orb.cs`):** três jeitos de chamar, o que dá para pedir, com exemplos que abrem na ilha, e os ajustes do Orb que estavam em Integrações.
+- ✅ **"Escutar sempre" mais leve:** o vigia tomava silêncio puro por surdez e recriava o reconhecedor a cada 5 s. Agora pergunta ao Windows se o fluxo do microfone anda (`MicLevel.Flowing`): só silêncio não troca nada, e sessão surda é trocada em cerca de 2 s (antes, até 45 s).
+- ✅ **Vazamento na troca de sessão:** os avisos da sessão e as frases compiladas ficavam presos, cerca de 8 MB por troca. São soltos ao descartar.
+- ✅ **Harness:** `--bench --listen [trocas]`; `--voice troca` conta sessões surdas e prova a recuperação. Números em `docs/PERF.md`.
+- ℹ️ **Descartado:** reabrir a mesma sessão (barato, mas não cura a surdez) e gramática compacta em SRGS (7 vezes mais barata, sem como provar o reconhecimento aqui sem alguém falando).
+- ⚠️ **Não verificado:** a escuta por horas e com fala de verdade depois da mudança; uma sessão surda espontânea (a cura foi provada com surdez simulada).

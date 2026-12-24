@@ -38,6 +38,7 @@ public sealed class SettingsWindow : Window
         new("midia", Content_, "Mídia e som", "Capas, letras e os sons da ilha.", "\uE8D6", p => p.MediaAndSound()),
         new("notificacoes", Content_, "Notificações", "O que a ilha avisa e quando fica quieta.", "\uE715", p => p.Notifications()),
         new("integracoes", Content_, "Integrações", "Serviços e pastas que alimentam a ilha.", "\uE71B", p => p.Integrations()),
+        new("orb", Content_, "E aí, Orb", "O assistente da ilha: o que ele faz e como falar com ele.", "\uE720", p => p.Orb()),
         new("geral", App_, "Geral", "Inicialização, atualizações e versão.", "\uE80F", p => p.General()),
         new("novidades", App_, "Novidades", "O que mudou em cada versão.", "\uE789", p => p.News()),
         new("atalhos", App_, "Atalhos e rotinas", "Teclas que chamam a ilha de qualquer lugar.", "\uE765", p => p.Shortcuts()),
@@ -638,12 +639,14 @@ public sealed class SettingsWindow : Window
         return Array.FindIndex(PageIds, id => string.Equals(id, idOrIndex, StringComparison.OrdinalIgnoreCase));
     }
 
-    internal void OpenPage(string idOrIndex)
+    /// <param name="row">Título do ajuste a mostrar na página; vazio = o começo dela.</param>
+    internal void OpenPage(string idOrIndex, string row = "")
     {
         int i = IndexOf(idOrIndex);
         if (i < 0) return;
         _search.Clear();
         SelectPage(i);
+        if (row.Length > 0) Reveal(r => r.Entry.Title == row);
     }
 
     void SelectPage(int i, bool animate = true)
@@ -869,10 +872,14 @@ public sealed class SettingsWindow : Window
         if (i < 0) return;
         SelectPage(i, false);
         SyncNavDrop(false);
+        Reveal(r => r.Entry.Section == entry.Section && r.Entry.Title == entry.Title);
+    }
+
+    void Reveal(Func<SettingsRow, bool> which) =>
         Dispatcher.BeginInvoke(() =>
         {
             if (_gone || _page == null || _scroll?.Content is not FrameworkElement content) return;
-            var row = _page.Rows.FirstOrDefault(r => r.Entry.Section == entry.Section && r.Entry.Title == entry.Title);
+            var row = _page.Rows.FirstOrDefault(which);
             if (row == null) return;
             content.UpdateLayout();
             if (content.IsAncestorOf(row))
@@ -880,7 +887,6 @@ public sealed class SettingsWindow : Window
             row.Flash(SettingsUi.Animate);
             row.FocusControl();
         }, DispatcherPriority.Loaded);
-    }
 
     // ---------------- harness (--shot) ----------------
 

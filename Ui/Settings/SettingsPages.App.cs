@@ -41,41 +41,7 @@ sealed partial class SettingsPage
             }, danger: true), "padrão fábrica restaurar reset");
     }
 
-    // ---------------- Novidades ----------------
-
-    public void News()
-    {
-        var culture = SettingsUi.Br;
-        foreach (var release in Changelog.All)
-        {
-            string title = release.Date is { } date ? $"Versão {release.Version} · {date.ToString("d 'de' MMMM 'de' yyyy", culture)}" : release.Version;
-            if (release.Version == UpdateService.CurrentText) title += " · instalada";
-            var section = Section(title);
-            void List(string name, string[] items)
-            {
-                if (items.Length == 0) return;
-                // Fora da busca, uma a uma: procurar "brilho" deve achar o ajuste, não uma nota antiga.
-                var row = Row(section, name, index: false);
-                var list = new StackPanel();
-                foreach (var item in items)
-                {
-                    var line = K.Cols("auto", "*");
-                    line.Margin = new Thickness(0, 0, 0, 6);
-                    var dot = K.T("•", 12.8, K.Accent);
-                    dot.VerticalAlignment = VerticalAlignment.Top;
-                    line.Children.Add(dot.M(0, 0, 8, 0));
-                    line.Children.Add(SettingsUi.Wrapped(item, 12.8, K.Dim).At(col: 1));
-                    list.Children.Add(line);
-                }
-                row.Below(list);
-            }
-            List("Novidades", release.News);
-            List("Correções e melhorias", release.Fixes);
-        }
-        var older = Section("Versões anteriores");
-        Row(older, "Histórico completo", "Todas as versões publicadas, na página do projeto.",
-            SettingsUi.MakeButton("Abrir página", () => OpenShell(UpdateService.RepoUrl + "/releases")), "changelog novidades correções o que mudou versão notas lançamento");
-    }
+    // ---------------- Atualizações ----------------
 
     void UpdatesSection()
     {

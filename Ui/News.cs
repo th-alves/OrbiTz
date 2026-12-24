@@ -42,7 +42,7 @@ public static class News
     }
 
     public static InboxItem Notice(string version)
-        => new() { Source = "Novidades", Title = $"OrbiTz {version}", Text = "Veja o que mudou.", Action = "news" };
+        => new() { Source = "Novidades", Title = $"OrbiTz {version}", Text = Changelog.All.FirstOrDefault(r => r.Version == version)?.Title ?? "Veja o que mudou.", Action = "news" };
 }
 
 /// <summary>A bolinha de novidade. Só escuta enquanto está na tela, então pode ir em páginas que são refeitas.</summary>

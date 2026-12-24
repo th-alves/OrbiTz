@@ -187,6 +187,7 @@ public static class Ico
     /// <summary>Ícone do banner de notificação pela origem (<c>InboxItem.Source</c>).</summary>
     public static string Notification(string source) => NotificationIcons.GetValueOrDefault(source, "bell");
 
+    internal static bool Has(string id) => D.ContainsKey(id);
     public static IconHost Make(string id, double size = 16, Brush? stroke = null, double thickness = 1.7)
         => new(D.TryGetValue(id, out var d) ? d : D["music"], size, stroke ?? K.Fg, thickness);
 
