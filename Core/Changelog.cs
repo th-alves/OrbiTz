@@ -25,22 +25,33 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
-        new("Na próxima versão", null, "Novidades fáceis de ler e uma página só do Orb", new[]
+        new("4.7.0", new(2026, 12, 24), "O Orb ganhou corpo", new[]
         {
-            "Esta página ficou mais clara: destaques com atalhos e versões antigas fechadas.",
-            "\"E aí, Orb\" tem página própria nas Configurações, com exemplos para experimentar.",
-            "Na ilha, o Orb ganhou corpo: reage à sua voz e sugere o que pedir, com um clique.",
-            "A esfera do Orb também aparece quando você o chama por voz."
+            "O Orb virou uma esfera que reage à sua voz, na ilha e quando você o chama.",
+            "Peça várias coisas de uma vez, e ele faz na ordem.",
+            "Diga \"dispensar\" ou \"só isso\" e ele sai da tela na hora.",
+            "A página do Orb sugere o que pedir, com um clique.",
+            "\"E aí, Orb\" tem página própria nas Configurações, com exemplos.",
+            "Novidades mais claras: destaques com atalhos e versões antigas fechadas."
         }, new[]
         {
-            "\"Escutar sempre\" ficou bem mais leve e volta a ouvir em 2 s se o Windows parar.",
-            "A barra lateral rola um ícone por vez, sem pular seções.",
             "O Orb sabe quando é vídeo e entende \"pausar o vídeo\".",
             "As luzes do envio correm sem travar.",
-            "O Orb e o Mixer de volume pesam bem menos, sem mudar o visual.",
-            "Diga \"dispensar\" ou \"só isso\" e o Orb sai da tela na hora.",
-            "Peça duas coisas de uma vez, como \"pause o vídeo e abra o Spotify\"."
-        }),
+            "O Orb pesa bem menos em PCs sem placa de vídeo, com o mesmo visual.",
+            "O Mixer de volume abre na hora.",
+            "A barra lateral rola um ícone por vez, sem pular seções.",
+            "\"Escutar sempre\" ficou bem mais leve e volta a ouvir em 2 s se o Windows parar."
+        })
+        {
+            Lead = "Ele aparece em pessoa, entende mais de um pedido e sai quando você dispensa.",
+            Highlights = new Highlight[]
+            {
+                new("orb", "accent", "O Orb em pessoa", "Uma esfera com olhos que reage à sua voz e sugere o que pedir.", "ilha:orb", "Ver o Orb"),
+                new("zap", "violet", "Vários pedidos numa frase", "\"Pause o vídeo e abra o Spotify.\" Ele faz os dois.", "orb", "Ver exemplos"),
+                new("mic", "sky", "Diga \"dispensar\"", "Ou \"só isso\". O Orb sai da tela na hora."),
+                new("sliders", "orange", "Mais leve", "O Orb pesa bem menos, com o mesmo visual, e o Mixer abre na hora.")
+            }
+        },
         new("4.6.0", new(2026, 12, 24), "Fale com a sua ilha", new[]
         {
             "Ensine a sua voz: o Orb ouve melhor e não ativa sozinho.",

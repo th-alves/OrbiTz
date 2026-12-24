@@ -1036,3 +1036,8 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Medido na tela, versões alternadas:** sem placa de vídeo, o Orb foi de 34–39 para 89–92 quadros/s; com placa, os mesmos quadros e uns 10% menos processador ao ouvir e enviar. `--orb-page`, `--orb --live` e o `--gate` de repouso passaram.
 - ⚠️ **Não verificado:** um PC fraco de verdade; `--software` só imita a falta de placa de vídeo, com o mesmo processador.
 - ⚠️ **Não verificado:** touchpad de verdade na barra, a esfera com voz real no microfone, um envio real pelo WhatsApp, um vídeo real pausado pela voz, "dispensar" dito no microfone e vários pedidos com a IA de verdade.
+
+## Etapa 117 — Versão 4.7.0
+
+- ✅ **Versão 4.7.0 no `OrbiTz.csproj`** e em `Core/Changelog.cs`, com as Etapas 115 e 116.
+- ⚠️ **Não verificado:** a atualização de uma 4.6.0 instalada para a 4.7.0.
