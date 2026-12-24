@@ -1055,3 +1055,8 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Robustez:** letra com número absurdo, sondagem de agentes e da página Sistema com falha isolada, objetos de som e de processo soltos a cada leitura, microfone do chamado fechado mesmo se o desligarem enquanto abre, comparações de texto sem depender do idioma do Windows.
 - ℹ️ **Teste instável:** "todos os widgets abrem e fecham sem erro" falhou uma vez no CI; a causa não apareceu, e agora ele diz qual foi o erro.
 - ⚠️ **Não verificado:** troca real de fone ou caixa com o app aberto, queda real da saída no Ambiente, uma atualização real interrompida, cópia de imagem fixada colada em outro programa e agendas reais do Google ou Outlook. A gramática e o cérebro do Orb (`OrbGrammar`, `OrbBrain`, `OrbText`), `CallPrint` e `Cards` foram conferidos só pelos testes, sem leitura linha a linha.
+
+## Etapa 119 — Versão 4.7.1
+
+- ✅ **Versão 4.7.1 no `OrbiTz.csproj`** e em `Core/Changelog.cs`, com a Etapa 118.
+- ⚠️ **Não verificado:** a atualização de uma 4.7.0 instalada para a 4.7.1.

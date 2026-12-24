@@ -25,7 +25,7 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
-        new("Na próxima versão", null, "Revisão geral: som, agenda e atualização", new[]
+        new("4.7.1", new(2026, 12, 24), "Revisão geral: som, agenda e atualização", new[]
         {
             "A agenda entende \"segunda terça do mês\", \"última sexta\" e reuniões quinzenais.",
             "O som de Ambiente volta sozinho quando você troca ou reconecta o fone."
@@ -38,7 +38,16 @@ public static class Changelog
             "Copiar uma imagem fixada entrega o tamanho original.",
             "Reuniões canceladas somem, e as de outro país seguem o horário de verão de lá.",
             "Gravações longas e arquivos grandes aparecem na bandeja quando terminam."
-        }),
+        })
+        {
+            Lead = "Uma versão de consertos: som, agenda, atualização e timer mais confiáveis.",
+            Highlights = new Highlight[]
+            {
+                new("headphones", "sky", "O volume segue o fone", "Trocou para o fone ou a caixa? A ilha controla o som certo."),
+                new("calendar", "violet", "Agenda no dia certo", "Reuniões quinzenais, mensais e de outros países aparecem na hora certa."),
+                new("download", "accent", "Atualização sem susto", "O app espera o download terminar antes de reiniciar.")
+            }
+        },
         new("4.7.0", new(2026, 12, 24), "O Orb ganhou corpo", new[]
         {
             "O Orb virou uma esfera que reage à sua voz, na ilha e quando você o chama.",
