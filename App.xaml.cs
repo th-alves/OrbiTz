@@ -303,6 +303,16 @@ public partial class App : Application
             if (watch) Svc.Focus.WatchToggle();
             else { Svc.Focus.Pomo.Skip(TimeSpan.FromMinutes(8)); Svc.Focus.PomoToggle(); }
         }
+        // --listen: "Escutar sempre" ligado. O reconhecimento mora em outro processo do Windows, contado à parte.
+        if (args.Contains("--listen"))
+        {
+            Settings.Ephemeral = true;
+            (Settings.Current.Modules["orb"], Settings.Current.OrbAlways) = (true, true);
+            // --listen trocas: uma troca inteira a cada 5 s, para ver em um minuto se a memória acumula.
+            if (args.Contains("trocas")) MicStall.Old = 5000;
+            Svc.Orb.Start();
+            _benchListen = true;
+        }
         if (live && expanded) IslandWindow.Instance?.OpenFocus(1);
         else if (expanded) IslandWindow.Instance?.OpenPage("home");
         // A abertura é descartada: o morph da forma (~620 ms) e a cascata dos cartões entregam ~100 quadros
@@ -318,6 +328,7 @@ public partial class App : Application
             // então os dois estados assentam.
             double elapsed = clock.Elapsed.TotalSeconds;
             if (elapsed < (MotionHost.Running ? BenchSettleMax : BenchSettle)) return;
+            if (_benchListen && !Svc.Orb.Listening && elapsed < 40) return;
             settle.Stop();
             // A abertura não se perde: vira número próprio (custo de animar) em vez de contaminar o repouso.
             _benchCtx = (expanded, elapsed, expanded ? MotionStats.Percentile(0.95) : 0, expanded ? MotionStats.Frames : 0);
@@ -335,6 +346,8 @@ public partial class App : Application
     {
         MotionStats.Reset();
         Perf.Prime();
+        double speech = SpeechCpu();
+        var span = Stopwatch.StartNew();
         var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(_bench) };
         t.Tick += (_, _) =>
         {
@@ -344,6 +357,12 @@ public partial class App : Application
                 Perf.GdiHandles, Perf.UserHandles, MotionStats.Percentile(0.5), Perf.P95,
                 MotionStats.Frames, MotionStats.LongFrames, MotionStats.WorkPercentile(0.95),
                 MotionHost.SinksCount, MotionHost.Active, AudioState()));
+            if (_benchListen)
+            {
+                _speech.Add((SpeechCpu() - speech) / span.Elapsed.TotalMilliseconds * 100);
+                using var me = Process.GetCurrentProcess();
+                _heap.Add($"{GC.GetTotalMemory(false) / 1048576.0:0.0}/{me.PrivateMemorySize64 / 1048576.0:0}/{me.Threads.Count}");
+            }
             if (_runs.Count < BenchRounds) { ArmRound(); return; }
             PrintBench();
             Shutdown();
@@ -411,11 +430,23 @@ public partial class App : Application
             lines.Add($"  r{i + 1} · CPU {r.Cpu:0.0}% · RAM {r.Ram:0} MB · pico {r.Peak:0} MB · aloca {r.Alloc:0.00} MB/s · {r.Gdi} GDI / {r.User} USER · {frames}");
         }
         if (_benchStartup != null) lines.Add(_benchStartup);
+        if (_benchListen) lines.Add($"  Escuta {(Svc.Orb.Listening ? "ligada" : "NÃO ligou")} · fala do Windows {Med(_speech):0.0}% de um núcleo · app {MedOf(r => r.Cpu) * Environment.ProcessorCount:0.0}% de um núcleo · {Svc.Orb.Renewals} trocas · .NET/privada (MB)/threads por rodada: {string.Join("  ", _heap)}");
         try { foreach (var l in lines) Console.WriteLine(l); } catch { }
         string text = string.Join(Environment.NewLine, lines) + Environment.NewLine;
         try { WriteToolReport("bench.txt", text); } catch (Exception ex) { Log.Write(ex); }
         if (_benchOut is { Length: > 0 } output)
             try { File.WriteAllText(output, text); } catch (Exception ex) { Log.Write(ex); }
+    }
+
+    bool _benchListen;
+    readonly List<double> _speech = new();
+    readonly List<string> _heap = new();
+    /// <summary>Processador já gasto pelo reconhecimento de voz do Windows, em ms.</summary>
+    static double SpeechCpu()
+    {
+        double sum = 0;
+        foreach (var p in Process.GetProcessesByName("SpeechRuntime")) using (p) try { sum += p.TotalProcessorTime.TotalMilliseconds; } catch (Exception) { }
+        return sum;
     }
 
     /// <summary>Mediana; com número par de amostras, a média das duas centrais.</summary>

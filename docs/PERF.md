@@ -323,3 +323,26 @@ gerenciados. É exatamente o alvo de "captura em meia resolução" e "vidro pré
 o app aberto e parado, **não citam o OrbiTz**: nenhum pedido de disponibilidade do sistema, wake timer
 ou pedido de resolução de timer. Os pedidos de timer de 10 ms do relatório são do Freebuff.exe e do
 Discord.exe. Limite: a janela de 20 s não exercita mídia tocando nem foco rodando.
+
+## "Escutar sempre" e a 4.6.0 — 24/12/2026
+
+Em repouso, a 4.6.0 não ficou mais pesada que a 4.5.0 (`--bench 6 --defaults --no-media --animate`):
+
+| Versão | Recolhido: CPU / RAM | Expandido: CPU / RAM | Abertura p95 |
+|---|---|---|---|
+| 4.5.0 | 0,0–0,1% / 78–87 MB | 0,3–0,5% / 97–100 MB | 14,2–14,9 ms |
+| 4.6.0 | 0,0% / 79 MB | 0,2% / 101–103 MB | 14,6–14,8 ms |
+| depois desta etapa | 0,1% / 78 MB | 0,2% / 102 MB | 14,9 ms |
+
+Com a escuta ligada, em sala quieta (`--bench 18 --defaults --no-media --animate --listen`; % de **um** núcleo):
+
+| | App | Reconhecimento do Windows | Trocas em 1 min | Alocação |
+|---|---|---|---|---|
+| Antes | 11,5% | 0,9% | 9 | 0,47–0,93 MB/s |
+| Depois | 1,2% | 0,3% | 1 | cerca de 0,01 MB/s |
+
+- **Causa:** um microfone com supressão de ruído entrega silêncio puro. O nível parado parecia surdez, e cada troca prepara umas 17 mil frases (510 ms de processador).
+- **Memória:** cada troca prendia uns 8 MB. Com 21 trocas forçadas em 2 min (`--listen trocas`), a memória privada foi de 162 a 199 e ficou em 194 MB; antes subia sem parar (162, 198, 225 MB com 9).
+- **Memória com a escuta ligada:** 123 a 138 MB; o reconhecedor do Windows mora em parte no processo do app.
+- **Voz ensinada:** a comparação custa 0,3% de um núcleo em silêncio e 2,4% com conversa ao fundo. O teste reprova acima de 1% e 6%.
+- **Orb em cena:** 20 a 40% de um núcleo por alguns segundos, com variação grande entre medições. Baixar a aura de 32 para 20 quadros não deu ganho medido, então ficou como estava.

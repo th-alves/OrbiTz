@@ -36,6 +36,8 @@ public sealed class OrbService
         public SpeechRecognizer Recognizer { get; } = recognizer;
         public CancellationToken Token { get; } = token;
         public SpeechContinuousRecognitionSession? Session;
+        /// <summary>Desliga os avisos da sessão. Sem isso o Windows segura o aviso, que segura a sessão: 8 MB presos a cada troca.</summary>
+        public Action? Detach;
     }
 
     /// <summary>
@@ -209,7 +211,7 @@ public sealed class OrbService
             if (WhatsApp.Read(text, Ai().Ready) is { } message) { await MessageAsync(message, true); return; }
             if ((_grammar ??= Build()).Resolve(text) is { } hit) { await DoAsync(hit.Command); return; }
             if (Ai().Ready) { await AskAsync(text, null); return; }
-            Say("Ainda não entendo isso", "Com uma IA ligada em Configurações, Integrações, você pede do seu jeito. Há opções grátis.");
+            Say("Ainda não entendo isso", "Com uma IA ligada na página \"E aí, Orb\" das Configurações, você pede do seu jeito. Há opções grátis.");
         }
         catch (OperationCanceledException) { }      // desistiu enquanto a IA escrevia: o aviso já foi dado
         catch (Exception e) { Log.Write(e); Say("Não consegui fazer isso", ""); }
@@ -629,7 +631,7 @@ public sealed class OrbService
     /// <summary>Acabou o prazo do que estava em cena.</summary>
     internal void Turn()
     {
-        if (Teaching) { StopTeaching("Paramos por aqui", "Não ouvi mais nada. Dá para recomeçar em Configurações, Integrações."); return; }
+        if (Teaching) { StopTeaching("Paramos por aqui", "Não ouvi mais nada. Dá para recomeçar na página \"E aí, Orb\" das Configurações."); return; }
         if (Answering)
         {
             if (Reading() && Environment.TickCount64 - _answeredAt < 30_000) { Wait(TimeSpan.FromSeconds(1)); return; }
@@ -755,7 +757,7 @@ public sealed class OrbService
         CloseEar();
         Disarm();
         _lastWord = true;
-        Say("Não entendi", Ai().Ready ? "Chame de novo para tentar outra vez." : "Com uma IA ligada em Configurações, Integrações, você pede do seu jeito.");
+        Say("Não entendi", Ai().Ready ? "Chame de novo para tentar outra vez." : "Com uma IA ligada na página \"E aí, Orb\" das Configurações, você pede do seu jeito.");
     }
 
     void Wait(TimeSpan time) { _awakeT.Stop(); _awakeT.Interval = time; _awakeT.Start(); }
@@ -846,8 +848,31 @@ public sealed class OrbService
         if (age > 5000) _tries = 0;
         // A pessoa está falando com o Orb, ou o Orb com ela: só a surdez de verdade renova.
         _level ??= MicLevel.Open();
-        if (_level != null && _stall.Step(age, _level.Peak, Awake)) Renew();
+        bool stop = _level != null && _stall.Step(age, _level.Peak, Awake);
+        if (stop && (!_stall.Frozen || age >= MicStall.Old)) { Renew(); return; }
+        // Nível parado é uma sessão surda ou só silêncio puro (microfone com supressão de ruído). Quem sabe é o Windows.
+        long now = Environment.TickCount64;
+        if (age < LookFirst || now - _lookedAt < (_deaf == 0 ? LookFirst : Math.Min(LookFirst << _deaf, MicStall.Old))) return;
+        _lookedAt = now + (_deaf == 0 ? LookEvery - LookFirst : 0);
+        var active = _recognition;
+        _ = Task.Run(Flows).ContinueWith(t => CaptureRequests.Notify(() =>
+        {
+            if (active == null || !IsCurrent(active) || !Listening) return;
+            if (t.Result ?? !stop) { _deaf = 0; return; }
+            _deaf = Math.Min(_deaf + 1, 6);
+            Renew();
+        }), TaskScheduler.Default);
     }
+
+    /// <summary>
+    /// A primeira conferência de cada sessão, e o intervalo das seguintes. Uma sessão que substitui outra às vezes já nasce
+    /// surda, e a idade levava 45 s para trocá-la. Se a nova também não ouvir, a espera dobra.
+    /// </summary>
+    const long LookFirst = 2000, LookEvery = 5000;
+    long _lookedAt;
+    int _deaf;
+    /// <summary>De onde vem a resposta (o harness finge surdez).</summary>
+    internal Func<bool?> Flows = MicLevel.Flowing;
 
     const long StuckAfter = 30_000;
 
@@ -1181,7 +1206,7 @@ public sealed class OrbService
             next = null;
             active.Session = active.Recognizer.ContinuousRecognitionSession;
             // Cada sessão responde pelos próprios eventos: comparar o remetente dependia de o Windows devolver o mesmo objeto.
-            active.Session.ResultGenerated += (session, e) =>
+            void OnResult(SpeechContinuousRecognitionSession session, SpeechContinuousRecognitionResultGeneratedEventArgs e)
             {
                 if (e.Result.Status != SpeechRecognitionResultStatus.Success) return;
                 string text = e.Result.Text;
@@ -1192,8 +1217,11 @@ public sealed class OrbService
                     && e.Result.GetAlternates(4).FirstOrDefault(a => grammar.Resolve(a.Text) is { Called: true }) is { } other)
                     (text, confidence) = (other.Text, SpeechRecognitionConfidence.Rejected);
                 CaptureRequests.Notify(() => { if (IsCurrent(active)) { Raw?.Invoke(text, confidence); Catch(text, confidence, length); } });
-            };
-            active.Session.Completed += (_, e) => OnCompleted(active, e.Status);
+            }
+            void OnEnd(SpeechContinuousRecognitionSession _, SpeechContinuousRecognitionCompletedEventArgs e) => OnCompleted(active, e.Status);
+            active.Session.ResultGenerated += OnResult;
+            active.Session.Completed += OnEnd;
+            active.Detach = () => { active.Session.ResultGenerated -= OnResult; active.Session.Completed -= OnEnd; };
             if (Trace != null)
             {
                 active.Recognizer.StateChanged += (_, e) => Trace?.Invoke("estado " + e.State);
@@ -1304,7 +1332,19 @@ public sealed class OrbService
     /// </summary>
     static void Release(Recognition? session)
     {
-        if (session != null) _ = Task.Run(() => { try { session.Recognizer.Dispose(); } catch (Exception e) { Log.Write(e); } });
+        if (session == null) return;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                session.Detach?.Invoke();
+                // Descartar não devolve as frases compiladas (medido: uns 30 MB que esperavam a coleta de lixo, que parado quase não vem).
+                foreach (var list in session.Recognizer.Constraints.OfType<SpeechRecognitionListConstraint>()) list.Commands.Clear();
+                session.Recognizer.Constraints.Clear();
+            }
+            catch (Exception e) { Log.Write(e); }
+            try { session.Recognizer.Dispose(); } catch (Exception e) { Log.Write(e); }
+        });
     }
 
     /// <summary>
@@ -1363,6 +1403,32 @@ sealed class MicLevel : IDisposable
     public float Peak { get { try { return _device.AudioMeterInformation.MasterPeakValue; } catch { return 0; } } }
 
     public void Dispose() { try { _device.Dispose(); } catch { } }
+
+    /// <summary>
+    /// O reconhecedor do Windows está puxando o microfone? É o sinal certo da surdez: a sessão surda diz que está ouvindo,
+    /// mas o fluxo dela parou. null = não deu para saber.
+    /// </summary>
+    internal static bool? Flowing()
+    {
+        try
+        {
+            bool? flowing = null;
+            var ids = System.Diagnostics.Process.GetProcessesByName("SpeechRuntime").Select(p => { using (p) return (uint)p.Id; }).ToHashSet();
+            if (ids.Count == 0) return null;
+            using var en = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+            foreach (var device in en.EnumerateAudioEndPoints(NAudio.CoreAudioApi.DataFlow.Capture, NAudio.CoreAudioApi.DeviceState.Active))
+                using (device)
+                {
+                    var sessions = device.AudioSessionManager.Sessions;
+                    for (int i = 0; i < sessions.Count; i++)
+                        using (var session = sessions[i])
+                            if (ids.Contains(session.GetProcessID))
+                                flowing = flowing == true || session.State == NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive;
+                }
+            return flowing;
+        }
+        catch (Exception) { return null; }
+    }
 }
 
 /// <summary>
@@ -1381,6 +1447,8 @@ public struct MicStall
     float _last;
     int _same, _quiet;
     public MicStall() { _last = -1; _same = _quiet = 0; }
+    /// <summary>O nível parou no mesmo valor: silêncio puro ou uma sessão surda.</summary>
+    public readonly bool Frozen => _same >= Still;
 
     /// <param name="busy">Atendendo um pedido: a troca por idade espera.</param>
     public bool Step(long age, float peak, bool busy = false)
@@ -1388,6 +1456,6 @@ public struct MicStall
         _same = peak == _last ? _same + 1 : 0;
         _quiet = peak < Hush ? _quiet + 1 : 0;
         _last = peak;
-        return age >= MinAge && _same >= Still || !busy && (age >= Oldest || age >= Old && _quiet >= Still);
+        return age >= MinAge && Frozen || !busy && (age >= Oldest || age >= Old && _quiet >= Still);
     }
 }

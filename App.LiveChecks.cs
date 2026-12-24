@@ -807,7 +807,7 @@ public partial class App
                     await Task.Delay(50);
                 }
                 Console.WriteLine($"{what}: ouvindo em {opened} ms; fluxos {string.Join(", ", found.Select(f => f.Session.State.ToString().Replace("AudioSessionState", "")))}; "
-                    + $"nível {peaks.Average():0.0000} (máx {peaks.Max():0.0000}, {peaks.Distinct().Count()} valores); {string.Join(", ", events)}");
+                    + $"vigia: {MicLevel.Flowing()?.ToString() ?? "não sabe"}; {orb.Renewals} renovações; nível {peaks.Average():0.0000} (máx {peaks.Max():0.0000}, {peaks.Distinct().Count()} valores); {string.Join(", ", events)}");
                 events.Clear();
             }
             orb.Start();
@@ -823,7 +823,34 @@ public partial class App
                 await orb.StartAsync();
                 await Observe("do zero    ");
             }
-            code = 0;
+            // Trocas seguidas até aparecer sessão surda: em quanto tempo o vigia a troca por uma que ouve?
+            int born = 0, healed = 0;
+            for (int i = 0; i < 16; i++)
+            {
+                await orb.StartAsync();
+                await Task.Delay(900);
+                if (await Task.Run(MicLevel.Flowing) != false) continue;
+                born++;
+                var t = System.Diagnostics.Stopwatch.StartNew();
+                bool heard = false;
+                while (!heard && t.ElapsedMilliseconds < 12000) { await Task.Delay(100); heard = orb.Listening && await Task.Run(MicLevel.Flowing) == true; }
+                if (heard) healed++;
+                Console.WriteLine($"  troca {i + 1}: nasceu surda; {(heard ? $"voltou a ouvir em {t.ElapsedMilliseconds} ms" : "NÃO voltou em 12 s")}");
+            }
+            Console.WriteLine($"{(born == healed ? "ok     " : "FALHOU ")}16 trocas seguidas: {born} nasceram surdas, {healed} voltaram a ouvir sozinhas");
+            // Surdez de mentira: duas sessões seguidas "não ouvem" e a terceira sim.
+            await orb.StartAsync();
+            int before = orb.Renewals;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            orb.Flows = () => orb.Renewals - before >= 2;
+            await Until(() => orb.Renewals > before, 10000);
+            long one = clock.ElapsedMilliseconds;
+            await Until(() => orb.Renewals > before + 1, 15000);
+            long two = clock.ElapsedMilliseconds;
+            await Task.Delay(9000);
+            bool cured = orb.Renewals == before + 2 && orb.Listening && one < 4000;
+            Console.WriteLine($"{(cured ? "ok     " : "FALHOU ")}sessão surda é trocada em {one} ms, a segunda em {two} ms, e quando ouve ele para de trocar ({orb.Renewals - before})");
+            code = born == healed && cured ? 0 : 1;
         }
         catch (Exception e) { Log.Write(e); Console.WriteLine(e); }
         finally { ExitHarness(code); }
