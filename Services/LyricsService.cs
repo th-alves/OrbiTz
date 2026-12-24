@@ -189,19 +189,22 @@ public sealed class LyricsService
         {
             var line = raw.Trim();
             var om = Offset.Match(line);
-            if (om.Success) { off = int.Parse(om.Groups[1].Value, CultureInfo.InvariantCulture) / 1000.0; continue; }
+            if (om.Success) { off = Number(om.Groups[1].Value) / 1000.0; continue; }
             var ms = Stamp.Matches(line);
             if (ms.Count == 0) continue;
             string text = Stamp.Replace(line, "").Trim();
             foreach (Match m in ms)
             {
-                double t = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) * 60 + int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
-                if (m.Groups[3].Success) { var f = m.Groups[3].Value; t += int.Parse(f, CultureInfo.InvariantCulture) / Math.Pow(10, f.Length); }
+                double t = Number(m.Groups[1].Value) * 60 + Number(m.Groups[2].Value);
+                if (m.Groups[3].Success) { var f = m.Groups[3].Value; t += Number(f) / Math.Pow(10, f.Length); }
                 res.Add(new LyricLine(Math.Max(0, t - off), text));
             }
         }
         return res.OrderBy(x => x.Time).ToList();
     }
+
+    // A letra vem da internet: um número grande demais não pode derrubar a leitura.
+    static double Number(string digits) => double.TryParse(digits, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out double n) ? n : 0;
 
     static string StripTimes(string s) => string.Join("\n", s.Replace("\r", "").Split('\n').Select(l => Stamp.Replace(l, "").Trim()));
 

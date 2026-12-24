@@ -96,9 +96,10 @@ internal sealed class CallEar
         // Abrir o microfone pode demorar: fora da interface.
         _ = Task.Run(() =>
         {
+            WaveInEvent? mic = null;
             try
             {
-                var mic = new WaveInEvent { DeviceNumber = -1, WaveFormat = new WaveFormat(CallPrint.Rate, 16, 1), BufferMilliseconds = 40 };
+                mic = new WaveInEvent { DeviceNumber = -1, WaveFormat = new WaveFormat(CallPrint.Rate, 16, 1), BufferMilliseconds = 40 };
                 var frames = new CallFrames(OnFrame);
                 mic.DataAvailable += (_, e) =>
                 {
@@ -112,10 +113,15 @@ internal sealed class CallEar
                     (_in, _frames) = (mic, frames);
                 }
                 mic.StartRecording();
+                // Fecharam enquanto o microfone abria: sem isto ele ficaria gravando para ninguém.
+                bool ours;
+                lock (_sync) ours = ReferenceEquals(_in, mic);
+                if (!ours) mic.StopRecording();
             }
             catch (Exception e)
             {
-                lock (_sync) _in = null;
+                lock (_sync) if (ReferenceEquals(_in, mic)) _in = null;
+                mic?.Dispose();
                 // O vigia tenta de novo a cada poucos segundos: sem o registro repetido.
                 if (e.Message != _why) Log.Write("orb: microfone do chamado: " + (_why = e.Message));
             }

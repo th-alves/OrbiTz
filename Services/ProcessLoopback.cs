@@ -177,10 +177,14 @@ sealed class ProcessLoopbackCapture : IDisposable
             operation.GetActivateResult(out int res, out object iface);
             if (res != 0) throw Marshal.GetExceptionForHR(res)!;
             var ac = new AudioClient((IAudioClient)iface);
-            ac.Initialize(AudioClientShareMode.Shared,
-                AudioClientStreamFlags.Loopback | AudioClientStreamFlags.AutoConvertPcm | AudioClientStreamFlags.SrcDefaultQuality,
-                10_000_000, 0, Format, Guid.Empty);
-            return ac;
+            try
+            {
+                ac.Initialize(AudioClientShareMode.Shared,
+                    AudioClientStreamFlags.Loopback | AudioClientStreamFlags.AutoConvertPcm | AudioClientStreamFlags.SrcDefaultQuality,
+                    10_000_000, 0, Format, Guid.Empty);
+                return ac;
+            }
+            catch { ac.Dispose(); throw; }
         }
         finally
         {

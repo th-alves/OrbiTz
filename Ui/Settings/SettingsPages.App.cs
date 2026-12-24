@@ -478,7 +478,7 @@ sealed partial class SettingsPage
             foreach (var w in Health.All)
             {
                 var summary = w.Summary(DateTime.Now);
-                var detail = summary.StartsWith(w.Title) ? summary[w.Title.Length..].TrimStart(' ', '·') : summary;
+                var detail = summary.StartsWith(w.Title, StringComparison.Ordinal) ? summary[w.Title.Length..].TrimStart(' ', '·') : summary;
                 Line(w.Title, detail, w.Broken ? K.Red : K.Dim);
             }
             var top = Diagnostics.Top(6);

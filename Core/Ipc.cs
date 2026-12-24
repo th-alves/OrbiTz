@@ -45,7 +45,7 @@ public static class Cli
             {
                 Type = "notify",
                 Title = n + 1 < a.Length ? a[n + 1] : "",
-                Text = n + 2 < a.Length && !a[n + 2].StartsWith("--") ? a[n + 2] : ""
+                Text = n + 2 < a.Length && !a[n + 2].StartsWith("--", StringComparison.Ordinal) ? a[n + 2] : ""
             };
         if (Val("--routine") is { } routine)
             return new IpcMessage { Type = "routine", Mode = routine };

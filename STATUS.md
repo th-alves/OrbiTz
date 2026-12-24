@@ -1041,3 +1041,17 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 
 - ✅ **Versão 4.7.0 no `OrbiTz.csproj`** e em `Core/Changelog.cs`, com as Etapas 115 e 116.
 - ⚠️ **Não verificado:** a atualização de uma 4.6.0 instalada para a 4.7.0.
+
+## Etapa 118 — Revisão geral do código
+
+- ✅ **Volume na saída certa (`AudioService.FollowOutput`):** o serviço guardava a saída padrão da abertura; ao trocar para o fone, a barra, o mudo, o Orb e a paleta mexiam na antiga. Agora segue o aviso do Windows. `SetLevel` tira do mudo em todos os controles, como já era na página Sistema.
+- ✅ **"Atualizar agora" (`UpdateService`):** o app podia fechar com o download pela metade e reabrir na mesma versão. A atualização só fica pronta depois de baixada; o clique espera o download em curso, e a falha aparece na tela.
+- ✅ **Agenda ICS (`CalendarService`):** `BYDAY` com posição, `BYMONTHDAY`, `BYMONTH`, `BYSETPOS`, `WKST`, quinzenal por semana do calendário, dia 31 sem virar 28, `UNTIL` só com data, `STATUS:CANCELLED`, `DURATION`, lembrete dentro do evento, fuso entre aspas e recorrência na hora de parede do fuso de origem.
+- ✅ **Timer (`TimerBegin`):** começar outro pela ilha, pela paleta ou por `--timer` herdava o tempo já corrido. `--timer … --pause` e `--stop` não mudam mais a duração.
+- ✅ **Imagem fixada:** a cópia saía da prévia de 1024 px, menor ou ampliada; agora vem do disco. O aviso da própria cópia é reconhecido pelo número de sequência do Windows, não por um contador que podia ficar preso.
+- ✅ **Ambiente:** se a saída de som cai, ele reabre sozinho em vez de ficar "tocando" mudo.
+- ✅ **Arquivos detectados:** espera até 3 h quem está gravando (antes, 30 s e um erro no registro); quem só lê não segura o aviso, e pasta nova não vira erro.
+- ✅ **Interface:** as barras de brilho da página Sistema não são trocadas no meio do arrasto; um deslize que termina fora da ilha não engole o clique seguinte; as notas criadas pelo Orb entram na lista; o balão "Voltando para a versão…" faz o que diz.
+- ✅ **Robustez:** letra com número absurdo, sondagem de agentes e da página Sistema com falha isolada, objetos de som e de processo soltos a cada leitura, microfone do chamado fechado mesmo se o desligarem enquanto abre, comparações de texto sem depender do idioma do Windows.
+- ℹ️ **Teste instável:** "todos os widgets abrem e fecham sem erro" falhou uma vez no CI; a causa não apareceu, e agora ele diz qual foi o erro.
+- ⚠️ **Não verificado:** troca real de fone ou caixa com o app aberto, queda real da saída no Ambiente, uma atualização real interrompida, cópia de imagem fixada colada em outro programa e agendas reais do Google ou Outlook. A gramática e o cérebro do Orb (`OrbGrammar`, `OrbBrain`, `OrbText`), `CallPrint` e `Cards` foram conferidos só pelos testes, sem leitura linha a linha.

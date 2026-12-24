@@ -212,7 +212,8 @@ public sealed class MediaPage : PollingPage
         _volume.BorderThickness = new Thickness(1);
         _volume.PreviewMouseWheel += (_, e) =>
         {
-            Svc.Audio.Volume += Math.Sign(e.Delta) * .02f;
+            float to = Svc.Audio.Volume + Math.Sign(e.Delta) * .02f;
+            if (e.Delta > 0) Svc.Audio.SetLevel(to); else Svc.Audio.Volume = to;
             e.Handled = true;
         };
         controls.Children.Add(_volume.At(col: 2));

@@ -124,7 +124,7 @@ public static class YouTubeArt
         var host = u.Host;   // o Uri já entrega o host em minúsculas
         string? id = null;
         if (host == "youtu.be") id = u.AbsolutePath.Trim('/');
-        else if ((host == "youtube.com" || host.EndsWith(".youtube.com")) && host != "music.youtube.com")
+        else if ((host == "youtube.com" || host.EndsWith(".youtube.com", StringComparison.Ordinal)) && host != "music.youtube.com")
         {
             var seg = u.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
             if (seg.Length > 1 && seg[0].ToLowerInvariant() is "shorts" or "embed" or "live") id = seg[1];

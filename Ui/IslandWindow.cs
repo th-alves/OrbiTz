@@ -682,7 +682,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // renovava a atividade e a ilha recolhia por inatividade com o ponteiro em cima dela).
         _root.PreviewMouseMove += (_, e) => _activity = DateTime.Now;
         _island.PreviewMouseDown += OnPreviewDown;
-        _island.MouseLeftButtonDown += (_, e) => { _mouseDown = true; _downPos = e.GetPosition(this); };
+        _island.MouseLeftButtonDown += (_, e) => { _mouseDown = true; _swiped = false; _downPos = e.GetPosition(this); };
         _island.MouseMove += OnIslandMove;
         _island.MouseLeftButtonUp += OnIslandUp;
         bool AcceptFiles(DragEventArgs e) => !_noExpand && S.IsOn("clipboard")

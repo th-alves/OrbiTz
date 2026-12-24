@@ -736,7 +736,7 @@ public partial class App : Application
                         sw.ScrollForShot(offset);
                     // --hover nav|control: pinta o realce que o mouse pintaria, pela mesma função dos eventos.
                     int hi = Array.IndexOf(args, "--hover");
-                    if (hi >= 0) sw.HoverForShot(hi + 1 < args.Length && !args[hi + 1].StartsWith("--") ? args[hi + 1] : "nav");
+                    if (hi >= 0) sw.HoverForShot(hi + 1 < args.Length && !args[hi + 1].StartsWith("--", StringComparison.Ordinal) ? args[hi + 1] : "nav");
                     sw.UpdateLayout();
                     // O realce só existe no quadro seguinte: sem esta espera a captura de TELA (que copia o quadro
                     // já composto pelo DWM) sai sem ele. O RTB renderiza a árvore na hora e não precisa disto.
@@ -940,7 +940,7 @@ public partial class App : Application
                 int ns = Array.IndexOf(args, "--navscroll");
                 if (ns >= 0)
                 {
-                    string pos = ns + 1 < args.Length && !args[ns + 1].StartsWith("--") ? args[ns + 1] : "mid";
+                    string pos = ns + 1 < args.Length && !args[ns + 1].StartsWith("--", StringComparison.Ordinal) ? args[ns + 1] : "mid";
                     double max = win.NavScrollMax();
                     double off = pos switch
                     {
@@ -1070,7 +1070,7 @@ public partial class App : Application
         bool neckGone = false;
         await win.BondHarness(new double[] { 0, 12, 24 }, async step =>
         {
-            if (!step.StartsWith("g024")) return;
+            if (!step.StartsWith("g024", StringComparison.Ordinal)) return;
             win.Visibility = Visibility.Hidden;
             await Task.Delay(100);
             neckGone = !win.NeckVisible;
@@ -1079,7 +1079,7 @@ public partial class App : Application
         await Task.Delay(200);
         win.Recenter();
         await Task.Delay(200);
-        await win.BondHarness(new double[] { 0, 14, 28 }, step => { if (step.StartsWith("fim02")) win.Recenter(); return Task.CompletedTask; });
+        await win.BondHarness(new double[] { 0, 14, 28 }, step => { if (step.StartsWith("fim02", StringComparison.Ordinal)) win.Recenter(); return Task.CompletedTask; });
         bool recentered = Settings.Current.Anchor == IslandAnchor.TopCenter && !win.NeckVisible;
         log.AppendLine($"{(neckGone ? "ok  " : "FALHOU")} esconder no meio do gesto some com o pescoço");
         log.AppendLine($"{(recentered ? "ok  " : "FALHOU")} recentralizar durante a volta não é desfeito");
@@ -1688,7 +1688,7 @@ public partial class App : Application
                     // Fundo transparente = a janela foi criada mas nada foi desenhado: o arquivo existir não prova nada.
                     // Como no smoke, a área reservada para expandir não entra na meta da pílula.
                     double pillPixels = Settings.Current.CollapsedWidth * Settings.Current.CollapsedHeight * scale * scale;
-                    bool pill = shot.State == "collapsed" || shot.State.StartsWith("eyes");
+                    bool pill = shot.State == "collapsed" || shot.State.StartsWith("eyes", StringComparison.Ordinal);
                     bool painted = pill
                         ? pillPixels > 0 && info.Ink * info.Width * info.Height >= pillPixels * 0.5
                         : info.Ink >= 0.05;

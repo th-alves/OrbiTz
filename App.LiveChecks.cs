@@ -420,7 +420,7 @@ public partial class App
             Say(awake, $"página aberta, o Orb se mexe ({MotionHost.Active})");
             await Photo("1-parado");
             var view = (DependencyObject)rail.Dispatcher.Invoke(() => win.PageView("orb"));
-            var tile = Focusables(view).OfType<System.Windows.Controls.Button>().FirstOrDefault(b => System.Windows.Automation.AutomationProperties.GetName(b).StartsWith("Pedir: ") && b.IsVisible);
+            var tile = Focusables(view).OfType<System.Windows.Controls.Button>().FirstOrDefault(b => System.Windows.Automation.AutomationProperties.GetName(b).StartsWith("Pedir: ", StringComparison.Ordinal) && b.IsVisible);
             Say(tile != null, "há sugestões que se fazem com um clique");
             tile?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             await Task.Delay(900);

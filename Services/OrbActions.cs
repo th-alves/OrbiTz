@@ -42,8 +42,7 @@ public static class OrbActions
             case OrbVerb.Volume:
             {
                 int now = Level(c, (int)Math.Round(Svc.Audio.Volume * 100));
-                Svc.Audio.Volume = now / 100f;
-                if (now > 0 && Svc.Audio.Muted) Svc.Audio.Muted = false;      // pedir volume com o som mudo é querer ouvir
+                Svc.Audio.SetLevel(now / 100d);
                 return ($"Volume em {now}%", "");
             }
             case OrbVerb.Mute: Svc.Audio.Muted = true; return ("Som desligado", "Diga \"ativar o som\" para voltar.");
@@ -53,10 +52,8 @@ public static class OrbActions
                 return Music(c.Verb);
 
             case OrbVerb.Timer:
-                Svc.Focus.TimerReset();
                 int time = Math.Clamp(c.To ?? s.TimerMinutes * 60 + s.TimerSeconds, OrbGrammar.ShortestTimer, OrbGrammar.LongestTimer);
-                Svc.Focus.TimerSet(time / 60, time % 60);
-                Svc.Focus.TimerStart();
+                Svc.Focus.TimerBegin(time / 60, time % 60);
                 return ("Timer de " + OrbGrammar.TimeText(time), time < 60 ? "" : $"Termina às {DateTime.Now.AddSeconds(time):HH:mm}.");
             case OrbVerb.TimerStop:
                 if (!Svc.Focus.Timer.Touched) return ("Nenhum timer ligado", "");

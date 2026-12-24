@@ -85,17 +85,61 @@ public sealed class AudioService
     {
         if (_started || _stopped) return;
         _started = true;
-        try
-        {
-            _render = _en.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-            _render.AudioEndpointVolume.OnVolumeNotification += OnVolumeNotification;
-        }
-        catch (Exception e) { Log.Write(e); }
+        FollowOutput();
+        try { _en.RegisterEndpointNotificationCallback(_watch = new OutputWatch(OnOutputChanged)); }
+        catch (Exception e) { _watch = null; Log.Write(e); }
         _mic.Tick += OnMicTick;
         Settings.Changed += SyncMicPolling;
         // Entrou ou saiu chamada: a regra do Não perturbar depende disso, então reavalia agora.
         MicChanged += Hub.EvaluateDnd;
         SyncMicPolling();
+    }
+
+    OutputWatch? _watch;
+
+    // Chega numa thread do Windows, onde não se pode mexer no dispositivo: a troca acontece na interface.
+    void OnOutputChanged()
+    {
+        if (!_stopped) Application.Current?.Dispatcher.InvokeAsync(() => { if (!_stopped && FollowOutput()) VolumeChanged?.Invoke(); });
+    }
+
+    /// <summary>Passa a comandar a saída de som padrão de agora (fone ligado, Bluetooth, troca no Windows). True = mudou.</summary>
+    internal bool FollowOutput()
+    {
+        MMDevice? now = null;
+        try
+        {
+            now = _en.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            if (_render != null && now.ID == _render.ID) { now.Dispose(); return false; }
+            now.AudioEndpointVolume.OnVolumeNotification += OnVolumeNotification;
+        }
+        catch (Exception e)
+        {
+            if (!MixerService.NoAudioEndpoint(e)) Log.Write(e);     // PC sem saída de som não é erro
+            now?.Dispose();
+            now = null;
+            if (_render == null) return false;
+        }
+        DropOutput();
+        _render = now;
+        return true;
+    }
+
+    void DropOutput()
+    {
+        if (_render == null) return;
+        try { _render.AudioEndpointVolume.OnVolumeNotification -= OnVolumeNotification; } catch (Exception e) { Log.Write(e); }
+        try { _render.Dispose(); } catch (Exception e) { Log.Write(e); }
+        _render = null;
+    }
+
+    sealed class OutputWatch(Action changed) : NAudio.CoreAudioApi.Interfaces.IMMNotificationClient
+    {
+        public void OnDefaultDeviceChanged(DataFlow flow, Role role, string id) { if (flow == DataFlow.Render && role == Role.Multimedia) changed(); }
+        public void OnDeviceStateChanged(string id, DeviceState state) { }
+        public void OnDeviceAdded(string id) { }
+        public void OnDeviceRemoved(string id) { }
+        public void OnPropertyValueChanged(string id, PropertyKey key) { }
     }
 
     void OnVolumeNotification(AudioVolumeNotificationData data)
@@ -114,12 +158,10 @@ public sealed class AudioService
         Settings.Changed -= SyncMicPolling;
         MicChanged -= Hub.EvaluateDnd;
         MicApps = Array.Empty<string>();
-        if (_render != null)
-        {
-            try { _render.AudioEndpointVolume.OnVolumeNotification -= OnVolumeNotification; } catch (Exception e) { Log.Write(e); }
-            try { _render.Dispose(); } catch (Exception e) { Log.Write(e); }
-            _render = null;
-        }
+        if (_watch != null)
+            try { _en.UnregisterEndpointNotificationCallback(_watch); } catch (Exception e) { Log.Write(e); }
+        _watch = null;
+        DropOutput();
         try { _en.Dispose(); } catch (Exception e) { Log.Write(e); }
     }
 
@@ -146,6 +188,13 @@ public sealed class AudioService
         set { try { if (_render != null) _render.AudioEndpointVolume.MasterVolumeLevelScalar = Math.Clamp(value, 0f, 1f); } catch (Exception e) { Log.Write(e); } }
     }
 
+    /// <summary>Volume pedido pela pessoa: com o som mudo, pedir volume é querer ouvir.</summary>
+    public void SetLevel(double level)
+    {
+        Volume = (float)level;
+        if (level > 0 && Muted) Muted = false;
+    }
+
     public bool Muted
     {
         get { try { return _render?.AudioEndpointVolume.Mute ?? false; } catch { return false; } }
@@ -166,17 +215,18 @@ public sealed class AudioService
                 {
                     using var en = new MMDeviceEnumerator();
                     foreach (var dev in en.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active))
+                    using (dev)
                     {
                         var mgr = dev.AudioSessionManager;
                         mgr.RefreshSessions();
                         var ss = mgr.Sessions;
                         for (int i = 0; i < ss.Count; i++)
                         {
-                            var s = ss[i];
+                            using var s = ss[i];
                             if (s.State != AudioSessionState.AudioSessionStateActive) continue;
                             uint pid = s.GetProcessID;
                             if (pid == 0) continue;
-                            try { set.Add(Process.GetProcessById((int)pid).ProcessName); } catch { set.Add("Aplicativo"); }
+                            try { using var p = Process.GetProcessById((int)pid); set.Add(p.ProcessName); } catch { set.Add("Aplicativo"); }
                         }
                     }
                 }

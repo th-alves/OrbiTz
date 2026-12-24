@@ -110,7 +110,12 @@ sealed class NotesView : PageBase
     public override bool KeepOpen => _edit.IsKeyboardFocusWithin;
     public override IEnumerable<FrameworkElement> RevealTargets =>
         _showList ? new FrameworkElement[] { _leftHost, _editorCard } : new FrameworkElement[] { _editorCard };
-    public override void Shown() => _shown = true;
+    public override void Shown()
+    {
+        _shown = true;
+        UpdateCount();                       // o Orb e a captura rápida criam notas com a página fechada
+        if (_showList) RefreshList();
+    }
     public override void Hidden() { _shown = false; if (_debounce.IsEnabled) { _debounce.Stop(); Persist(); } }
 
     // ======================================================================= Cabeçalho

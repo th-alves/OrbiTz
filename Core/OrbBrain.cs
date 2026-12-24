@@ -281,7 +281,7 @@ public static class OrbBrain
         text = Regex.Replace(text, @"^[ \t]*[-*•–][ \t]+", "• ", RegexOptions.Multiline);
         text = Regex.Replace(text, @"[*_`#]{1,3}(?=\S)|(?<=\S)[*`]{1,3}", "");
         var lines = text.Split('\n').Select(l => Regex.Replace(l, @"\s+", " ").Trim()).Where(l => l.Length > 0).ToList();
-        if (lines.Count(l => l.StartsWith("• ") || Regex.IsMatch(l, @"^\d{1,2}[.)] ")) >= 2)
+        if (lines.Count(l => l.StartsWith("• ", StringComparison.Ordinal) || Regex.IsMatch(l, @"^\d{1,2}[.)] ")) >= 2)
             return string.Join("\n", lines.Take(MaxLines).Select(l => WhatsApp.Short(l, 90))) + (lines.Count > MaxLines ? "\n…" : "");
         text = string.Join(" ", lines);
         return text.Length <= 320 ? text : text[..319].TrimEnd() + "…";

@@ -31,7 +31,7 @@ public sealed class UpdateService
     UpdateInfo? _pending;
     /// <summary>Pacote escolhido para aplicar no fechamento: a atualização pendente ou o pacote da versão anterior.</summary>
     VelopackAsset? _apply;
-    bool _busy;
+    bool _busy, _installing;
 
     public static Version Current => Assembly.GetExecutingAssembly().GetName().Version ?? new Version(0, 0, 0);
     public static string CurrentText => $"{Current.Major}.{Current.Minor}.{Math.Max(0, Current.Build)}";
@@ -166,7 +166,7 @@ public sealed class UpdateService
                 return;
             }
 
-            Available = true; _pending = info; LatestTag = tag;
+            Available = true; _pending = null; LatestTag = tag;       // só fica pronta para aplicar depois de baixar
             Notes = (info.TargetFullRelease.NotesMarkdown ?? "").Trim();
             if (Notes.Length > 400) Notes = Notes[..400] + "…";
             SetStatus(info.IsDowngrade
@@ -176,6 +176,8 @@ public sealed class UpdateService
             // Baixa já em segundo plano; aplicar é no próximo reinício (ou em "Atualizar agora")
             SetStatus($"Baixando {tag}…");
             await mgr.DownloadUpdatesAsync(info, p => { if (p % 10 == 0) SetStatus($"Baixando {tag}… {p}%"); });
+
+            _pending = info;
 
             // Chegou uma versão mais nova que a fixada: a pausa cumpriu o papel e sai do caminho.
             if (Settings.Current.UpdateHoldVersion.Length > 0 && !UpdatePlan.IsHeld(tag, Settings.Current.UpdateHoldVersion))
@@ -193,7 +195,12 @@ public sealed class UpdateService
                     info.IsDowngrade ? "Toque para voltar agora" : "Toque para atualizar o OrbiTz agora", true, bypassDnd: true);
             }
         }
-        catch (Exception e) { Log.Write("update: " + e.Message); SetStatus("Não foi possível verificar (sem conexão?)."); }
+        catch (Exception e)
+        {
+            Log.Write("update: " + e.Message);
+            SetStatus(Available && _pending == null ? $"A versão {LatestTag} não terminou de baixar (sem conexão?). Tente de novo."
+                : "Não foi possível verificar (sem conexão?).");
+        }
         finally { _busy = false; LastCheck = DateTime.Now; if (!_stopped) Changed?.Invoke(); }
     }
 
@@ -203,10 +210,14 @@ public sealed class UpdateService
     public async Task InstallAsync()
     {
         if (_mgr is not { IsInstalled: true }) { OpenPage(); return; }
-        if (_pending == null) { await CheckAsync(true); if (_pending == null) return; }
-
+        if (_installing) return;
+        _installing = true;
         try
         {
+            // Um download em curso termina primeiro: fechar o app no meio dele não aplicaria nada.
+            while (_busy && !_stopped) await Task.Delay(300);
+            if (_pending == null && !_stopped) await CheckAsync(true);
+            if (_pending == null || _stopped) return;
             Hub.Notify("Atualização", $"Aplicando {LatestTag}…", "O OrbiTz vai reiniciar sozinho.", false, bypassDnd: true);
             if (Application.Current is App app) app.RestartForUpdate = true;
             Application.Current.Shutdown();
@@ -217,6 +228,7 @@ public sealed class UpdateService
             Hub.Notify("Atualização", "Falha ao aplicar a atualização", "Abrindo a página do Release.", true, bypassDnd: true);
             OpenPage();
         }
+        finally { _installing = false; }
     }
 
     /// <summary>

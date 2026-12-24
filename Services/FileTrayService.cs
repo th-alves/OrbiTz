@@ -125,13 +125,21 @@ public sealed class FileTrayService
         {
             try
             {
-                for (int i = 0; i < 60; i++)   // espera o arquivo terminar de ser gravado
+                if (Directory.Exists(path)) return;
+                // Espera quem está gravando soltar o arquivo: uma gravação de tela ou cópia grande passa fácil de um minuto.
+                // Quem só lê (o antivírus, um player que já abriu) não segura o aviso.
+                for (var since = DateTime.UtcNow; ;)
                 {
                     token.ThrowIfCancellationRequested();
-                    try { using var fs = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None); break; }
+                    try { using var fs = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete); break; }
                     catch (FileNotFoundException) { return; }
                     catch (DirectoryNotFoundException) { return; }
-                    catch (IOException) when (i < 59) { await Task.Delay(500, token); }
+                    catch (IOException)
+                    {
+                        var waited = DateTime.UtcNow - since;
+                        if (waited > TimeSpan.FromHours(3)) return;
+                        await Task.Delay(waited.TotalSeconds < 30 ? 500 : 3000, token);
+                    }
                 }
                 token.ThrowIfCancellationRequested();
                 var published = await Ui.InvokeAsync(() =>

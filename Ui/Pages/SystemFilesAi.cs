@@ -332,7 +332,7 @@ public sealed class SystemPage : PollingPage, ICardPage
             devHost.Margin = new Thickness(-4, low ? 0 : 6, -4, 0);
         };
 
-        _vol.Changed += v => { Svc.Audio.Volume = (float)v; if (Svc.Audio.Muted && v > 0) Svc.Audio.Muted = false; SyncVol(); };
+        _vol.Changed += v => { Svc.Audio.SetLevel(v); SyncVol(); };
         _wifi.Toggled += async on =>
         {
             _wifi.Busy = true;
@@ -361,7 +361,7 @@ public sealed class SystemPage : PollingPage, ICardPage
             catch (Exception e) { Log.Write(e); }
             finally { _bt.Busy = false; }
         };
-        _t.Tick += async (_, _) => await LoadAsync();
+        _t.Tick += async (_, _) => { try { await LoadAsync(); } catch (Exception e) { Log.Write(e); } };
         SyncBat(); SyncWifi(); SyncBt(); SyncMic(); SyncVol();
     }
 
@@ -521,10 +521,18 @@ public sealed class SystemPage : PollingPage, ICardPage
         _devFresh = false;
     }
 
+    List<DisplayDevice> _drawn = new();
+    List<(uint, uint)> _levels = new();
+
     void BuildDisplays()
     {
-        _bri.Children.Clear();
+        // A releitura de 20 em 20 s não pode trocar a barra embaixo do mouse ou de quem está no teclado.
         var devs = Svc.Brightness.Devices;
+        var levels = devs.Select(d => (d.Cur, d.CCur)).ToList();
+        if (_bri.Children.Count > 0 && devs.SequenceEqual(_drawn)
+            && (_bri.IsMouseCaptureWithin || _bri.IsKeyboardFocusWithin || levels.SequenceEqual(_levels))) return;
+        (_drawn, _levels) = (devs.ToList(), levels);
+        _bri.Children.Clear();
         if (devs.Count == 0)
         {
             var t = K.T("Brilho indisponível: nenhum monitor com controle por software (DDC/CI).", 11.5, K.Label);
@@ -640,7 +648,11 @@ static class FileItem
             menu.Items.Add(item);
         }
         Item("Abrir", Open);
-        Item("Mostrar no Explorador", f => Process.Start("explorer.exe", "/select,\"" + f.Path + "\""));
+        Item("Mostrar no Explorador", f =>
+        {
+            try { Process.Start("explorer.exe", "/select,\"" + f.Path + "\"")?.Dispose(); }
+            catch (Exception e) { Log.Write(e); }
+        });
         Item("Remover da lista (não apaga o arquivo)", f => Svc.Files.Remove(f));
         button.ContextMenu = menu;
     }

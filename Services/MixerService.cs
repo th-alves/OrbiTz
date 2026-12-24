@@ -64,7 +64,7 @@ public sealed class MixerService
         }
         catch (Exception e)
         {
-            _dev = null; _devId = ""; DeviceName = ""; DropApps();
+            _dev?.Dispose(); _dev = null; _devId = ""; DeviceName = ""; DropApps();
             // Sem saída de áudio o Windows devolve E_NOTFOUND (0x80070490) ao pedir o dispositivo padrão;
             // isso não é erro do app (o CI roda sem placa de som).
             if (!NoAudioEndpoint(e) && !_logged) { Log.Write(e); _logged = true; }
@@ -81,9 +81,11 @@ public sealed class MixerService
             var ss = mgr.Sessions;
             for (int i = 0; i < ss.Count; i++)
             {
+                NAudio.CoreAudioApi.AudioSessionControl? s = null;
+                bool kept = false;
                 try
                 {
-                    var s = ss[i];
+                    s = ss[i];
                     if (s.State == NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateExpired) continue;
                     bool sys = s.IsSystemSoundsSession;
                     string key, name; string? path = null;
@@ -105,9 +107,11 @@ public sealed class MixerService
                         if (!_firstSeen.ContainsKey(key)) _firstSeen[key] = _seq++;
                     }
                     app.Sessions.Add(s);
+                    kept = true;
                     if (s.State == NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive) app.Active = true;
                 }
                 catch { /* sessão sumiu no meio da leitura */ }
+                finally { if (!kept) try { s?.Dispose(); } catch { } }
             }
         }
         catch (Exception e) { if (!_logged) { Log.Write(e); _logged = true; } }

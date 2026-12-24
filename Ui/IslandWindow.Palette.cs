@@ -72,7 +72,7 @@ public sealed partial class IslandWindow
         _palCmds.Add(new("Nova nota (captura rápida)", "Produtividade", QuickCapture));
         _palCmds.Add(new(Svc.Focus.Pomo.Running ? "Pausar Pomodoro" : "Iniciar Pomodoro", "Foco", () => { Svc.Focus.PomoToggle(); ShowPage("focus"); }));
         _palCmds.Add(new("Reiniciar Pomodoro", "Foco", () => Svc.Focus.PomoReset()));
-        _palCmds.Add(new("Iniciar temporizador de 25 min", "Foco", () => { Svc.Focus.TimerSet(25); Svc.Focus.TimerStart(); ShowPage("focus"); }));
+        _palCmds.Add(new("Iniciar temporizador de 25 min", "Foco", () => { Svc.Focus.TimerBegin(25); ShowPage("focus"); }));
         _palCmds.Add(new("Parar temporizador", "Foco", () => Svc.Focus.TimerReset()));
         _palCmds.Add(new(Settings.Current.ManualDnd ? "Desligar Não perturbar" : "Ligar Não perturbar", "Notificações", () =>
         {
@@ -81,7 +81,7 @@ public sealed partial class IslandWindow
             Hub.EvaluateDnd();
         }));
         _palCmds.Add(new(Svc.Audio.Muted ? "Ativar som do sistema" : "Silenciar o sistema", "Som", () => Svc.Audio.Muted = !Svc.Audio.Muted));
-        _palCmds.Add(new("Volume em 40%", "Som", () => Svc.Audio.Volume = 0.4f));
+        _palCmds.Add(new("Volume em 40%", "Som", () => Svc.Audio.SetLevel(0.4)));
         _palCmds.Add(new("Trocar saída de áudio", "Som", () => ShowPage("mixer")));
         _palCmds.Add(new("Colar o último item fixado", "Área de transferência", () =>
         {

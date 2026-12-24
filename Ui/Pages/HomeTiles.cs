@@ -696,8 +696,7 @@ internal sealed class PomodoroTile : HomeTile
     void Begin(int minutes)
     {
         bool keys = _presets.IsKeyboardFocusWithin;
-        Svc.Focus.TimerSet(minutes);
-        Svc.Focus.TimerStart();
+        Svc.Focus.TimerBegin(minutes);
         Update();
         // As pílulas saem de cena: o foco do teclado passa para o botão de pausar.
         if (keys && _quickAction.Children.Count > 1) _quickAction.Children[1].Focus();
@@ -1447,7 +1446,7 @@ internal sealed class SoundTile : HomeTile
         _mute.HorizontalAlignment = HorizontalAlignment.Center;
         _volume.Changed += v =>
         {
-            Svc.Audio.Volume = (float)v;
+            Svc.Audio.SetLevel(v);
             _value.Text = $"{v * 100:0}%";
         };
         var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
@@ -1789,7 +1788,7 @@ internal sealed class ControlsTile : HomeTile
 
     public ControlsTile()
     {
-        _volume.Changed += v => { Svc.Audio.Volume = (float)v; _volumeText.Text = $"{v * 100:0}%"; };
+        _volume.Changed += v => { Svc.Audio.SetLevel(v); _volumeText.Text = $"{v * 100:0}%"; };
         _light.Changed += v =>
         {
             if (_screen is not { } d) return;

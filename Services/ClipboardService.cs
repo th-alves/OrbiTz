@@ -32,7 +32,7 @@ public sealed class ClipboardService
     readonly JsonStore<List<ClipItem>> _store = new("clipboard");
     public ObservableCollection<ClipItem> Items { get; } = new();
     public event Action? Changed;
-    int _suppress;
+    uint _own;     // número da última cópia feita pelo próprio app
     bool _vaultUnreadable, _dirty;
     readonly HashSet<string> _deleteAfterCommit = new(StringComparer.OrdinalIgnoreCase);
     static readonly HashSet<ClipboardService> DirtyVaults = new();
@@ -94,7 +94,7 @@ public sealed class ClipboardService
     public void OnSystemUpdate()
     {
         if (!Enabled) return;
-        if (_suppress > 0) { _suppress--; return; }
+        if (Native.GetClipboardSequenceNumber() == _own) return;     // o aviso é da nossa própria cópia
         _ = ReadWithRetryAsync();
     }
 
@@ -254,28 +254,28 @@ public sealed class ClipboardService
         {
             if (it.Kind == ClipKind.Image && it.Image == null && it.Pinned && it.ImagePath.Length > 0)
                 it.Image = LoadPng(it.ImagePath);
-            // Imagem sem bitmap decodificado: sai ANTES de incrementar. Antes o return acontecia
-            // depois do _suppress++, e como nada era posto na área de transferência nenhum
-            // WM_CLIPBOARDUPDATE chegava para consumir o contador — a próxima cópia real era
-            // engolida em silêncio e a seguinte ficava dependendo de um evento que já passou.
             if (it.Kind == ClipKind.Image && it.Image == null) return false;
-            _suppress++;
             switch (it.Kind)
             {
                 case ClipKind.Text: Clipboard.SetText(it.Text); break;
-                case ClipKind.Image: Clipboard.SetImage(it.Image!); break;
+                case ClipKind.Image: Clipboard.SetImage(FullImage(it)); break;
                 case ClipKind.Files:
                     var sc = new System.Collections.Specialized.StringCollection();
                     foreach (var p in it.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries)) sc.Add(p);
                     Clipboard.SetFileDropList(sc); break;
             }
+            _own = Native.GetClipboardSequenceNumber();
             it.Time = DateTime.Now;
             if (!it.Pinned && Items.Remove(it)) Items.Insert(FirstUnpinned(), it);
             Changed?.Invoke();
             return true;
         }
-        catch (Exception e) { if (_suppress > 0) _suppress--; Log.Write(e); return false; }
+        catch (Exception e) { Log.Write(e); return false; }
     }
+
+    /// <summary>A fixada guarda só uma prévia na memória: copiar entrega a imagem inteira, do disco.</summary>
+    static BitmapSource FullImage(ClipItem it) =>
+        it.Pinned && it.ImagePath.Length > 0 && it.Text != $"{it.Image!.PixelWidth}×{it.Image.PixelHeight}" ? LoadPng(it.ImagePath, true) ?? it.Image : it.Image!;
 
     // ---------------- disco (somente fixados) ----------------
     void Persist()
@@ -383,7 +383,7 @@ public sealed class ClipboardService
         it.ImagePath = "";
     }
 
-    static BitmapSource? LoadPng(string path)
+    internal static BitmapSource? LoadPng(string path, bool full = false)
     {
         try
         {
@@ -396,7 +396,11 @@ public sealed class ClipboardService
             var b = new BitmapImage();
             // Fixadas são só prévia de lista: decodificar em 1024 px evita dezenas de screenshots 4K na RAM
             // (o arquivo em disco continua no tamanho original e não é regravado a partir desta prévia).
-            b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad; b.DecodePixelWidth = 1024; b.StreamSource = new MemoryStream(data); b.EndInit(); b.Freeze();
+            // A largura está no cabeçalho do PNG; imagem menor que a prévia fica como é.
+            int width = data.Length > 20 ? System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(16)) : 0;
+            b.BeginInit(); b.CacheOption = BitmapCacheOption.OnLoad;
+            if (!full && width > 1024) b.DecodePixelWidth = 1024;
+            b.StreamSource = new MemoryStream(data); b.EndInit(); b.Freeze();
             return b;
         }
         catch (Exception e) { Log.Write(e); return null; }

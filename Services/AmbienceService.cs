@@ -45,7 +45,9 @@ public sealed class AmbienceService
     public double? SecondsToFade => _fadeAt == null ? null : Math.Max(0, (_fadeAt.Value - DateTime.Now).TotalSeconds);
 
     /// <summary>Harness (--demo): marca sons como ligados sem abrir a saída de áudio.</summary>
-    internal void Fixture(params string[] ids) { _on.UnionWith(ids); Rearm(); }
+    internal void Fixture(params string[] ids) { _fixture = true; _on.UnionWith(ids); Rearm(); }
+
+    bool _fixture;
 
     public void Toggle(string id)
     {
@@ -92,21 +94,35 @@ public sealed class AmbienceService
             try
             {
                 _out = new WaveOutEvent { DesiredLatency = 140, NumberOfBuffers = 3 };
+                _out.PlaybackStopped += OnStopped;
                 _out.Init(new NAudio.Wave.SampleProviders.SampleToWaveProvider16(_mix));
                 _out.Play();
+                _failed = false;
             }
-            catch (Exception e) { Log.Write(e); _out?.Dispose(); _out = null; }
+            catch (Exception e) { if (!_failed) Log.Write(e); _failed = true; CloseOutput(); }
         }
         else if (_out.PlaybackState != PlaybackState.Playing) _out.Play();
     }
 
+    bool _failed;     // sem saída de som: a falha é registrada uma vez, e o relógio tenta de novo
+
+    /// <summary>A saída caiu sozinha (fone desligado, driver reiniciado): solta e deixa o relógio reabrir.</summary>
+    void OnStopped(object? sender, StoppedEventArgs e)
+    {
+        if (!ReferenceEquals(sender, _out)) return;
+        if (e.Exception != null) Log.Write("ambiente: saída de som caiu: " + e.Exception.Message);
+        CloseOutput();
+        SyncTimer();
+    }
+
     internal static bool NeedsTick(DateTime? fadeAt, bool fading, int activeLayers, bool outputOpen) =>
-        fadeAt != null || fading || (activeLayers == 0 && outputOpen);
+        fadeAt != null || fading || (activeLayers == 0) == outputOpen;
 
     void SyncTimer() => _t.IsEnabled = NeedsTick(_fadeAt, _fading, _on.Count, _out != null);
 
     void Tick()
     {
+        if (_on.Count > 0 && _out == null && !_fixture) { EnsureOutput(); SyncTimer(); }
         if (_fadeAt != null && !_fading && DateTime.Now >= _fadeAt) { _fading = true; _mix.FadeTarget = 0f; }
         if (_fading && _mix.FadeDone) { StopAll(); }
         // nada tocando e tudo já silenciou (fade das camadas terminou): fecha o dispositivo de saída
@@ -121,8 +137,9 @@ public sealed class AmbienceService
 
     void CloseOutput()
     {
-        try { _out?.Stop(); _out?.Dispose(); } catch { }
-        _out = null;
+        var old = _out;
+        _out = null;          // antes do Stop: o aviso de parada desta saída não é uma queda
+        try { old?.Stop(); old?.Dispose(); } catch { }
     }
 
     public void Shutdown() { _t.Stop(); CloseOutput(); }

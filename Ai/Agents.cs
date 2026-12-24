@@ -44,7 +44,12 @@ public class ProcessAdapter : IAgentAdapter
     public ProcessAdapter(string id, string name, string letter, string color, params string[] processNames)
     { Id = id; Name = name; Letter = letter; ColorHex = color; _names = processNames; }
 
-    protected bool IsRunning() => _names.Any(n => Process.GetProcessesByName(n).Length > 0);
+    protected bool IsRunning() => _names.Any(n =>
+    {
+        var found = Process.GetProcessesByName(n);
+        foreach (var p in found) p.Dispose();
+        return found.Length > 0;
+    });
 
     public virtual Task<Probe> PollAsync() => Task.FromResult(IsRunning()
         ? new Probe(AgentState.Idle, "Aberto", "Detectado pelo processo. O estado de trabalho só é conhecido via hooks (veja o README).")
@@ -296,7 +301,7 @@ public sealed class AgentMonitor
         _adapters.Add(new HttpAdapter("lmstudio", "LM Studio", "L", "#7B61FF", "http://localhost:1234/v1/models",
             r => HttpAdapter.Models(r, "data", "id")));
         foreach (var e in Settings.Current.Endpoints.Where(e => !string.IsNullOrWhiteSpace(e.Url)))
-            _adapters.Add(new HttpAdapter("custom:" + e.Name, string.IsNullOrWhiteSpace(e.Name) ? e.Url : e.Name, "◆", "#5AC8FA", e.Url, _ => null));
+            _adapters.Add(new HttpAdapter("custom:" + e.Name + (_adapters.Any(a => a.Id == "custom:" + e.Name) ? "#" + _adapters.Count : ""), string.IsNullOrWhiteSpace(e.Name) ? e.Url : e.Name, "◆", "#5AC8FA", e.Url, _ => null));
 
         foreach (var a in _adapters)
             _status[a.Id] = new AgentStatus { Id = a.Id, Name = a.Name, Letter = a.Letter, ColorHex = a.ColorHex };
@@ -347,6 +352,7 @@ public sealed class AgentMonitor
                 }
             }
         }
+        catch (Exception e) { Log.Write(e); }
         finally { _busy = false; }
         if (changed) Changed?.Invoke();
         _t.Interval = Working != null ? TimeSpan.FromSeconds(1) : TimeSpan.FromSeconds(2);

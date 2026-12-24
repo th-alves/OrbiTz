@@ -1093,7 +1093,7 @@ public static class Hub
         {
             Application.Current.Dispatcher.Invoke(() =>
             {
-                var it = new InboxItem { Source = source, Title = title, Text = text, Important = important, Action = source == "Atualização" && title.StartsWith("Nova versão") ? "update" : "" };
+                var it = new InboxItem { Source = source, Title = title, Text = text, Important = important, Action = source == "Atualização" && (title.StartsWith("Nova versão", StringComparison.Ordinal) || title.StartsWith("Voltando", StringComparison.Ordinal)) ? "update" : "" };
                 Inbox.Insert(0, it);
                 while (Inbox.Count > 200) Inbox.RemoveAt(Inbox.Count - 1);
                 if (!banner || !Settings.Current.BannerEnabled) return;
@@ -1155,8 +1155,7 @@ public static class Hub
                 // m.Value chega em SEGUNDOS da CLI (--timer 90s = 1:30). Dividir e arredondar perdia a parte
                 // certa: 90 s viravam 2:30 e 45 s viravam 1:45. O total é decomposto em minutos + segundos.
                 int total = (int)Math.Round(m.Value ?? 1500);
-                Svc.Focus.TimerSet(total / 60, total % 60);
-                if (m.Mode is null or "start") Svc.Focus.TimerStart();
+                if (m.Mode is null or "start") Svc.Focus.TimerBegin(total / 60, total % 60);
                 else if (m.Mode == "pause") Svc.Focus.TimerPause();
                 else if (m.Mode == "stop") Svc.Focus.TimerReset();
                 IslandWindow.Instance?.OpenPage("focus");
@@ -1167,7 +1166,7 @@ public static class Hub
                 double v = m.Value ?? 0.4;
                 if (m.Mode is "up" or "down")
                     v = Svc.Audio.Volume + (m.Mode == "up" ? v : -v);
-                Svc.Audio.Volume = (float)Math.Clamp(v, 0, 1);
+                if (m.Mode == "down") Svc.Audio.Volume = (float)v; else Svc.Audio.SetLevel(Math.Clamp(v, 0, 1));
                 break;
             }
             case "mute":

@@ -72,6 +72,7 @@ static class Program
                 HomeMediaTimerTests();
                 CameraFrameBufferTests();
                 AmbienceTimerTests();
+                FixedPreviewTests();
                 PageHeadAndButtonTests();
                 NavAndCoverTests();
                 ShelfTests();
@@ -1074,6 +1075,8 @@ static class Program
             lines.Where(l => l.Text == "Refrão").Select(l => l.Time).SequenceEqual(new[] { 3.25, 62.25 }));
         Check("aplica offset positivo sem gerar tempo negativo e ordena a letra",
             lines.Select(l => l.Time).SequenceEqual(new[] { 0d, 3.25, 9.75, 62.25 }));
+        Check("letra com número absurdo não derruba a leitura",
+            LyricsService.ParseLrc("[offset:99999999999]\n[offset:0]\n[00:02.00] Fica").Single().Text == "Fica");
         var delayed = LyricsService.ParseLrc("[offset:-500]\n[00:02.125] Final");
         Check("offset negativo atrasa a linha em milissegundos",
             delayed.Count == 1 && delayed[0] == new LyricLine(2.625, "Final"));
@@ -2521,6 +2524,31 @@ static class Program
         Check("TextBtn reativado restaura opacidade", border.Opacity == 1);
     }
 
+    static void FixedPreviewTests()
+    {
+        string dir = TempDir(); Directory.CreateDirectory(dir);
+        try
+        {
+            string Png(int width)
+            {
+                var image = BitmapSource.Create(width, 4, 96, 96, PixelFormats.Bgra32, null, new byte[width * 16], width * 4);
+                var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(image));
+                string path = Path.Combine(dir, width + ".png");
+                using var file = File.Create(path); png.Save(file);
+                return path;
+            }
+            string small = Png(40), big = Png(2000);
+            Check("imagem fixada pequena não é ampliada", ClipboardService.LoadPng(small)?.PixelWidth == 40);
+            Check("imagem fixada grande usa prévia, e a cópia sai inteira", ClipboardService.LoadPng(big)?.PixelWidth == 1024 && ClipboardService.LoadPng(big, true)?.PixelWidth == 2000);
+        }
+        finally { Directory.Delete(dir, true); }
+        long errors = Diagnostics.Errors;
+        var audio = new AudioService();
+        audio.Start();
+        Check("seguir a saída de som: sem troca não mexe em nada nem registra erro", !audio.FollowOutput() && Diagnostics.Errors == errors);
+        audio.Stop();
+    }
+
     static void AmbienceTimerTests()
     {
         Check("Ambiente estável sem timer de fade dispensa tick",
@@ -2535,6 +2563,8 @@ static class Program
             !AmbienceService.NeedsTick(null, false, 1, true));
         Check("Saída liberada sem camadas dispensa tick",
             !AmbienceService.NeedsTick(null, false, 0, false));
+        Check("Som ligado sem saída (fone caiu) mantém o tick para reabrir",
+            AmbienceService.NeedsTick(null, false, 1, false));
     }
 
     static void PollingPageTests()
@@ -3763,6 +3793,9 @@ static class Program
             Check("caminho é liberado após desaparecer e pode ser detectado novamente", !pending.IsCompleted);
             Check("eventos duplicados aguardam uma única detecção",
                 service.DetectedAsync(path, "Capturas de tela", lifetime.Token).IsCompleted);
+            long errors = Diagnostics.Errors;
+            service.DetectedAsync(dir, "Downloads", lifetime.Token).WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            Check("uma pasta nova não vira arquivo nem erro no registro", Diagnostics.Errors == errors && service.Items.Count == 0);
             lifetime.Cancel();
             pending.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
             Check("cancelar detecção pendente impede publicação e gravação", service.Items.Count == 0 && Hub.Inbox.Count == inbox);
@@ -5072,6 +5105,31 @@ static class Program
         Check("remarcação substitui a ocorrência", m.Count == 2, $"n={m.Count}");
         Check("remarcação muda o horário", m.Any(e => e.Start.Hour == 14 && e.Start.Day == 9));
 
+        // ---- regras que mudavam o dia da reunião
+        string Days(string start, string rule, DateTime from, DateTime to, string more = "") => string.Join(" ", CalendarService.ParseIcs(
+            Ics($"BEGIN:VEVENT\r\nUID:q\r\nDTSTART:{start}\r\nRRULE:{rule}\r\n{more}END:VEVENT\r\n"), "t", from, to).Select(e => e.Start.ToString("MMdd", System.Globalization.CultureInfo.InvariantCulture)));
+        void Rule(string name, string want, string got) => Check(name, got == want, got);
+        var y0 = new DateTime(2026, 1, 1); var y1 = new DateTime(2026, 7, 1);
+        Rule("quinzenal conta por semana do calendário", "0304 0306 0316 0318 0320", Days("20260304T090000", "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE,FR", y0, new DateTime(2026, 3, 30)));
+        Rule("quinzenal com semana começando no domingo", "0303 0315 0317", Days("20260303T090000", "FREQ=WEEKLY;INTERVAL=2;WKST=SU;BYDAY=SU,TU", y0, new DateTime(2026, 3, 28)));
+        Rule("segunda terça do mês", "0113 0210 0310 0414", Days("20260113T090000", "FREQ=MONTHLY;BYDAY=2TU", y0, new DateTime(2026, 5, 1)));
+        Rule("última sexta do mês", "0130 0227 0327", Days("20260130T090000", "FREQ=MONTHLY;BYDAY=-1FR", y0, new DateTime(2026, 4, 1)));
+        Rule("último dia útil com BYSETPOS", "0130 0227 0331", Days("20260130T090000", "FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1", y0, new DateTime(2026, 4, 1)));
+        Rule("dia 31 pula os meses curtos", "0131 0331 0531", Days("20260131T090000", "FREQ=MONTHLY", y0, y1));
+        Rule("último dia do mês", "0131 0228 0331", Days("20260131T090000", "FREQ=MONTHLY;BYMONTHDAY=-1", y0, new DateTime(2026, 4, 1)));
+        Rule("diário só em dias úteis", "0302 0303 0304 0305 0306 0309", Days("20260302T090000", "FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR", y0, new DateTime(2026, 3, 10)));
+        Rule("UNTIL só com a data inclui o último dia", "0302 0303 0304", Days("20260302T090000", "FREQ=DAILY;UNTIL=20260304", y0, y1));
+        Rule("anual no mês pedido", "0510", Days("20200510T090000", "FREQ=YEARLY;BYMONTH=5;BYDAY=2SU", y0, y1));
+        Rule("29 de fevereiro só em ano bissexto", "", Days("20240229T090000", "FREQ=YEARLY", y0, y1));
+        Rule("COUNT não recomeça na janela", "0309", Days("20260302T090000", "FREQ=WEEKLY;COUNT=2", new DateTime(2026, 3, 5), y1));
+        Rule("regra antiga chega na janela de hoje", "0302 0304", Days("20150105T090000", "FREQ=WEEKLY;BYDAY=MO,WE", new DateTime(2026, 3, 1), new DateTime(2026, 3, 6)));
+        Rule("intervalo absurdo não trava", "0302", Days("20260302T090000", "FREQ=YEARLY;INTERVAL=2000000000", y0, y1));
+        Rule("reunião cancelada some", "", Days("20260302T090000", "FREQ=DAILY", y0, y1, "STATUS:CANCELLED\r\n"));
+        var alarm = CalendarService.ParseIcs(Ics("BEGIN:VEVENT\r\nUID:v\r\nSUMMARY:Dentista\r\nDTSTART:20260302T090000\r\nDURATION:PT1H30M\r\nBEGIN:VALARM\r\nSUMMARY:Lembrete\r\nDURATION:PT5M\r\nEND:VALARM\r\nEND:VEVENT\r\n"
+            + "BEGIN:VEVENT\r\nUID:o\r\nSUMMARY:Outlook\r\nDTSTART;TZID=\"(UTC-03:00) Brasília\":20260303T090000\r\nEND:VEVENT\r\n"), "t", y0, y1);
+        Check("o lembrete não troca o nome do evento e DURATION vale", alarm.Count == 2 && alarm[0].Title == "Dentista" && alarm[0].End - alarm[0].Start == TimeSpan.FromMinutes(90));
+        Check("fuso entre aspas com dois-pontos não perde o evento", alarm.Count == 2 && alarm[1].Title == "Outlook");
+
         bool iana = true;
         try { TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo"); } catch { iana = false; }
         if (iana)
@@ -5079,6 +5137,9 @@ static class Program
             var tz = Ics("BEGIN:VEVENT\r\nUID:z1\r\nDTSTART;TZID=America/Sao_Paulo:20260101T090000\r\nEND:VEVENT\r\n");
             var e = CalendarService.ParseIcs(tz, "t", new DateTime(2025, 12, 31), new DateTime(2026, 1, 3));
             var expected = TimeZoneInfo.ConvertTimeFromUtc(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc), TimeZoneInfo.Local);
+            var london = CalendarService.ParseIcs(Ics("BEGIN:VEVENT\r\nUID:l\r\nDTSTART;TZID=Europe/London:20260323T090000\r\nRRULE:FREQ=WEEKLY;COUNT=2\r\nEND:VEVENT\r\n"), "t", y0, y1);
+            Check("reunião de outro fuso acompanha o horário de verão de lá", london.Count == 2
+                && london.Select(m => TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(m.Start, DateTimeKind.Unspecified), TimeZoneInfo.Local).Hour).SequenceEqual(new[] { 9, 8 }));
             Check("TZID converte para o fuso local", e.Count == 1 && Math.Abs((e[0].Start - expected).TotalMinutes) < 1, e.Count == 1 ? e[0].Start.ToString("s") : "sem evento");
         }
         else Console.WriteLine("  skip TZID (runtime sem fusos IANA)");
@@ -6186,7 +6247,8 @@ static class Program
                 page.ShotTiles(0, chunk.Select(w => w.Id).ToArray());
                 page.Hidden(); page.Shown();
             }
-            Check("todos os widgets abrem e fecham sem erro", Diagnostics.Errors == before, $"{Diagnostics.Errors - before} erro(s)");
+            Check("todos os widgets abrem e fecham sem erro", Diagnostics.Errors == before,
+                $"{Diagnostics.Errors - before} erro(s): {string.Join(" · ", Diagnostics.Recent(3).Select(e => e.Signature + " " + e.Detail))}");
         }
         finally
         {
@@ -6945,6 +7007,9 @@ static class Program
         beatEnd.Tick += (_, _) => { beatEnd.Stop(); beatFrame.Continue = false; };
         beatEnd.Start();
         System.Windows.Threading.Dispatcher.PushFrame(beatFrame);
+        direct.Timer.Skip(TimeSpan.FromMinutes(20));
+        direct.TimerBegin(5);
+        Check("um timer novo começa do zero mesmo com outro andando", direct.Timer.Running && direct.Timer.Remaining > TimeSpan.FromSeconds(298), direct.Timer.Remaining.ToString());
         direct.Stop();
         (Settings.Current.TimerMinutes, Settings.Current.TimerSeconds) = savedTimer;
         Check("temporizador iniciado por comando rápido anda", beats >= 2, $"{beats} avisos em 0,7 s");

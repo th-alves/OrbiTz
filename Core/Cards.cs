@@ -107,7 +107,7 @@ public static class CardCatalog
                 EnsureOwner(id);
                 if (!All.TryGetValue(id, out c)) continue;
             }
-            if (id.StartsWith("home.") && !HomeWidgets.IsOn(id[5..])) continue;   // desligado em Configurações > Módulos
+            if (id.StartsWith("home.", StringComparison.Ordinal) && !HomeWidgets.IsOn(id[5..])) continue;   // desligado em Configurações > Módulos
             res.Add(c);
         }
         return res;
@@ -144,7 +144,7 @@ public static class CardCatalog
     public static void SyncHomeOrder()
     {
         if (!Settings.Current.CardOrder.TryGetValue("home", out var l)) return;
-        var nat = l.Where(i => i.StartsWith("home.")).Select(i => i[5..]).ToList();
+        var nat = l.Where(i => i.StartsWith("home.", StringComparison.Ordinal)).Select(i => i[5..]).ToList();
         nat.AddRange((Settings.Current.HomeOrder ?? new List<string>()).Where(x => !nat.Contains(x)));
         Settings.Current.HomeOrder = nat;
     }
@@ -168,7 +168,7 @@ public static class CardCatalog
         int k = 0;
         foreach (var id in home)
         {
-            if (!id.StartsWith("home.")) { res.Add(id); continue; }   // visitante: fica onde estava
+            if (!id.StartsWith("home.", StringComparison.Ordinal)) { res.Add(id); continue; }   // visitante: fica onde estava
             if (k < here.Count) res.Add(here[k++]);                     // vão de nativo: preenche na ordem nova
         }
         for (; k < here.Count; k++) res.Add(here[k]);

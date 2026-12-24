@@ -158,6 +158,8 @@ public sealed class FocusService
     public void TimerStart() { Timer.Start(); Changed(); }
     public void TimerPause() { Timer.Pause(); Changed(); }
     public void TimerReset() { Timer.Clear(); Changed(); }
+    /// <summary>Começa um timer novo, do zero, mesmo com outro em andamento.</summary>
+    public void TimerBegin(int minutes, int seconds = 0) { Timer.Clear(); TimerSet(minutes, seconds); TimerStart(); }
     public void TimerSet(int minutes, int seconds = 0)
     {
         int total = Math.Clamp(minutes * 60 + Math.Clamp(seconds, 0, 59), 5, 180 * 60 + 59);
