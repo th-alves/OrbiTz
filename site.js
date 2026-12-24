@@ -35,6 +35,19 @@ class Olhos {
   }
 }
 
+/* ---------- Tela ----------
+   No celular a barra do navegador some e volta com a rolagem. O cenário usa a altura maior (lvh) e o texto a menor
+   (svh), que não mudam: nada pula. */
+const regua = document.createElement("i"), vis = { L: 0, A: 0, S: 0, pe: false, justa: false, Z: .36, zc: {} };
+regua.style.cssText = "position:fixed;top:0;left:0;width:0;visibility:hidden;pointer-events:none"; document.body.append(regua);
+function medeTela() {
+  const alt = u => { regua.style.height = "100" + u; return regua.offsetHeight || innerHeight; }, toque = matchMedia("(pointer:coarse)").matches;
+  const L = innerWidth, A = toque ? alt("lvh") : innerHeight, S = toque ? alt("svh") : innerHeight;
+  if (L === vis.L && A === vis.A && S === vis.S) return false;
+  Object.assign(vis, { L, A, S, pe: L / A < .8, justa: L / A < .8 || S < 560 }); return true;
+}
+medeTela();
+
 /* ---------- Ilha: molas do estilo "Fluida" (Core/AnimProfiles.cs) ---------- */
 const ilha = $("#ilha"), casco = $(".casco"), paineis = Object.fromEntries($$(".painel").map(p => [p.dataset.painel, p]));
 const mola = (v, k, c) => ({ v, a: v, s: 0, k, c });
@@ -42,13 +55,13 @@ const forma = { w: mola(178, 320, 28), h: mola(36, 250, 25), r: mola(18, 260, 26
 const RAIO = { pilula: 18, aviso: 43, orb: 40 };
 let estado = "", escala = 1, lugar = { y: 14, z: 1 };
 function mede() {
-  escala = innerWidth <= 640 ? Math.min(1, (innerWidth - 16) / 356) : clamp(Math.min(innerWidth / 1180, innerHeight / 760), .86, 1.24);
+  escala = innerWidth <= 640 ? Math.min(1.12, (innerWidth - 16) / 356) : vis.justa ? Math.min(1, vis.S * .45 / 200) : clamp(Math.min(innerWidth / 1180, innerHeight / 760), .86, 1.24);
   if (estado) alvo();
 }
 function alvo() {
   const p = paineis[estado], perto = lugar.y < 90 && innerWidth > 640;
   const cabe = (perto ? innerWidth - 370 : innerWidth - 16) / p.offsetWidth;
-  const k = Math.min((estado === "pilula" ? 1 : escala) * lugar.z, cabe);
+  const k = Math.min((estado === "pilula" ? (innerWidth < 345 ? .74 : innerWidth < 385 ? .88 : 1) : escala) * lugar.z, cabe);
   ilha.style.setProperty("--k", k.toFixed(3));
   forma.w.a = p.offsetWidth * k; forma.h.a = p.offsetHeight * k; forma.r.a = (RAIO[estado] || 34) * k;
   forma.y.a = ilha.classList.contains("classico") && lugar.y < 60 ? 0 : lugar.y;
@@ -216,15 +229,19 @@ $$("[data-baixar]").forEach(a => a.addEventListener("click", () => {
 }));
 
 /* No celular não dá para instalar: o link vai para o PC. */
-if (/Android|iPhone|iPad/i.test(navigator.userAgent)) {
-  const m = $("#mandar"), link = $("link[rel=canonical]").href;
-  m.hidden = false; $("#experimente").hidden = true;
-  m.addEventListener("click", async () => {
-    try {
-      if (navigator.share) await navigator.share({ title: "TzOrbity para Windows", url: link });
-      else { await navigator.clipboard.writeText(link); m.textContent = "Link copiado"; }
-    } catch (e) { if (e.name !== "AbortError") m.textContent = link; }
-  });
+const celular = /Android|iPhone|iPad/i.test(navigator.userAgent);
+if (celular) {
+  const link = $("link[rel=canonical]").href; $("#experimente").hidden = true; $("#mandar").remove();
+  for (const b of $$(".acoes .botao")) {
+    const m = document.createElement("button"); m.type = "button"; m.className = "botao"; m.textContent = "Mandar para o meu PC"; b.before(m);
+    b.className = "ver baixar"; b.textContent = "Baixar o instalador";
+    m.addEventListener("click", async () => {
+      try {
+        if (navigator.share) await navigator.share({ title: "TzOrbity para Windows", url: link });
+        else { await navigator.clipboard.writeText(link); m.textContent = "Link copiado"; }
+      } catch (e) { if (e.name !== "AbortError") m.textContent = "Não deu para copiar"; }
+    });
+  }
 }
 
 /* ---------- Letras e enfeites que o JS monta ---------- */
@@ -241,7 +258,14 @@ const soltos = $$(".solto").map(e => ({ e, x: +e.style.getPropertyValue("--x"), 
 /* ---------- A roda de telas ---------- */
 const anel = $(".anel"), telas = $$(".anel img"), nomes = $$(".nomes button"), legNome = $(".legenda .nome"), legFala = $(".legenda .fala");
 let telaViva = -1, rodaCarregou = false;
-function carregaRoda() { if (rodaCarregou) return; rodaCarregou = true; telas.forEach(t => { t.src = t.dataset.src; t.decode?.().catch(() => {}); }); }
+function carregaRoda() { if (rodaCarregou) return; rodaCarregou = true; telas.forEach(t => {
+  // Tamanho certo para cada tela: imagem grande demais, reduzida no giro 3D, sai serrilhada.
+  const n = t.dataset.src.replace(".webp", ""); const px = t.offsetWidth * Math.min(devicePixelRatio || 1, 3);
+  t.src = n + (px < 800 ? "-720" : px < 1300 ? "-1080" : "") + ".webp";
+  // Rede de celular falha: tenta de novo em vez de mostrar imagem quebrada.
+  let vezes = 0; const certo = t.src;
+  t.addEventListener("error", () => { t.style.visibility = "hidden"; if (vezes++ < 5) setTimeout(() => { t.src = certo + "?" + vezes; }, 900 * vezes); });
+  t.addEventListener("load", () => { t.style.visibility = ""; }); t.decode?.().catch(() => {}); }); }
 function roda(p) {
   const v = clamp((p - .06) / .86) * (telas.length - 1), base = Math.floor(v), pos = base + suave(.22, .78, v - base), n = Math.round(pos);
   anel.style.setProperty("--g", (-pos * 40).toFixed(2) + "deg");
@@ -263,34 +287,53 @@ $$("input[name=estilo]").forEach(r => r.addEventListener("change", () => { ilha.
 const partes = $$("section[data-hora]");
 let hora = 7, horaVista = 7, marcos = [], viva = null, cenaViva = "abre", prog = 0, progReal = 0, bateu = false, engoliu = false;
 function mapeia() {
-  const H = innerHeight, max = document.body.scrollHeight - H;
+  const max = document.body.scrollHeight - vis.A;
   marcos = partes.map(s => ({ y: s.offsetTop, h: +s.dataset.hora, s, nome: s.dataset.cena, presa: s.classList.contains("cena") }));
   marcos.forEach((m, i) => { m.fim = marcos[i + 1]?.y ?? max; });
+  // Tela justa: a linha do mar de cada cena sobe ou desce até o texto dela. O texto fica na água e o céu, livre.
+  for (const m of marcos) {
+    const c = $(".copia", m.s), padrao = vis.pe ? .4 : .36;
+    const mar = vis.justa && c ? clamp(c.offsetTop - (vis.pe ? 20 : 12), vis.A * .3, vis.A * .72) : vis.A * (1 - padrao);
+    vis.zc[m.nome] = 1 - mar / vis.A; m.s.style.setProperty("--mar", mar.toFixed(1) + "px");
+    if (m.nome === "telas") { const t = $(".titulo", m.s); m.s.style.setProperty("--meio", ((t.offsetTop + t.offsetHeight + c.offsetTop) / 2).toFixed(1) + "px");
+      const vao = c.offsetTop - t.offsetTop - t.offsetHeight; $(".roda").style.setProperty("--cabe", (vao / .94).toFixed(0) + "px"); }
+  }
 }
 function painelDaCena() {
   switch (cenaViva) {
     case "ego": return bateu ? "marra" : "pilula";
     case "dia": return engoliu ? "inicio" : "pilula";
     case "foco": case "mixer": case "orb": case "media": return cenaViva;
-    case "fim": return "inicio";
+    case "fim": return vis.justa && vis.S < 690 ? "pilula" : "inicio";   // tela baixa: o espaço é das letras
     default: return "pilula";
   }
 }
 function lugarDaCena() {
   const H = innerHeight, pe = innerWidth <= 640;
+  if (vis.justa) {
+    const mar = marDa(cenaViva), meio = (h, z) => [Math.max(vis.pe ? 58 : 10, (mar - h * escala * z) / 2 + 8), z];
+    if (cenaViva === "ego") return bateu ? meio(112, vis.pe ? 1.05 : 1) : [-190, 1];
+    if (cenaViva === "dia") return engoliu ? meio(paineis.inicio.offsetHeight, 1) : [mar * .54 - 20, vis.pe ? 1.3 : 1.1];
+    if (cenaViva === "mixer" && fones) return [pe ? 62 : 30, .84];
+    return [vis.pe ? 14 : 8, 1];
+  }
   if (cenaViva === "ego") return bateu ? [H * (pe ? .24 : .2), pe ? 1.05 : 1.75] : [-130, 1];
   if (cenaViva === "dia") return engoliu ? [H * (pe ? .16 : .15), pe ? 1 : 1.5] : [H * .44 - 32, pe ? 1.3 : 1.8];
   if (cenaViva === "mixer" && fones) return [pe ? 62 : 74, pe ? .84 : 1];
   if (["foco", "mixer", "media"].includes(cenaViva)) return [pe ? 14 : 22, pe ? 1 : 1.08];
   return [14, 1];
 }
+const marDa = n => vis.A * (1 - (vis.zc[n] ?? .4));
+// Até onde a ilha daquela cena ocupa o alto da tela.
+const tetoDa = () => { const p = painelDaCena(); return (vis.pe ? 14 : 8) + paineis[p].offsetHeight * (p === "pilula" ? 1 : escala * (cenaViva === "mixer" && fones ? .84 : 1)) + (cenaViva === "mixer" && fones ? 48 : 0); };
 function posiciona() { fica(...lugarDaCena()); }
 function rola() {
-  const y = scrollY, H = innerHeight;
+  const y = scrollY, H = vis.S;
   let i = 0; marcos.forEach((m, n) => { if (y >= m.y - (m.presa && n && marcos[n - 1].presa ? 0 : n ? H * .55 : 0)) i = n; });
   const a = marcos[i], b = marcos[i + 1];
   progReal = clamp((y - a.y) / Math.max(1, a.fim - a.y));
   hora = b ? lerp(a.h, b.h, suave(.5, 1, progReal)) : a.h;
+  raiz.classList.toggle("corre", a.nome === "duvidas" || a.nome === "fim" && scrollY < a.y - 8);
   if (a.nome === "duvidas") hora = lerp(a.h, 30, suave(.35, 1, progReal));
   if (a.nome !== cenaViva || !viva) {
     const saiu = cenaViva; cenaViva = a.nome; segura = 0; clearTimeout(fecha); if (viva) { const v = viva; v.classList.remove("on", "bum"); v.classList.add("sai"); clearTimeout(v.fimSaida); v.fimSaida = setTimeout(() => v.classList.remove("sai"), 640); }
@@ -301,7 +344,6 @@ function rola() {
     if (cenaViva === "media") { faixa = 0; letra(0); }
     if (cenaViva === "peso") conta0();
     bateu = false; engoliu = false; soltos.forEach(s => { s.comido = false; s.e.style.opacity = 0; });
-    raiz.classList.toggle("corre", cenaViva === "duvidas");
     if (["orb", "media", "telas"].includes(cenaViva)) carregaRoda();
     cena();
     if (!segura && !baixando) vai(daHora());
@@ -319,11 +361,11 @@ function cena() {
     }
   } else if (olhosIlha.pose === "marra") reage("aberto");
   if (cenaViva === "dia") {
-    const L = innerWidth / 100, A = innerHeight / 100, pe = innerWidth <= 640; let faltam = 0;
+    const L = innerWidth / 100, A = vis.justa ? marDa("dia") * .0086 : innerHeight / 100, pe = innerWidth <= 640; let faltam = 0;
     soltos.forEach((s, i) => {
       const q = calmo.matches ? 1 : clamp((prog - .1 - i * .038) / .2), f = q * q * q, chega = calmo.matches ? 1 : 1;
       const giro = (1 - f) * s.r + f * s.r * 9, x = s.x * L * (pe ? .78 : 1) * (1 - f), yy = s.y * A * (1 - f) - Math.sin(q * Math.PI) * 60;
-      s.e.style.transform = `translate(-50%,0) translate(${(x + rato.x * s.x * .5).toFixed(1)}px,${(yy + rato.y * s.y * .5).toFixed(1)}px) rotate(${giro.toFixed(1)}deg) scale(${(1 - f * .85).toFixed(3)})`;
+      s.e.style.transform = `translate(-50%,0) translate(${(x + rato.x * s.x * .5).toFixed(1)}px,${Math.max(vis.pe ? 82 - marDa("dia") * .54 : -9999, yy + rato.y * s.y * .5).toFixed(1)}px) rotate(${giro.toFixed(1)}deg) scale(${(1 - f * .85).toFixed(3)})`;
       s.e.style.opacity = q >= 1 ? 0 : chega;
       if (q < 1) faltam++;
       const comido = q >= 1;
@@ -377,15 +419,15 @@ const mon = document.createElement("canvas"), mc = mon.getContext("2d");
 const obra = { z: 0, queda: 0, vq: 0, chave: "", nome: "", sobe: 0, v: 0, luz: 0, w: 1, h: .4, a: 1, suja: true };
 const pilares = [0, 0, 0, 0];
 function pedeObra() {
-  const pe = innerWidth / innerHeight < .8;
+  const pe = vis.pe;
   switch (cenaViva) {
-    case "abre": return { nome: "A ILHA", h: pe ? .3 : .42, luz: 0 };
-    case "foco": { const s = Math.round(1500 * (1 - suave(.08, .92, prog))); return { nome: `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`, fixo: "tempo", h: pe ? .22 : .33, luz: 0 }; }
+    case "abre": return { nome: "A ILHA", h: pe ? .36 : .42, luz: 0 };
+    case "foco": { const s = Math.round(1500 * (1 - suave(.08, .92, prog))); return { nome: `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`, fixo: "tempo", h: pe ? .28 : .33, luz: 0 }; }
     case "mixer": if (fones) return { nome: "SHHH", h: pe ? .2 : .26, luz: 1 };
-      return { nome: "pilares", fixo: "pilares", h: pe ? .22 : .30, luz: 1 };
-    case "media": return { nome: VERSO[versoVivo], h: pe ? .2 : .32, luz: 1 };
-    case "cores": return { nome: nomeCor, h: pe ? .2 : .36, luz: 1 };
-    case "fim": return { nome: "É SUA", h: pe ? .24 : .38, luz: 0 };
+      return { nome: "pilares", fixo: "pilares", h: pe ? .28 : .30, luz: 1 };
+    case "media": return { nome: VERSO[versoVivo], h: pe ? .27 : .32, luz: 1 };
+    case "cores": return { nome: nomeCor, h: pe ? .3 : .36, luz: 1 };
+    case "fim": return { nome: "É SUA", h: pe ? .3 : .38, luz: 0 };
   }
   return null;
 }
@@ -427,7 +469,7 @@ function obras(dt) {
     if (q && intro.fase > 1) agito(.5, .34, 1.3);
   }
   if (q && chave === obra.chave) {
-    obra.h = q.h; obra.luz = q.luz;
+    obra.h = vis.justa ? Math.min(q.h, Math.max(.05, (marDa(cenaViva) - tetoDa() - 16) / vis.A)) : q.h; obra.luz = q.luz;
     const c = q.nome + (q.luz ? acento.map(Math.round) : "");
     if (c !== obra.nome || q.nome === "pilares") { obra.nome = c; pinta3(q.nome, q.luz, tempo); obra.suja = true; }
   }
@@ -462,9 +504,9 @@ const luzes = tc && {
 function carimbo(m, x, y, rx, ry = rx, a = 1) { if (a > .004 && rx > 0) { tc.globalAlpha = Math.min(1, a); tc.drawImage(m, x - rx, y - ry, rx * 2, ry * 2); } }
 const palco = { L: 0, A: 0, S: 1, x: 0, y: 32, rx: 0, ry: 0, sk: 0, mar: 0 };
 function armaPalco() {
-  const d = Math.min(devicePixelRatio || 1, 1.5), L = innerWidth, A = innerHeight, pe = L / A < .8;
+  const d = Math.min(devicePixelRatio || 1, vis.pe ? 2 : 1.5), { L, A, pe } = vis;
   tela.width = L * d; tela.height = A * d; tc.setTransform(d, 0, 0, d, 0, 0);
-  Object.assign(palco, { L, A, x: L / 2, S: clamp(Math.min(L / 620, A / 420), .85, 2.3), rx: Math.min(L * (pe ? .3 : .34), 620), ry: A * .27, sk: pe ? .16 : .28, mar: A * (1 - (pe ? .4 : .36)) });
+  Object.assign(palco, { L, A, x: L / 2, S: clamp(Math.min(L / 620, A / 420), .85, 2.3), rx: Math.min(L * (pe ? .3 : .34), 620), ry: Math.min(A * .27, marDa("abre") * .44), sk: pe ? .16 : .28, mar: marDa("abre") });
 }
 /* t de 0 a 1. Um terço de volta para chegar de fora da tela (passa por trás da bolinha) e a volta inteira até a batida. */
 function pose(t) {
@@ -605,7 +647,8 @@ function passoIntro(dt, passou) {
       if (naAbre) { forma.y.s -= 420; reage("arregalado", 700); ceu.classList.remove("treme"); void ceu.offsetWidth; ceu.classList.add("treme"); }
     }
   }
-  if (intro.fase === 3 && intro.t > intro.t3 + 1.7) { intro.fase = 4; if (naAbre && estado === "pilula") abre(3000); }
+  // Na tela justa a ilha aberta taparia as letras: ela espera o toque.
+  if (intro.fase === 3 && intro.t > intro.t3 + 1.7) { intro.fase = 4; if (naAbre && estado === "pilula" && !vis.justa) abre(3000); }
   if (intro.fase === 4 || !naAbre && intro.fase > 1) { intro.fase = 9; tela.remove(); return; }
   tc.clearRect(0, 0, palco.L, palco.A);
   // Estrelas de reserva enquanto o céu de verdade não chega.
@@ -617,8 +660,7 @@ function passoIntro(dt, passou) {
 function pula() { if (intro.fase === 0) { intro.pronta = true; intro.t = Math.max(intro.t, intro.voo); acorda(); } }
 if (tela) {
   tela.id = "cometa"; tela.setAttribute("aria-hidden", "true"); document.body.append(tela); raiz.classList.add("antes"); armaPalco();
-  addEventListener("resize", () => intro.fase < 5 && armaPalco());
-  for (const e of ["wheel", "touchmove", "keydown", "pointerdown"]) addEventListener(e, pula, { passive: true });
+    for (const e of ["wheel", "touchmove", "keydown", "pointerdown"]) addEventListener(e, pula, { passive: true });
   addEventListener("scroll", () => scrollY > 30 && pula(), { passive: true });
 }
 
@@ -789,24 +831,38 @@ function monta() {
   };
   olha();
 }
-let nitidez = Math.min(devicePixelRatio || 1, 1.25);
-function telaCheia() { const pe = innerWidth / innerHeight < .8; mon.width = pe ? 1024 : 1800; mon.height = pe ? 512 : 560; obra.nome = ""; ceu.width = Math.round(innerWidth * nitidez); ceu.height = Math.round(innerHeight * nitidez); gl?.viewport(0, 0, ceu.width, ceu.height); }
+// Celular tem tela densa e pequena: 2x fica nítido e ainda desenha menos pontos que um monitor.
+let nitidez = Math.min(devicePixelRatio || 1, vis.pe || vis.justa ? 2 : 1.25);
+const piso = Math.min(devicePixelRatio || 1, vis.pe || vis.justa ? 1.5 : .9);
+function telaCheia() {
+  const [w, h] = vis.pe ? [1536, 768] : [1800, 560];
+  if (mon.width !== w) { mon.width = w; mon.height = h; obra.nome = ""; }
+  ceu.width = Math.round(vis.L * nitidez); ceu.height = Math.round(vis.A * nitidez); gl?.viewport(0, 0, ceu.width, ceu.height);
+  if (U) desenhaCeu(horaVista);   // mudar o tamanho apaga o canvas: redesenha no mesmo quadro
+}
 ceu.addEventListener("webglcontextlost", e => { e.preventDefault(); U = null; });
 ceu.addEventListener("webglcontextrestored", () => { monta(); acorda(); });
 
-let revolto = 0, tempoMar = 20, faseOrb = 9, ratoV = 0, ceuEm = -9, fundoEm = "", tempo = 20, vozVista = 0;
+let revolto = 0, tempoMar = 20, faseOrb = 9, ratoV = 0, ceuEm = -9, zEm = 0, fundoEm = "", tempo = 20, vozVista = 0;
 const caixaOrb = $("#orb-olhos"), horas = $$(".hora"), tema = $("meta[name=theme-color]");
 function desenhaCeu(h) {
   paleta(h);
   const noite = suave(18.2, 20.4, h) * (1 - suave(28.6, 29.9, h)) + 1 - suave(3.6, 5.7, h), orb = suave(17.35, 17.95, h) * (1 - suave(18.9, 19.9, h));
-  const L = innerWidth / innerHeight, estreito = L < .8, baixa = !estreito && innerHeight < 830;
+  const L = vis.L / vis.A, estreito = vis.pe, baixa = !estreito && innerHeight < 830;
   // O sol nasce à esquerda e se põe no meio, onde vira o Orb; o da manhã seguinte nasce outra vez à esquerda.
   const madruga = h > 27, k = h < 7 ? [[4, .5, .1], [7, .5, .6]] : null;
   const via = madruga ? [[28.6, .5, .12], [31, .5, .6]] : k || [[7, .5, .6], [8.6, .3, .74], [12, .34, .84], [15.3, .7, .66], [17.6, .5, estreito ? .645 : baixa ? .65 : .60], [30, .5, estreito ? .645 : baixa ? .65 : .60]];
   let n0 = 0; while (n0 < via.length - 2 && via[n0 + 1][0] < h) n0++;
   const [ha, xa, ya] = via[n0], [hb, xb, yb] = via[n0 + 1], tt = suave(ha, hb, h);
-  const sx = lerp(xa, xb, tt), sy = lerp(ya, yb, tt) - (madruga ? 0 : suave(18.9, 20, h) * .7);
-  const r = lerp(estreito ? .07 : .12 - .045 * suave(7.2, 9, h) * (madruga ? 0 : 1), estreito ? .078 : baixa ? .09 : .112, orb), Z = estreito ? .4 : .36;
+  const sx = lerp(xa, xb, tt), Z = vis.Z; let sy = lerp(ya, yb, tt), rOrb = estreito ? .078 : baixa ? .09 : .112;
+  if (vis.justa) {
+    // O sol acompanha a linha do mar; o Orb fica no meio do vão entre a ilha e a água.
+    const b = estreito ? .4 : .36, teto = 14 + paineis.orb.offsetHeight * escala, chao = marDa("orb") - (estreito ? 0 : 26), vao = Math.max(40, chao - teto);
+    sy = Z + (sy - b) * (1 - Z) / (1 - b); rOrb = Math.min(estreito ? .085 : .12, vao / 2 / 1.3 / vis.A);
+    if (!madruga) sy = lerp(sy, 1 - (teto + vao / 2) / vis.A, suave(16.2, 17.6, h));
+  }
+  sy -= madruga ? 0 : suave(18.9, 20, h) * .7;
+  const r = lerp(estreito ? .07 : .12 - .045 * suave(7.2, 9, h) * (madruga ? 0 : 1), rOrb, orb);
   const lm = Math.min(L * .95, obra.h * mon.width / mon.height), hm = Math.min(obra.h, lm * mon.height / mon.width * (estreito ? 1.35 : 1));
   if (U) {
     if (obra.suja) { obra.suja = false; gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, mon); }
@@ -821,16 +877,16 @@ function desenhaCeu(h) {
       gl.uniform3f(u.O, clamp(obra.sobe, 0, 1.06), obra.luz, obra.a); gl.uniform4f(u.Q, .5 - ratoV * .022, obra.queda, lm * obra.zoom, hm * obra.zoom);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     });
-  } else if (Math.abs(h - ceuEm) > .03 || h === hora) {
-    ceuEm = h;
+  } else if (Math.abs(h - ceuEm) > .03 || h === hora || Math.abs(Z - zEm) > .002) {
+    ceuEm = h; zEm = Z;
     const c = i => `rgb(${[0, 1, 2].map(k => Math.round(cor[i * 3 + k] * 255)).join(" ")})`;
-    const fundo = `linear-gradient(${c(0)},${c(1)} 64%,${c(2)} 64%,${c(3)}) fixed`;
+    const fundo = `linear-gradient(${c(0)},${c(1)} ${((1 - Z) * 100).toFixed(1)}%,${c(2)} ${((1 - Z) * 100).toFixed(1)}%,${c(3)}) fixed`;
     if (fundo !== fundoEm) raiz.style.background = fundoEm = fundo;
   }
-  const lado = r * innerHeight * 1.62;
+  const lado = r * vis.A * 1.62;
   raiz.classList.toggle("sem-gl", !U && !preparando);
   caixaOrb.style.opacity = suave(.75, 1, orb); caixaOrb.classList.toggle("bola", !U && !preparando);
-  caixaOrb.style.transform = `translate(${sx * innerWidth - 50}px,${(1 - sy) * innerHeight - 26}px) scale(${lado / 100})`;
+  caixaOrb.style.transform = `translate(${sx * innerWidth - 50}px,${(1 - sy) * vis.A - 26}px) scale(${lado / 100})`;
   return orb;
 }
 let horaEscrita = "";
@@ -842,16 +898,34 @@ function escreveHora(h) {
 }
 
 /* ---------- Um relógio só para tudo ---------- */
-let pedido = 0, antes = 0, quieto = 0, lento = 0, medidos = 0, fracas = 0;
+let pedido = 0, antes = 0, quieto = 0, fracas = 0;
 function acorda() { quieto = 0; if (!pedido && !document.hidden) { antes = 0; pedido = requestAnimationFrame(quadro); } }
 let desenhou = 0;
+/* Máquina fraca: menos pontos no céu, até um piso que ainda é nítido. Se baixar não acelerou, o limite é do aparelho
+   (economia de bateria trava em 30 quadros): devolve a nitidez e para de mexer. */
+const tempos = []; let prova = null, assentou = false;
+function adapta(passou) {
+  if (assentou || tempos.push(passou) < 50) return;
+  const m = tempos.sort((a, b) => a - b)[25]; tempos.length = 0;
+  if (prova) {
+    if (m > prova.m * .87) { if (m > .05) return semCeu(); nitidez = prova.n; assentou = true; telaCheia(); }
+    prova = null;
+  } else if (m < .026) fracas = 0;
+  else if (++fracas > 1) {
+    fracas = 0;
+    if (nitidez > piso) { prova = { m, n: nitidez }; nitidez = Math.max(piso, nitidez * .78); telaCheia(); } else if (m > .05) semCeu(); else assentou = true;
+  }
+}
+function semCeu() { U = null; assentou = true; ceu.width = ceu.height = 1; ceu.style.visibility = "hidden"; }
 function quadro(agoraMs) {
   pedido = -1;   // ocupado: um acorda() vindo daqui de dentro não pode abrir um segundo relógio
   const passou = antes ? (agoraMs - antes) / 1000 : .016, dt = Math.min(.05, passou); antes = agoraMs;
   const mexe = molas(dt), meta = intro.fase === 0 ? 3 : hora, dif = meta - horaVista;
   horaVista = calmo.matches || Math.abs(dif) < .0015 ? meta : horaVista + dif * (1 - Math.exp(-dt * (horaVista < 6.9 ? 1.7 : 5.5)));
   if (prog !== progReal) { prog = calmo.matches || Math.abs(progReal - prog) < .0004 ? progReal : prog + (progReal - prog) * (1 - Math.exp(-dt * 7.5)); cena(); }
-  const andando = horaVista !== meta || mexe;
+  const zMeta = vis.zc[cenaViva] ?? vis.Z, sobeMar = Math.abs(zMeta - vis.Z) > .0008;
+  vis.Z = calmo.matches || !sobeMar ? zMeta : vis.Z + (zMeta - vis.Z) * (1 - Math.exp(-dt * 5));
+  const andando = horaVista !== meta || mexe || sobeMar;
   if (!calmo.matches) {
     // As barrinhas do app: sobem depressa, caem devagar (Ui/EqBars.cs).
     if (estado === "pilula") for (let i = 0; i < 5; i++) { const a = .3 + .7 * Math.pow(.5 + .5 * Math.sin(tempo * (3.1 + i * .9) + i * 1.7), 1.6) * (.6 + .4 * Math.sin(tempo * 1.3 + i)); nivel[i] += (a - nivel[i]) * (1 - Math.pow(a > nivel[i] ? .0004 : .07, dt)); espectro[i].style.setProperty("--a", nivel[i].toFixed(3)); }
@@ -873,8 +947,7 @@ function quadro(agoraMs) {
     desenhou = agoraMs; const orb = desenhaCeu(horaVista); escreveHora(horaVista);
     if (orb > 0 && !calmo.matches) olhosOrb.passo(dt);
   }
-  // Máquina fraca: menos pontos no céu e, se ainda não der, o céu desenhado só com CSS.
-  if (U && passou < .8) { lento += passou > .024 ? 1 : 0; if (++medidos === 45) { fracas = lento > 22 ? fracas + 1 : 0; if (fracas > 1) { fracas = 0; if (nitidez > .5) { nitidez *= .65; telaCheia(); } else { U = null; ceu.width = ceu.height = 1; ceu.style.visibility = "hidden"; } } lento = medidos = 0; } }
+  if (U && passou < .8 && intro.fase === 9 && agoraMs - prontoEm > 3500) adapta(passou);
   pedido = !document.hidden && (!calmo.matches || andando || quieto++ < 4) ? requestAnimationFrame(quadro) : 0;
 }
 /* ---------- Partida: noite e mar vazio, até o cometa bater ---------- */
@@ -884,16 +957,16 @@ if (!U && !preparando) {
   // Sem placa de vídeo o cometa sairia arrastado: a ilha já começa no lugar.
   if (tela) { intro.fase = 9; tela.remove(); raiz.classList.remove("antes"); }
 }
- telaCheia(); mapeia(); vai("pilula"); mede(); letra(0);
+ vai("pilula"); mede(); mapeia(); vis.Z = vis.zc.abre; telaCheia(); if (intro.fase === 0) armaPalco(); letra(0);
 rola();
 if (intro.fase === 0) { horaVista = 3; if (cenaViva === "abre") viva.classList.remove("on"); } else horaVista = hora;
 desenhaCeu(horaVista); escreveHora(horaVista);
 (document.fonts?.load('800 100px "Funnel Display"', "A ILHA") ?? Promise.resolve()).catch(() => {}).then(() => {
-  obra.nome = ""; mapeia(); rola();
+  obra.nome = ""; mapeia(); if (cenaViva === "abre") vis.Z = vis.zc.abre; if (intro.fase === 0) armaPalco(); rola();
   intro.pronta = true; acorda();
 });
 addEventListener("scroll", rola, { passive: true });
-addEventListener("resize", () => { telaCheia(); mapeia(); rola(); mede(); posiciona(); });
+addEventListener("resize", () => { if (!medeTela()) return; mede(); mapeia(); telaCheia(); if (intro.fase < 5) armaPalco(); rola(); posiciona(); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) { cancelAnimationFrame(pedido); pedido = 0; } else acorda(); });
 calmo.addEventListener("change", acorda);
 new ResizeObserver(() => { mapeia(); }).observe($("main"));

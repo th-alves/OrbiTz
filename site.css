@@ -7,7 +7,7 @@
 :root{
   --tinta:#fff;               /* o texto mora no mar, que é sempre fundo */
   --contra:#081226;
-  --mola:linear(0.000,0.024,0.086,0.173,0.275,0.383,0.491,0.594,0.688,0.772,0.844,0.905,0.953,0.992,1.020,1.040,1.053,1.061,1.063,1.062,1.059,1.053,1.047,1.040,1.033,1.027,1.021,1.015,1.011,1.007,1.003,1.001,0.999,0.998,0.997,0.996,0.996,0.996,0.996,0.997,1);
+  --mola:cubic-bezier(.2,1.25,.4,1);--mola-fina:linear(0.000,0.024,0.086,0.173,0.275,0.383,0.491,0.594,0.688,0.772,0.844,0.905,0.953,0.992,1.020,1.040,1.053,1.061,1.063,1.062,1.059,1.053,1.047,1.040,1.033,1.027,1.021,1.015,1.011,1.007,1.003,1.001,0.999,0.998,0.997,0.996,0.996,0.996,0.996,0.997,1);
   --acento:#a5f52b;
   --casco:#0c0d12;
   --sai:cubic-bezier(.16,1,.3,1);
@@ -15,6 +15,7 @@
 }
 html{color-scheme:dark}
 
+@supports (transition-timing-function:linear(0,1)){:root{--mola:var(--mola-fina)}}
 *,*::before,*::after{box-sizing:border-box}
 html{scroll-behavior:smooth;background:#0b2f66;-webkit-text-size-adjust:100%}
 body{margin:0;color:var(--tinta);font:400 clamp(17px,1.1vw + 4px,20px)/1.55 "Funnel Sans","Segoe UI",sans-serif;overflow-x:clip;transition:color .35s;-webkit-font-smoothing:antialiased}
@@ -30,10 +31,10 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .pular{position:fixed;left:16px;top:-80px;z-index:20;background:var(--tinta);color:var(--contra);padding:12px 18px;border-radius:999px}
 .pular:focus{top:16px}
 
-#ceu,#brilho{position:fixed;inset:0;width:100%;height:100%;z-index:-2;pointer-events:none}
+#ceu,#brilho{position:fixed;inset:0 0 auto;width:100%;height:100vh;height:100lvh;z-index:-2;pointer-events:none}
 #ceu{transition:opacity .5s;background:linear-gradient(#2a63c9,#ffd9b0 64%,#3c6fb8 64%,#0b2f66)}
 #brilho{z-index:30;background:#02030a;opacity:0;transition:opacity .9s var(--sai)}
-#cometa{position:fixed;inset:0;width:100%;height:100%;z-index:9;pointer-events:none}
+#cometa{position:fixed;inset:0 0 auto;width:100%;height:100vh;height:100lvh;z-index:9;pointer-events:none}
 .antes #ilha{opacity:0;pointer-events:none}
 #orb-olhos{position:fixed;left:0;top:0;z-index:-1;width:100px;pointer-events:none;opacity:0;will-change:transform}
 #orb-olhos svg{display:block;width:100%;overflow:visible;filter:drop-shadow(0 0 3px color-mix(in srgb,var(--acento) 70%,transparent))}
@@ -181,7 +182,7 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 /* Cenas: presas na tela, uma por cima da outra; só a da vez aparece. */
 .cena{position:relative;height:var(--d);pointer-events:none}
 .js .cena+.cena{margin-top:-100svh}
-.palco{position:sticky;top:0;height:100svh;overflow:clip}
+.palco{position:sticky;top:0;height:100vh;height:100svh;overflow:clip}
 .js .palco{opacity:0;transition:opacity .45s ease}.js .on>.palco{opacity:1}
 .on :is(a,button,input,label){pointer-events:auto}
 .copia{position:absolute;inset:auto var(--margem) max(26px,5.5svh);display:grid;grid-template-columns:1.5fr 1fr;gap:20px clamp(24px,6vw,110px);align-items:end}
@@ -189,11 +190,11 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 .copia.inverte{grid-template-columns:1fr 1.5fr}.inverte h2{order:2;text-align:right;justify-self:end}
 .copia.meio{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center;gap:18px}
 .copia .nota,.nota{font-size:.92em}
-.monumento{position:absolute;inset:auto 0 36svh;text-align:center;font:800 min(24vw,46svh)/.74 "Funnel Display",sans-serif;letter-spacing:-.03em;color:#0a0b10;visibility:hidden}
+.monumento{position:absolute;inset:auto 0 calc(100svh - var(--mar,64svh));text-align:center;font:800 min(24vw,46svh)/.74 "Funnel Display",sans-serif;letter-spacing:-.03em;color:#0a0b10;visibility:hidden}
 .sem-gl .monumento{visibility:visible}
 .acoes{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:12px 26px}
 [hidden]{display:none!important}
-.ver{min-height:48px;font:600 1.05rem "Funnel Display",sans-serif;text-decoration:underline;text-underline-offset:.3em;text-decoration-thickness:1.5px}
+.ver{display:inline-flex;align-items:center;min-height:48px;font:600 1.05rem "Funnel Display",sans-serif;text-decoration:underline;text-underline-offset:.3em;text-decoration-thickness:1.5px}
 
 /* Existem ilhas */
 .outras i{position:absolute;left:calc(50% + var(--x)*1vw);top:calc(38% + var(--y)*1vh);width:calc(118px*var(--t));height:calc(33px*var(--t));margin:-17px -59px;border-radius:99px;background:#8d95a3;opacity:0;scale:.3;transition:transform .5s ease-in,opacity .3s,scale .5s;animation:boiam 5s ease-in-out calc(var(--a)*-5s) infinite}
@@ -277,14 +278,29 @@ footer nav{display:flex;flex-wrap:wrap;gap:0 26px}footer a{display:inline-block;
   .numeros{grid-template-columns:1fr;gap:22px;inset-block-end:19svh}.numeros dd{font-size:clamp(4rem,12svh,8rem)}.numeros dt{margin-top:8px}.titulo.alto{inset-block-start:12svh}
 }
 @media (max-width:640px){
-  .topo{padding-inline:14px;transition:opacity .25s,visibility 0s}.marca{font-size:.98rem}.topo .botao{padding:0 14px;font-size:.92rem}
+  .topo{padding:10px 14px;transition:opacity .25s,visibility 0s}.marca{font-size:clamp(.78rem,3.7vw,.98rem)}.topo .botao{padding:0 14px;font-size:.92rem}
   body:has(#ilha:not([data-estado=pilula])) .topo{opacity:0;visibility:hidden;transition:opacity .15s,visibility 0s .15s}
-  .copia{gap:12px}.copia p{font-size:1.02em}h2{font-size:clamp(2.3rem,11vw,3.4rem)}.ego h2{font-size:13.2vw}h1{font-size:1.95rem}
-  .pedidos{gap:7px}.pedidos button{min-height:44px;padding:0 14px;font-size:.92rem}.copia .nota{font-size:.86em}
-  .solto{height:48px;margin-top:-24px;font-size:13px;border-radius:16px;padding:0 14px 0 11px;gap:8px}.solto .capa{width:28px;height:28px;border-radius:8px}.solto .ico{width:19px;height:19px}
-  .outras i{zoom:.62;left:calc(50% + var(--x)*1.6vw);top:calc(34% + var(--y)*1.25vh)}.outras i:nth-child(n+16){display:none}
-  .nomes{display:none}.titulo{font-size:2.3rem;inset-inline:20px}.opcoes{gap:4px 18px}.opcoes i{width:30px;height:30px}.cores label{gap:12px;min-height:44px;font-size:.95rem}
-  footer{justify-content:center;font-size:.86rem}footer nav{gap:0 18px}
+  .copia{gap:10px;inset:auto 20px 22px}.copia p{font-size:1rem;line-height:1.45}h2{font-size:clamp(2.1rem,10.4vw,3.2rem)}.ego h2{font-size:13.2vw}h1{font-size:clamp(1.8rem,8.6vw,2.4rem)}
+  .copia .resumo{margin-top:0}.acoes{flex-direction:column;gap:4px}.botao{min-height:54px}.ver{min-height:44px;font-size:1rem}
+  [data-cena=orb] h2{font-size:clamp(2.1rem,10.4vw,3.2rem)}[data-cena=orb] .copia{gap:10px}
+  /* O texto fica sobre a água clara: um véu macio garante a leitura. */
+  .copia{isolation:isolate}.copia::before{content:"";position:absolute;inset:-34px -20px -90px;z-index:-1;pointer-events:none;background:linear-gradient(transparent,rgb(4 14 44/.5) 60px,rgb(4 14 44/.42));opacity:0;transition:opacity .5s}.on .copia::before{opacity:1}
+  /* Pedidos numa fila que corre com o dedo, de ponta a ponta da tela. */
+  .pedidos{flex-wrap:nowrap;justify-content:flex-start;gap:8px;width:100vw;margin-inline:-20px;padding:2px 20px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;scroll-snap-type:x proximity;scroll-padding-inline:20px}.pedidos::-webkit-scrollbar{display:none}
+  .pedidos button{flex:none;scroll-snap-align:start;min-height:46px;padding:0 16px;font-size:.96rem;pointer-events:auto}.on .pedidos{pointer-events:auto}
+  .copia .nota{font-size:.88rem;line-height:1.4}
+  .solto{top:calc(var(--mar,60svh)*.54);height:48px;margin-top:-24px;font-size:13px;border-radius:16px;padding:0 14px 0 11px;gap:8px}.solto .capa{width:28px;height:28px;border-radius:8px}.solto .ico{width:19px;height:19px}
+  .outras i{zoom:.62;left:calc(50% + var(--x)*1.6vw);top:calc(var(--mar,60svh)*.55 + var(--y)*var(--mar,60svh)*.0125)}.outras i:nth-child(n+16){display:none}
+  .nomes{display:none}.titulo{font-size:clamp(2.1rem,10.4vw,3.2rem);inset:66px 20px auto}
+  /* As telas giram na vertical, como um tambor: cabem três e a do meio usa a largura toda. */
+  .roda{--l:min(93vw,520px,var(--cabe,53svh));perspective:calc(var(--l)*3.2);perspective-origin:50% var(--meio,45%)}
+  .anel{top:var(--meio,45%);transform:translateZ(calc(var(--l)*-.56)) rotateX(calc(var(--g,0deg)*-1))}
+  .anel img{transform:rotateX(calc(var(--i)*-40deg)) translateZ(calc(var(--l)*.56))}
+  /* O nome da cor já aparece gigante no mar: aqui bastam as bolinhas. */
+  .escolhas{gap:14px;flex-direction:column}.opcoes{gap:6px;flex-wrap:nowrap}.opcoes label{font-size:0;gap:0;width:54px;min-height:54px;justify-content:center}.opcoes i{width:36px;height:36px}.estilos label{font-size:.98rem;min-height:46px}
+  footer{justify-content:center;font-size:.88rem;line-height:1.3}footer nav{gap:0 20px}footer a{padding:12px 0}.fim .copia{inset-block-end:8px;gap:8px}.fim h2{font-size:clamp(1.7rem,8vw,2.3rem)}
+  [data-cena=peso] .palco{display:flex;flex-direction:column;justify-content:space-evenly;padding:64px 20px 14px}[data-cena=peso] .palco>*{position:static}.numeros{gap:clamp(10px,2.6svh,26px)}.numeros dd{font-size:clamp(3.6rem,13svh,7rem)}.numeros dt{font-size:1.02rem;margin-top:6px}.medido{font-size:.92rem}
+  .duvidas{padding-block:100px 45svh}summary{font-size:1.18rem;min-height:68px}details p{padding-right:10px}
   .inicio{width:356px;height:212px;padding:16px 18px}
   .cartoes{grid-template-columns:1.25fr 1fr;height:150px;gap:14px 0}
   .c:nth-child(3){padding-left:0;border:0;flex-direction:row;flex-wrap:wrap;gap:2px 10px;justify-content:flex-start}.c:nth-child(3) small{width:100%}
@@ -295,8 +311,17 @@ footer nav{display:flex;flex-wrap:wrap;gap:0 26px}footer a{display:inline-block;
   .orb.painel{width:356px;padding-inline:18px}.voz{inset-inline:26px}
   .media{width:356px;gap:16px;padding:18px}.disco{width:104px;height:104px}.disco i{width:54px;height:54px}.letra p{font-size:14px}
 }
-@media (max-height:830px) and (min-width:641px){[data-cena=orb] .copia{gap:9px;inset-block-end:2.5svh}[data-cena=orb] h2{font-size:3rem}[data-cena=orb] .copia p{font-size:1em;max-width:46em}.pedidos button{min-height:42px}}
-@media (max-height:700px) and (min-width:641px){h2{font-size:clamp(2rem,4.8vw,3.6rem)}.ego h2{font-size:7vw}.copia{gap:12px 60px}.numeros dd{font-size:9vw}.nomes{display:none}}
+@media (max-width:345px){[data-cena=peso] h2{font-size:1.6rem}.topo{padding-inline:12px}.numeros dd{font-size:3.3rem}}
+/* Celular deitado */
+@media (max-height:560px) and (min-width:641px){
+  .topo{padding-block:6px}.copia,.copia.inverte{inset-block-end:12px;gap:8px 40px}h1,h2,.fim h2,[data-cena=orb] h2{font-size:1.9rem}.ego h2{font-size:3.4rem}.copia p{font-size:.95rem;line-height:1.4}
+  .copia .resumo,.nomes,[data-cena=orb] .nota,[data-cena=orb] .copia p,[data-cena=telas] .nota{display:none!important}.copia p{max-width:none}
+  .pedidos{flex-wrap:nowrap!important;justify-content:flex-start;width:100vw;max-width:none;margin-inline:calc(var(--margem)*-1);padding:2px var(--margem);overflow-x:auto;scrollbar-width:none}.pedidos::-webkit-scrollbar{display:none}.pedidos button{flex:none}.on .pedidos{pointer-events:auto}.botao{min-height:46px}.pedidos button,.cores label{min-height:40px;font-size:.92rem}.pedidos{gap:6px}
+  .titulo,.titulo.alto{font-size:1.8rem;inset-block-start:54px}.roda{--l:min(52vw,96svh)}.anel{top:var(--meio,46%)}.legenda .nome{font-size:1.5rem}
+  .numeros{inset-block-end:21svh;grid-template-columns:1fr 1.5fr 1fr}.numeros dd{font-size:5rem}.numeros dt{margin-top:4px;font-size:1rem}.medido{inset-block-end:10px;font-size:.9rem}.fim .copia{inset-block-end:4px;gap:4px}.fim footer{font-size:.85rem}
+}
+@media (max-height:830px) and (min-height:561px) and (min-width:641px){[data-cena=orb] .copia{gap:9px;inset-block-end:2.5svh}[data-cena=orb] h2{font-size:3rem}[data-cena=orb] .copia p{font-size:1em;max-width:46em}.pedidos button{min-height:42px}}
+@media (max-height:700px) and (min-height:561px) and (min-width:641px){h2{font-size:clamp(2rem,4.8vw,3.6rem)}.ego h2{font-size:7vw}.copia{gap:12px 60px}.numeros dd{font-size:9vw}.nomes{display:none}}
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
   *,*::before,*::after{animation:none!important}
