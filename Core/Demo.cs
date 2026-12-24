@@ -66,7 +66,7 @@ static class Demo
         Svc.Calendar.AddLocal(new CalEvent { Title = "Reunião de equipe", Start = now.Date.AddHours(14.5), End = now.Date.AddHours(15.5), Location = "Sala 2" });
         Svc.Calendar.AddLocal(new CalEvent { Title = "Dentista", Start = now.Date.AddDays(1).AddHours(10), End = now.Date.AddDays(1).AddHours(11) });
 
-        Svc.Orb.Fixture("diminuir o brilho do segundo monitor", "Brilho em 35%", "Tela interna");
+        Svc.Orb.Fixture("diminuir o brilho do segundo monitor", "Brilho em 35%", "AOC 27G2");
         Svc.Orb.Fixture("manda um oi pra Marina no whatsapp", "Mensagem enviada para Marina Costa", "Enviei \"Oi\" para Marina Costa.", sent: true);
         foreach (string path in new[] { @"C:\Exemplos\Contrato de aluguel.pdf", @"C:\Exemplos\Captura de tela 2026-12-23.png", @"C:\Exemplos\Projeto TzOrbity" })
             Svc.Files.Items.Add(new TrayFile { Path = path });

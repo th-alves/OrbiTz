@@ -41,12 +41,14 @@ Add-Type -AssemblyName System.Drawing
 $assets = Join-Path $layout "Assets"
 New-Item -ItemType Directory -Force $assets | Out-Null
 $art = [System.Drawing.Image]::FromFile((Join-Path $PSScriptRoot "Assets\TzOrbity.png"))
+$mini = [System.Drawing.Image]::FromFile((Join-Path $PSScriptRoot "Assets\icon-mini.png"))     # o Tz maior no quadro: legível pequeno
 function Save-Logo([string]$name, [int]$size, [double]$fill) {
     $bmp = New-Object System.Drawing.Bitmap $size, $size
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.InterpolationMode = "HighQualityBicubic"; $g.PixelOffsetMode = "HighQuality"
     $side = $size * $fill
-    $g.DrawImage($art, [single](($size - $side) / 2), [single](($size - $side) / 2), [single]$side, [single]$side)
+    $from = if ($side -le 48) { $mini } else { $art }
+    $g.DrawImage($from, [single](($size - $side) / 2), [single](($size - $side) / 2), [single]$side, [single]$side)
     $g.Dispose()
     $bmp.Save((Join-Path $assets $name), [System.Drawing.Imaging.ImageFormat]::Png)
     $bmp.Dispose()
@@ -61,7 +63,7 @@ foreach ($size in 16, 24, 32, 48, 256) {
     Save-Logo "Square44x44Logo.targetsize-$size.png" $size 1
     Save-Logo "Square44x44Logo.targetsize-${size}_altform-unplated.png" $size 1
 }
-$art.Dispose()
+$art.Dispose(); $mini.Dispose()
 
 $manifest = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "Package\AppxManifest.xml"), [System.Text.Encoding]::UTF8)
 $manifest = $manifest.Replace('Version="0.0.0.0"', "Version=`"$version`"")

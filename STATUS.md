@@ -1063,3 +1063,11 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Versão 4.8.0 no `TzOrbity.csproj`** e em `Core/Changelog.cs`. Na Store o nome já está reservado, e o pacote usa a identidade nova.
 - ✅ **Verificado:** release montado sem envio, pacote MSIX montado e troca da 4.7.1 portátil pela 4.8.0 com o `Update.exe`.
 - ⚠️ **Não verificado:** a primeira abertura numa instalação real (cópia dos dados e início com o Windows, cobertos só pelos testes), o download pelo GitHub e o envio dos arquivos renomeados pelo `vpk upload`.
+
+## Etapa 121 — Marca nova e ajustes para a Store (4.8.1)
+
+- ✅ **Ícone e logo novos, com as artes do dono do projeto** (`Assets/marca/`). Até 48 px o Tz ocupa mais do quadro (`Assets/icon-mini.png`).
+- ✅ **Aviso sobre a IA (regra 11.16 da Store):** bandeira ao lado de cada resposta escrita por IA e botão em Configurações, "E aí, Orb". Abre uma issue; o texto da resposta não vai no endereço.
+- ✅ **Sem "Dynamic Island"** na descrição do pacote e do executável.
+- ✅ **Verificado:** 1666 testes, `--smoke` e o MSIX 4.8.1 montado.
+- ⚠️ **Não verificado:** o pacote instalado (a assinatura é da Store).

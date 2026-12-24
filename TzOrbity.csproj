@@ -10,10 +10,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>TzOrbity</AssemblyName>
     <RootNamespace>TzOrbity</RootNamespace>
-    <Version>4.8.0</Version>
+    <Version>4.8.1</Version>
     <Product>TzOrbity</Product>
     <AssemblyTitle>TzOrbity</AssemblyTitle>
-    <Description>Dynamic Island para Windows</Description>
+    <Description>Ilha dinâmica para Windows</Description>
     <Company>Thigas</Company>
     <Copyright>© 2026 Thigas</Copyright>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -68,6 +68,8 @@
     <Resource Include="Assets\TzOrbity.ico" />
     <!-- Logo real do app (a mesma arte do executável): barra de título, marca da sidebar e prévia da ilha. -->
     <Resource Include="Assets\icon-256.png" />
+    <!-- A mesma arte com o Tz maior no quadro: legível na barra de título e na barra de tarefas. -->
+    <Resource Include="Assets\icon-mini.png" />
   </ItemGroup>
 
   <ItemGroup>

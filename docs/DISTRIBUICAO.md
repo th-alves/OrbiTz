@@ -46,7 +46,7 @@ ilha), a migração deve ser feita **de uma vez**, não em paralelo:
 Até essa decisão, **não investir nos dois lados**: qualquer trabalho novo no Inbox deve assumir que
 notificações do sistema continuam indisponíveis.
 
-**Estado em 24/12/2026:** o app sai pelo Velopack (linha 4.8.0); o pacote MSIX é montado por `msix.ps1` e ainda não foi
+**Estado em 24/12/2026:** o app sai pelo Velopack (linha 4.8.1); o pacote MSIX é montado por `msix.ps1` e ainda não foi
 enviado à Store. Instalação/atualização/rollback em máquina limpa da linha 4.x ainda
 não foi validada (ver `docs/VELOPACK.md`).
 

@@ -835,6 +835,9 @@ public partial class App : Application
         if (Settings.Ephemeral && shot.Page is { } wanted) Settings.Current.Modules[wanted.Split('=')[0]] = true;
         // --demo: dados de mentira em todas as seções. --battery N|N+|none: nível (o + é "carregando") ou PC sem bateria.
         if (args.Contains("--demo")) Demo.Fill();
+        // --orb-answer: a conversa termina numa resposta escrita por uma IA, com o botão de avisar.
+        if (Settings.Ephemeral && args.Contains("--orb-answer"))
+            Svc.Orb.Fixture("por que o céu é azul?", "Orb", "Porque o ar espalha mais a luz azul do sol do que as outras cores, e ela chega aos seus olhos vinda de todos os lados.", generated: true);
         // --orb-topic N: o assunto aberto no cartão do Orb; com --demo, 7 é a pergunta de quem é.
         if (Array.IndexOf(args, "--orb-topic") is >= 0 and var ot && ot + 1 < args.Length && int.TryParse(args[ot + 1], out int topic)) { OrbPage.Topic = topic; if (args.Contains("--demo")) { Svc.Orb.Fixture("", "", ""); Svc.Orb.FixtureTopics(); if (topic == 7) { Svc.Orb.Fixture("manda um oi pra Marina", "Qual Marina?", "Achei mais de um no WhatsApp. Escolha na ilha."); Svc.Orb.Fixture(new OrbPending("Marina", "Oi", new[] { "Marina Costa", "Marina Trabalho", "Família da Marina" })); } } }
         int de = Array.IndexOf(args, "--orb-error");

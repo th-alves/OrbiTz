@@ -14,6 +14,8 @@ public sealed class OrbTurn(string you)
     internal long At = Environment.TickCount64;
     /// <summary>O que a IA respondeu a esta fala; null quando ela não passou pela IA.</summary>
     internal string? Answer;
+    /// <summary>O texto na tela foi escrito por uma IA: a conversa oferece avisar sobre ele.</summary>
+    public bool Generated { get; internal set; }
 }
 
 /// <summary>O que o Orb está fazendo, para o rosto e a aura da ilha.</summary>
@@ -124,10 +126,10 @@ public sealed class OrbService
     /// <summary>Harness (--orb-error): a página com o aviso, sem tocar no microfone.</summary>
     internal void Fixture((string Message, SpeechFix Fix) problem) { (Error, Fix) = problem; Changed?.Invoke(); }
     /// <summary>Harness (--demo): um pedido atendido de mentira, sem microfone.</summary>
-    internal void Fixture(string heard, string title, string text, bool sent = false)
+    internal void Fixture(string heard, string title, string text, bool sent = false, bool generated = false)
     {
         Heard = heard; Reply = (title, text);
-        if (heard.Length > 0) (_turns[^1].Title, _turns[^1].Text, _turns[^1].Sent) = (title, text, sent);
+        if (heard.Length > 0) (_turns[^1].Title, _turns[^1].Text, _turns[^1].Sent, _turns[^1].Generated) = (title, text, sent, generated);
         Listening = Awake = true; _ = _requests.Request(true);
     }
     /// <summary>Harness (--orb-topic): a página sem conversa.</summary>
@@ -1097,7 +1099,8 @@ public sealed class OrbService
             var sections = Modules.All.Where(m => Settings.Current.IsOn(m.Id)).ToDictionary(m => m.Title, m => m.Id);
             var answer = await ai.AskAsync(text, text == null ? wav : null, sections, ask.Token, typed, Recent(), unsure);
             if (!Current()) return;
-            if (_heard.Length > 0 && _turns.Count > 0) _turns[^1].Answer = answer.Commands.Count > 0 ? "Feito." : answer.Text;
+            if (_heard.Length > 0 && _turns.Count > 0) (_turns[^1].Answer, _turns[^1].Generated) = (answer.Commands.Count > 0 ? "Feito." : answer.Text,
+                answer.Commands.Count == 0 ? answer.Text.Length > 0 : answer.More.Length > 0 || answer.Commands.Any(c => c.Verb == OrbVerb.Search));
             if (!typed) answer = answer with { Text = answer.Text == OrbBrain.NotMine ? "" : OrbText.Own(answer.Text), More = OrbText.Own(answer.More), Commands = answer.Commands.Select(c => c with { Text = OrbText.Own(c.Text) }).ToList() };
             if (!typed && (answer.Commands.Count > 0 || answer.Text.Length > 0)) Learn();
             // "Abra o WhatsApp e mande…": mandar já abre, e abrir antes só o colocaria na frente.

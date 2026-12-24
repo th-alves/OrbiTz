@@ -152,6 +152,16 @@ public static class Diagnostics
         return $"{IssueUrl}?title={Uri.EscapeDataString($"Erro no TzOrbity {Version()}")}&body={Uri.EscapeDataString(body)}";
     }
 
+    /// <summary>
+    /// Aviso sobre uma resposta ofensiva ou imprópria da IA (exigência da Microsoft Store). O texto da resposta não vai no
+    /// endereço: a página é pública, e quem avisa decide o que colar nela.
+    /// </summary>
+    public static string AiReportUrl()
+    {
+        const string body = "O que o Orb respondeu:\n\n\nO que há de errado:\n\n\n(Esta página é pública. Não inclua dados pessoais.)";
+        return $"{IssueUrl}?title={Uri.EscapeDataString("Resposta imprópria da IA do Orb")}&body={Uri.EscapeDataString($"{body}\n\nTzOrbity {Version()}")}";
+    }
+
     /// <summary>Tira caminhos do computador do relatório: stack trace com `C:\Users\nome\...` não vira link público.</summary>
     public static string Sanitize(string text)
     {

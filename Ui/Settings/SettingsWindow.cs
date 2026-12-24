@@ -387,7 +387,7 @@ public sealed class SettingsWindow : Window
         var b = new BitmapImage();
         b.BeginInit();
         // URI qualificada pelo assembly: resolve também fora do exe do app (testes).
-        b.UriSource = new Uri("pack://application:,,,/TzOrbity;component/Assets/icon-256.png");
+        b.UriSource = new Uri("pack://application:,,,/TzOrbity;component/Assets/icon-mini.png");
         b.CacheOption = BitmapCacheOption.OnLoad;
         b.EndInit();
         b.Freeze();

@@ -474,6 +474,8 @@ sealed partial class SettingsPage
         var test = SettingsUi.MakeButton("Testar", Test);
         var remove = SettingsUi.MakeButton("Remover chave", () => { Svc.OrbAi.SetKey(""); status("Chave removida."); Changed(SettingsChange.Behavior); });
         var buttons = Actions(voice, "Testar a IA do Orb", keys, create, test, remove);
+        var report = Row(voice, "Resposta ofensiva ou imprópria", "Abre uma página pública no GitHub para você contar o que houve. Nada é enviado sozinho.",
+            SettingsUi.MakeButton("Avisar", OrbPage.ReportAnswer), keys + " denunciar avisar resposta ofensiva");
         status = voice.Status();
 
         string shown = S.OrbAi;
@@ -490,7 +492,7 @@ sealed partial class SettingsPage
                 _ => "Entende pedidos do seu jeito e responde perguntas. Há opções grátis."
             } + (any ? " Só vai para a IA o que você escreve para o Orb ou fala depois do chamado ou de uma resposta dele, quando a lista não entende." : ""));
             foreach (var row in custom) row.Visibility = If(own);
-            key.Visibility = buttons.Visibility = If(any);
+            key.Visibility = buttons.Visibility = report.Visibility = If(any);
             key.SetHelp(saved ? "Salva e cifrada neste PC. Cole outra para trocar." : own ? "Se a sua IA pedir uma. Fica cifrada neste PC." : "Crie a sua no site e cole aqui. Fica cifrada neste PC.");
             create.Visibility = If(any && !own && !saved);
             remove.Visibility = If(saved);

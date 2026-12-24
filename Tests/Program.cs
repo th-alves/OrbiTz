@@ -7297,6 +7297,13 @@ static class Program
         Check("link da issue aponta para o formulário", url.StartsWith(TzOrbity.Diagnostics.IssueUrl + "?title="));
         var caminho = TzOrbity.Diagnostics.Sanitize(@"falhou em C:\Users\Fulano\AppData\log.txt agora");
         Check("caminho do computador sai do relatório", caminho.Contains("<caminho>") && !caminho.Contains("Fulano"));
+        string aviso = Uri.UnescapeDataString(TzOrbity.Diagnostics.AiReportUrl());
+        Check("aviso sobre a IA abre o formulário e lembra que é público",
+            aviso.StartsWith(TzOrbity.Diagnostics.IssueUrl + "?title=") && aviso.Contains("pública"), aviso);
+        if (Application.Current == null) _ = new Application();
+        var resposta = OrbPage.Reportable(new System.Windows.Controls.Border());
+        Check("resposta da IA leva o botão de avisar", resposta.Children.OfType<System.Windows.Controls.Button>()
+            .Any(b => System.Windows.Automation.AutomationProperties.GetName(b) == "Avisar sobre esta resposta da IA"));
         TzOrbity.Diagnostics.Clear();
     }
 

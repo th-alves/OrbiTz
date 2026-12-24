@@ -466,7 +466,7 @@ public sealed class OrbPage : PageBase
             var p => "Mensagem para " + p.Who
         };
 
-        string drawn = string.Join('\n', orb.Turns.Select(t => $"{t.You}|{t.Title}|{t.Text}")) + "\n" + string.Join('|', orb.Pending?.Options ?? Array.Empty<string>()) + $"\n{sent}|{orb.Busy}|{orb.Pending != null}";
+        string drawn = string.Join('\n', orb.Turns.Select(t => $"{t.You}|{t.Title}|{t.Text}|{t.Generated}")) + "\n" + string.Join('|', orb.Pending?.Options ?? Array.Empty<string>()) + $"\n{sent}|{orb.Busy}|{orb.Pending != null}";
         if (drawn == _drawn) return;
         _drawn = drawn;
         _talk.Children.Clear();
@@ -476,7 +476,8 @@ public sealed class OrbPage : PageBase
             if (turn.Title.Length == 0) continue;
             // O que já está na faixa ou é só o nome do Orb não se repete.
             bool plain = turn.Text.Length > 0 && (turn.Title == "Orb" || turn.Sent);
-            _talk.Children.Add(Bubble(plain ? turn.Text : turn.Title, plain ? "" : turn.Text, false));
+            var said = Bubble(plain ? turn.Text : turn.Title, plain ? "" : turn.Text, false);
+            _talk.Children.Add(turn.Generated ? Reportable(said) : said);
         }
         if (MotionOn && _talk.Children.Count > _bubbles && _bubbles > 0) K.FadeIn(_talk.Children[^1], 0, 8);
         _bubbles = _talk.Children.Count;
@@ -512,6 +513,30 @@ public sealed class OrbPage : PageBase
         // Sem os lados, quem ouve a tela precisa saber quem falou.
         AutomationProperties.SetName(said, (mine ? "Você: " : "Orb: ") + text + (note.Length > 0 ? ". " + note : ""));
         return bubble;
+    }
+
+    /// <summary>A resposta escrita por uma IA leva, ao lado, o botão que avisa quem faz o app.</summary>
+    internal static Grid Reportable(Border said)
+    {
+        said.Margin = new Thickness(0, 0, 0, 6);
+        var row = K.Cols("auto", "auto");
+        row.HorizontalAlignment = HorizontalAlignment.Left;
+        // A coluna "auto" não quebra o texto sozinha: a largura vem da conversa, menos o botão.
+        row.SizeChanged += (_, _) => Fit();
+        row.Loaded += (_, _) => Fit();
+        row.Children.Add(said);
+        var flag = AyaKit.Circle("flag", "Avisar sobre esta resposta da IA", ReportAnswer, 24, Brushes.Transparent, K.Dim, 13);
+        flag.VerticalAlignment = VerticalAlignment.Bottom;
+        row.Children.Add(flag.M(6, 0, 0, 7).At(col: 1));
+        return row;
+
+        void Fit() { if (row.Parent is FrameworkElement { ActualWidth: > 80 } talk) said.MaxWidth = talk.ActualWidth - 48; }
+    }
+
+    internal static void ReportAnswer()
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Diagnostics.AiReportUrl()) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception e) { Log.Write(e); }
     }
 
     void SyncHelp(OrbService orb)

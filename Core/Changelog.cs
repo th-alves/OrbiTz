@@ -25,6 +25,20 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
+        new("4.8.1", new(2026, 12, 24), "Ícone novo", new[]
+        {
+            "O app tem um ícone novo, com o Tz e uma órbita em volta.",
+            "Dá para avisar sobre uma resposta imprópria da IA, pela bandeira ao lado dela."
+        }, Array.Empty<string>())
+        {
+            Lead = "A ilha está de cara nova na barra de tarefas.",
+            Highlights = new Highlight[]
+            {
+                new("sparkle", "violet", "Ícone novo", "O Tz em órbita, no app e no site."),
+                new("flag", "pink", "Avise sobre a IA", "Resposta imprópria? Toque na bandeira ao lado dela.", "orb/IA do Orb", "Ver a IA do Orb"),
+                new("check", "sky", "O resto continua igual", "Seus dados e ajustes ficam como estão.")
+            }
+        },
         new("4.8.0", new(2026, 12, 24), "Novo nome: TzOrbity", new[]
         {
             "O app agora se chama TzOrbity. É o mesmo de antes: só o nome mudou.",
