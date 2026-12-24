@@ -12,7 +12,7 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
-        new("Próxima versão, em teste", null, new[]
+        new("4.6.0", new(2026, 12, 24), new[]
         {
             "\"E aí, Orb\": comandos de voz para brilho, volume, música, timers, seções da ilha, programas e atalhos. O chamado é reconhecido no próprio PC.",
             "IA opcional no Orb, com a sua chave: peça do seu jeito, faça perguntas e pesquise na internet. Há opções grátis.",

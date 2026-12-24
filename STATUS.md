@@ -1001,3 +1001,8 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Aviso na ilha (`IslandWindow.News.cs`):** "Conferir novidades" sai uma vez por versão e fica 10 s; o clique abre a página. Espera a vez se a ilha estiver aberta, escondida, em silêncio ou com o Orb em cena. Sem balões nas Notificações, fica só a bolinha.
 - ✅ **Quem vem da 4.5.0** também vê: a referência é a última versão que abriu.
 - ✅ **Harness:** `--news` finge a atualização nas fotos; `--news --live` confere aviso, clique e bolinhas na tela.
+
+## Etapa 114 — Versão 4.6.0
+
+- ✅ **Versão 4.6.0 no `OrbiTz.csproj`** e em `Core/Changelog.cs`, com as Etapas 97 a 113.
+- ⚠️ **Não verificado:** a atualização de uma 4.5.0 instalada para a 4.6.0.
