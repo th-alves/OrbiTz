@@ -35,6 +35,7 @@ static class Program
     [STAThread]                 // o RenderTargetBitmap do teste de silhueta precisa de STA
     static int Main(string[] args)
     {
+        WhatsApp.Installed = () => false;      // igual em qualquer PC: quem precisa do WhatsApp o declara
         string previousDir = Settings.DataDir;
         bool previousEphemeral = Settings.Ephemeral;
         string dir = TempDir(); Directory.CreateDirectory(dir);
@@ -2132,7 +2133,8 @@ static class Program
             Check("fala vazia pede para repetir", orb.Reply.Title == "Não entendi");
 
             // O texto ditado para quem já foi escolhido: a IA escreve a lista ou o tom, sem saber para quem é.
-            var finder = WhatsApp.Search;
+            var (finder, present) = (WhatsApp.Search, WhatsApp.Installed);
+            WhatsApp.Installed = () => true;
             var gone = new List<string>();
             WhatsApp.Search = (_, _, text, _, _) => { gone.Add(text); return Task.FromResult(new WhatsAppFound(WhatsAppPick.Sent, new[] { "Marina" }, "Marina")); };
             var style = (s.OrbLower, s.OrbNoStop);
@@ -2152,7 +2154,7 @@ static class Program
             gone.Clear(); web.Replies.Enqueue((429, "{}"));
             Dictate("manda mensagem pra Marina", "lista de compras: arroz, feijão e café");
             Check("sem a IA, a lista ainda sai em linhas", gone is ["lista de compras:\n• arroz\n• feijão\n• café"], string.Join("|", gone).Replace("\n", "/"));
-            WhatsApp.Search = finder; (s.OrbLower, s.OrbNoStop) = style; web.Replies.Clear(); orb.Rest();
+            (WhatsApp.Search, WhatsApp.Installed) = (finder, present); (s.OrbLower, s.OrbNoStop) = style; web.Replies.Clear(); orb.Rest();
 
             web.Asked.Clear(); Said("Esta frase foi enviada pelo Orbe"); web.Says("Oi, eu sou o Orbe.");
             Speak();
