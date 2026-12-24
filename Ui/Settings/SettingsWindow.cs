@@ -62,6 +62,7 @@ public sealed class SettingsWindow : Window
     ScrollViewer _navScroll = null!;
     FrameworkElement _navBox = null!;
     int _tab = -1;
+    internal string PageShown => _tab < 0 ? "" : Defs[_tab].Id;
 
     SettingsPage? _page;
     ScrollViewer? _scroll;
@@ -567,6 +568,13 @@ public sealed class SettingsWindow : Window
             Cursor = Cursors.Hand, GroupName = "ajustes-nav"
         };
         AutomationProperties.SetName(button, def.Title);
+        if (def.Id == "novidades")
+        {
+            var both = new Grid();
+            pill.Child = both;
+            both.Children.Add(row);
+            both.Children.Add(new NewsDot(button) { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center });
+        }
 
         void Paint(bool on, bool hover)
         {
@@ -656,6 +664,7 @@ public sealed class SettingsWindow : Window
         _nav[i].Button.BringIntoView();
         SyncNavDrop(animate && IsLoaded && SettingsUi.Animate);
         Mount(animate);
+        if (Defs[i].Id == "novidades") News.Read();
     }
 
     void Retire()

@@ -183,6 +183,10 @@ public class AppSettings
     public string LastRunVersion { get; set; } = "";
     /// <summary>Versão que abriu o app antes da atual (destino do botão "Voltar").</summary>
     public string PreviousVersion { get; set; } = "";
+    /// <summary>Última versão com as novidades vistas (ver <see cref="News"/>).</summary>
+    public string NewsSeen { get; set; } = "";
+    /// <summary>Última versão anunciada na ilha.</summary>
+    public string NewsTold { get; set; } = "";
     /// <summary>Versão da qual o usuário voltou: não é oferecida de novo (senão a volta seria desfeita na próxima verificação).</summary>
     public string UpdateHoldVersion { get; set; } = "";
 
@@ -623,6 +627,7 @@ public static class Settings
             // Histórico de versões não é preferência: sem ele, quem voltou de uma versão ruim a recebia de novo.
             Current.LastRunVersion = old.LastRunVersion;
             Current.PreviousVersion = old.PreviousVersion;
+            (Current.NewsSeen, Current.NewsTold) = (old.NewsSeen, old.NewsTold);
             Current.UpdateHoldVersion = old.UpdateHoldVersion;
             Current.UpdateNotifiedTag = old.UpdateNotifiedTag;
         }

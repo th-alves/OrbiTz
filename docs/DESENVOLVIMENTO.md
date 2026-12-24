@@ -103,6 +103,7 @@ Limitação: os serviços não sobem nesse modo, então widgets de sistema apare
 ```bash
 OrbiTz.exe --shot shots --state expanded --page mixer --demo          # seção cheia, com dados de mentira (nada real é lido)
 OrbiTz.exe --shot shots --orb [--live]      # olhos e aura do Orb quadro a quadro; --live mede e fotografa na tela, com voz de mentira e sem microfone
+OrbiTz.exe --shot shots --news --live   # aviso de novidades na tela, clique e bolinhas; sem --live, vale para as fotos com --settings ou --page
 OrbiTz.exe --shot shots --banner [--live]   # balão de notificação quadro a quadro; --live mede e fotografa na tela
 OrbiTz.exe --shot shots --state expanded --page ai --live-agents      # agentes de IA reais deste PC
 OrbiTz.exe --bench 10 --expanded --animate --gate                     # com animações, mesmo desligadas no Windows

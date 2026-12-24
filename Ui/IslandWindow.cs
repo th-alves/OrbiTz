@@ -2259,7 +2259,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             _navFoot.Children.Add(new Border { Height = 8, Background = Brushes.Transparent, IsHitTestVisible = false });
             var gear = K.IconBtn("\uE713", "Configurações", () => OpenSettings(), 14, LensW, LensH, K.Label);
             gear.Tag = new CornerRadius(11);
-            gear.Content = Ico.Make("gear", RailIcon, K.Dim, RailInk);
+            gear.Content = NewsDot.On(Ico.Make("gear", RailIcon, K.Dim, RailInk), gear);
             _navFoot.Children.Add(gear);
         }
         // A altura da cápsula segue a lista montada (poucos módulos = barra curta) e ela fica centrada na ilha.
@@ -3674,12 +3674,16 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (_swiped) { _swiped = false; return; }
         if (!click || (e.GetPosition(this) - _downPos).Length > 12) return;
         if (_st == St.Collapsed && S.ExpandOnClick) Expand();
-        else if (_st == St.Banner)
-        {
-            _bannerT.Stop();
-            if (_bannerItem?.Action == "update") { SetState(St.Collapsed); _ = Svc.Updates.InstallAsync(); }
-            else { ShowPage(_bannerItem?.Action == "orb" ? "orb" : "inbox", false); Expand(); }
-        }
+        else if (_st == St.Banner) FollowBanner();
+    }
+
+    /// <summary>O balão foi clicado: leva ao que ele anuncia.</summary>
+    internal void FollowBanner()
+    {
+        _bannerT.Stop();
+        if (_bannerItem?.Action == "news") OpenNews();
+        else if (_bannerItem?.Action == "update") { SetState(St.Collapsed); _ = Svc.Updates.InstallAsync(); }
+        else { ShowPage(_bannerItem?.Action == "orb" ? "orb" : "inbox", false); Expand(); }
     }
 
     // ---------------- Gestos na ilha recolhida ----------------
@@ -3912,6 +3916,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         }
         if (LiveBanner) _banner.Play(!open);
         double dur = it.Important ? S.BannerSeconds + 3 : S.BannerSeconds;
+        if (it.Action == "news") dur = Math.Max(dur, 10);       // sai uma vez só: dá tempo de ver e clicar
         if (it.Action == "orb") dur = Math.Max(dur, 2 + it.Text.Length / 15.0);      // dá tempo de ler a resposta
         _bannerT.Interval = TimeSpan.FromSeconds(dur);
         _bannerHoldUntil = DateTime.Now.AddSeconds(dur * 3);   // teto: nem sob o cursor passa disto
@@ -4581,7 +4586,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _closed = true;
         if (ReferenceEquals(Instance, this)) Instance = null;
         _hereT.Stop(); _hoverT.Stop(); _collapseT.Stop();
-        _scrollT.Stop(); _dwellT.Stop(); _bannerT.Stop();
+        _scrollT.Stop(); _dwellT.Stop(); _bannerT.Stop(); _newsT.Stop();
         _previewT.Stop(); _hudT.Stop();
         EndCoverFlight();
         _glassLive.Stop();

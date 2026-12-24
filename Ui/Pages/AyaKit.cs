@@ -165,9 +165,10 @@ public sealed class AyaHeader : Grid
         var brand = new Button
         {
             Style = K.Ghost, Width = 26, Height = 26, Padding = new Thickness(0), Tag = new CornerRadius(8),
-            Margin = new Thickness(-3, 0, -3, 0), Cursor = Cursors.Hand, Content = Ico.Make("gear", 18, K.Fg, 1.7),
+            Margin = new Thickness(-3, 0, -3, 0), Cursor = Cursors.Hand,
             ToolTip = "Abrir configurações"
         };
+        brand.Content = NewsDot.On(Ico.Make("gear", 18, K.Fg, 1.7), brand);
         FK.Accessible(brand, "Abrir configurações");
         Interaction.Press(brand);
         brand.Click += (_, _) => IslandWindow.Instance?.OpenSettings(null);

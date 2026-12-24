@@ -83,6 +83,7 @@ static class Demo
         new() { Source = "Água", Title = "Hora de beber água", Text = "3 de 8 copos hoje." },
         new() { Source = "Agenda", Title = "Reunião de equipe em 10 min", Text = "Sala 2, 14:30 às 15:30.", Important = true },
         new() { Source = "Atualização", Title = "Nova versão v4.3.0 disponível", Text = "Toque para instalar agora.", Action = "update-sample" },   // só o desenho: "update" instalaria de verdade
+        News.Notice("4.6.0"),
         new() { Source = "Timer", Title = "Timer finalizado", Text = "25:00 concluídos.", Important = true },
         new() { Source = "Orb", Title = "Brilho em 35%", Text = "Tela interna", Action = "orb" },
         new() { Source = "Orb", Title = "Quem descobriu o Brasil?", Text = "A expedição de Pedro Álvares Cabral chegou à costa da Bahia em 22 de abril de 1500. Milhões de indígenas já viviam aqui quando os portugueses desembarcaram.", Action = "orb" }

@@ -196,7 +196,8 @@ internal sealed class BannerCard : Grid, IFrameSink
             _badge.Child = Ico.Make(Ico.Notification(it.Source), 23, K.Ink, 2);
         }
         _badge.BorderBrush = K.CardStrokeHi;
-        bool update = it.Action.StartsWith("update", StringComparison.Ordinal);
+        bool news = it.Action == "news", update = news || it.Action.StartsWith("update", StringComparison.Ordinal);
+        _action.Text = news ? "Conferir novidades" : "Instalar";
         _chip.Width = update ? double.NaN : ChipSize;
         _chip.Padding = update ? new Thickness(13, 0, 13, 0) : default;
         _chip.Background = update ? K.Accent : K.CardStroke;

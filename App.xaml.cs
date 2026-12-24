@@ -203,6 +203,7 @@ public partial class App : Application
         }
         win.ContentRendered += StartSecondaryOnce;
         win.Show();
+        win.WatchNews();
         // Auto-diagnóstico de "a ilha não aparece": um ajuste salvo que impede o desenho (tamanho zero, opacidade
         // zero, posição fora de todos os monitores) é corrigido na abertura, antes de virar um chamado de suporte.
         // Roda depois do primeiro layout: antes dele o retângulo e as molas ainda não refletem o que será desenhado,
@@ -595,6 +596,13 @@ public partial class App : Application
             catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex); code = 1; }
             ExitHarness(code);
             return;
+        }
+
+        // --news: como se a pessoa tivesse acabado de atualizar. Com --live, o aviso e o clique na tela de verdade.
+        if (args.Contains("--news"))
+        {
+            Settings.Current.NewsSeen = "1.0.0";
+            if (args.Contains("--live")) { RunNewsLive(shot.Dir); return; }
         }
 
         // --banner: o balão de notificação quadro a quadro (entrada, contagem, saída) e um de cada origem, offscreen.
@@ -1313,6 +1321,37 @@ public partial class App : Application
         File.WriteAllText(Path.Combine(dir, "cycle-report.txt"), log.ToString());
         Log.Write(log.ToString());
         Shutdown();
+    }
+
+    /// <summary>--news --live: o aviso de novidades sai sozinho, o clique abre a página e as bolinhas se apagam.</summary>
+    async void RunNewsLive(string dir)
+    {
+        int code = 1;
+        try
+        {
+            Directory.CreateDirectory(dir);
+            bool ok = true;
+            void Say(bool good, string what) { ok &= good; Console.WriteLine((good ? "ok     " : "FALHOU ") + what); }
+            var win = new IslandWindow();
+            win.Show();
+            win.WatchNews(harness: true);
+            IntPtr handle = new WindowInteropHelper(win).Handle;
+            Say(News.ToTell, "depois de atualizar há o que contar");
+            for (int i = 0; i < 80 && News.ToTell; i++) await Task.Delay(100);
+            Say(!News.ToTell && News.Unread, "o aviso saiu sozinho e a bolinha continua");
+            await Task.Delay(1200);
+            await Task.Run(() => Shot.CaptureArea(handle, dir, "novidades-aviso", 0));
+            win.FollowBanner();
+            await Task.Delay(1500);
+            var page = Windows.OfType<SettingsWindow>().FirstOrDefault();
+            Say(page?.PageShown == "novidades", "o clique abre Configurações em Novidades");
+            Say(!News.Unread, "abrir a página apaga as bolinhas");
+            if (page != null) { var shown = new WindowInteropHelper(page).Handle; await Task.Run(() => Shot.CaptureArea(shown, dir, "novidades-pagina", 0)); page.Close(); }
+            win.Close();
+            code = ok ? 0 : 1;
+        }
+        catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex); }
+        ExitHarness(code);
     }
 
     /// <summary>--banner --live: dois avisos na tela de verdade, com capturas, quadros medidos e a volta ao repouso.</summary>

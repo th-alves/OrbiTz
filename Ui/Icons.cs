@@ -178,7 +178,7 @@ public static class Ico
     {
         ["Timer"] = "timer", ["Foco"] = "hourglass", ["Tarefas"] = "pen",
         ["Água"] = "drop", ["Downloads"] = "download", ["Capturas"] = "image", ["Bateria"] = "battery",
-        ["Atualização"] = "download", ["Atalhos"] = "zap", ["Área de transferência"] = "clipboard",
+        ["Atualização"] = "download", ["Novidades"] = "sparkle", ["Atalhos"] = "zap", ["Área de transferência"] = "clipboard",
         ["Captura rápida"] = "pen", ["Agenda"] = "calendar", ["OrbiTz"] = "info", ["Orb"] = "mic"
     };
 

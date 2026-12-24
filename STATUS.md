@@ -994,3 +994,10 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Timer rápido** virou a outra face do Pomodoro; quem o tinha no quadro recebe o Pomodoro. **Saíram** Relógio mundial (com `Core/WorldClock.cs`) e o widget Ambientação; a seção Ambientação continua. Com os widgets da Etapa 99, a galeria tem 18.
 - ℹ️ **Privacidade:** a Prateleira, que está no padrão da aba Trabalho, passa a mostrar no Início o começo dos três últimos textos copiados; antes era só a contagem.
 - ⚠️ **Não verificado:** arrastar com o mouse de verdade e um calendário externo real com videochamada.
+
+## Etapa 113 — Bolinha e aviso de novidades
+
+- ✅ **Bolinha (`News`, `NewsDot`):** depois de uma atualização, aparece na engrenagem da ilha e em Novidades, nas Configurações, até a página ser aberta. Quem instala do zero já começa em dia; voltar de versão não acende nada.
+- ✅ **Aviso na ilha (`IslandWindow.News.cs`):** "Conferir novidades" sai uma vez por versão e fica 10 s; o clique abre a página. Espera a vez se a ilha estiver aberta, escondida, em silêncio ou com o Orb em cena. Sem balões nas Notificações, fica só a bolinha.
+- ✅ **Quem vem da 4.5.0** também vê: a referência é a última versão que abriu.
+- ✅ **Harness:** `--news` finge a atualização nas fotos; `--news --live` confere aviso, clique e bolinhas na tela.

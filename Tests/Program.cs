@@ -3965,6 +3965,11 @@ static class Program
 
     static void ResetKeepsVersionsTests()
     {
+        string now = UpdateService.CurrentText;
+        Check("bolinha de novidade: só para quem atualizou", News.IsUnread("4.4.0", now) && !News.IsUnread(now, now) && !News.IsUnread("99.0.0", now) && !News.IsUnread("", now));
+        Check("versão sem texto publicado não acende a bolinha", !News.IsUnread("4.4.0", "4.4.7"));
+        Check("quem instala agora começa em dia; quem vem de antes vê", News.Baseline("", "", "4.6.0") == "4.6.0" && News.Baseline("", "4.5.0", "4.6.0") == "4.5.0" && News.Baseline("4.4.0", "4.5.0", "4.6.0") == "4.4.0");
+
         Console.WriteLine("ajustes: Reset mantém o histórico de versões");
         bool previousEphemeral = Settings.Ephemeral;
         try
@@ -3973,6 +3978,19 @@ static class Program
             Settings.Reset();
             var s = Settings.Current;
             (s.LastRunVersion, s.PreviousVersion, s.UpdateHoldVersion, s.UpdateNotifiedTag, s.BannerSeconds) = ("4.1.0", "4.2.0", "4.2.0", "4.2.0", 17);
+            s.NewsSeen = "4.4.0";
+            Check("há novidade e o aviso ainda não saiu", News.Unread && News.ToTell);
+            News.Told();
+            Check("o aviso sai uma vez só; a bolinha fica", News.Unread && !News.ToTell);
+            Settings.Reset();
+            Check("Reset não reacende o aviso nem apaga a bolinha", News.Unread && !News.ToTell);
+            int rang = 0;
+            Action ring = () => rang++;
+            News.Changed += ring;
+            News.Read(); News.Read();
+            News.Changed -= ring;
+            Check("abrir Novidades apaga a bolinha, uma vez", !News.Unread && rang == 1 && Settings.Current.NewsSeen == now);
+            (s = Settings.Current).BannerSeconds = 17;
             Settings.Reset();
             var after = Settings.Current;
             Check("Reset volta as preferências e preserva as versões", after.BannerSeconds == 4 && after.LastRunVersion == "4.1.0"

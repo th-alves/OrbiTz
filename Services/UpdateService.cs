@@ -121,7 +121,9 @@ public sealed class UpdateService
     void NoteRun()
     {
         var cur = CurrentText;
-        if (Settings.Current.LastRunVersion == cur) return;
+        bool same = Settings.Current.LastRunVersion == cur, noted = Settings.Current.NewsSeen.Length > 0;
+        News.Start(Settings.Current.LastRunVersion, cur);
+        if (same) { if (!noted) Settings.Save(); return; }
         if (Settings.Current.LastRunVersion.Length > 0) Settings.Current.PreviousVersion = Settings.Current.LastRunVersion;
         Settings.Current.LastRunVersion = cur;
         Settings.Save();

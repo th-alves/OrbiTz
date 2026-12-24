@@ -24,10 +24,12 @@ public static class Changelog
             "Escolha como o Orb escreve as suas mensagens: começando com minúscula e sem ponto final, se for o seu jeito.",
             "Peça listas e mensagens formais: os itens saem um por linha, e o texto formal, com pontuação e maiúsculas.",
             "Widget Monitores: brilho e contraste de cada tela.",
-            "Painel de widgets com prévia, categorias e arrastar para trocar de lugar. São 19 widgets.",
+            "Painel de widgets com prévia, categorias e arrastar para trocar de lugar. São 18, com Arquivos, Agentes de IA, Controles, Espelho e Avisos entre os novos. O Timer rápido passou para dentro do Pomodoro; Relógio mundial e Ambientação saíram do Início.",
             "Seções mais compactas e Espelho com imagem maior.",
             "Na primeira abertura, a ilha pergunta antes de buscar clima, letras e capas na internet, e cada busca tem seu botão.",
-            "A engrenagem no topo abre as Configurações, e esta página conta o que mudou."
+            "Conecte o Claude Code à ilha por um botão em Integrações: ela avisa quando ele pede permissão ou termina.",
+            "O Calendário do Início ganha \"Entrar\" perto da hora da reunião, e a Prateleira copia com um clique.",
+            "A engrenagem no topo abre as Configurações, e a página Novidades conta o que mudou. Uma bolinha e um aviso na ilha mostram quando chega versão nova."
         }, new[]
         {
             "O \"segundo monitor\" passa a ser o monitor ligado ao notebook, mesmo quando o Windows usa esse monitor como principal.",
