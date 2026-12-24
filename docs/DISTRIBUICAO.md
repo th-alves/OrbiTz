@@ -49,3 +49,9 @@ notificações do sistema continuam indisponíveis.
 **Estado em 23/12/2026:** o app segue no Velopack (linha 4.5.0); o MSIX não foi iniciado e a migração continua
 condicionada ao certificado de assinatura. Instalação/atualização/rollback em máquina limpa da linha 4.x ainda
 não foi validada (ver `docs/VELOPACK.md`).
+
+## Decisão de 23/12/2026: os dois canais
+
+A conta no Partner Center resolveu o que segurava o MSIX: a Store assina o pacote. E o conflito dos dois atualizadores não
+existe quando cada cópia tem um só: com identidade de pacote o Velopack não roda (`Packaged.Is`). O GitHub continua no
+Velopack e a Store recebe o MSIX de `msix.ps1`. Isto substitui a recomendação acima; os passos estão em `docs/MSIX.md`.

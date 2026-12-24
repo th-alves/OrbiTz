@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Identidade reservada no Partner Center: Name, Publisher e PublisherDisplayName têm de ser exatamente estes.
+     msix.ps1 troca a versão pela do OrbiTz.csproj e gera as imagens de Assets a partir de Assets/OrbiTz.png. -->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+         xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap uap3 desktop rescap">
+  <Identity Name="ByTygaZ.OrbiTzIsland" Publisher="CN=13A2F89A-70AB-406D-B78D-797AAC0FC3AF" Version="0.0.0.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <!-- Precisa ser um dos nomes reservados no Partner Center. -->
+    <DisplayName>OrbiTz Island</DisplayName>
+    <PublisherDisplayName>ByTygaZ</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="pt-BR" />
+  </Resources>
+  <Applications>
+    <Application Id="OrbiTz" Executable="OrbiTz.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="OrbiTz Island" Description="Dynamic Island para Windows" BackgroundColor="transparent"
+                          Square150x150Logo="Assets\Square150x150Logo.png" Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <desktop:Extension Category="windows.startupTask" Executable="OrbiTz.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="OrbiTzStartup" Enabled="false" DisplayName="OrbiTz Island" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <uap3:Capability Name="userNotificationListener" />
+    <rescap:Capability Name="runFullTrust" />
+    <DeviceCapability Name="microphone" />
+    <DeviceCapability Name="webcam" />
+  </Capabilities>
+</Package>

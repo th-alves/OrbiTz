@@ -6,6 +6,9 @@ publish/
 # Pacotes gerados pelo Velopack (vão para o GitHub Releases, não para o código)
 releases/
 
+# Pacote da Microsoft Store montado por msix.ps1
+msix/
+
 # Ferramentas locais (tools\vpk.exe); o script de sons é fonte, então fica versionado
 tools/*
 !tools/fetch-sons.py
