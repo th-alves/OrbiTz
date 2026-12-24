@@ -1,11 +1,11 @@
 using NAudio.Wave;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 // ============================================================================================
 // Motor de sons ambiente. Tudo é sintetizado em tempo real (ruído filtrado + eventos aleatórios),
 // então o app não precisa de arquivos de áudio nem de direitos autorais. Se existir um arquivo
-// com o id do som em  <pasta do app>\Sounds\  ou  %AppData%\OrbiTz\Sounds\  (ex.: rain.mp3),
+// com o id do som em  <pasta do app>\Sounds\  ou  %AppData%\TzOrbity\Sounds\  (ex.: rain.mp3),
 // ele substitui o som sintetizado (toca em loop).
 // ============================================================================================
 

@@ -6,7 +6,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using Shapes = System.Windows.Shapes;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Dynamic Island window: ultra-fluid Apple-inspired floating capsule with spring physics,
@@ -330,7 +330,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     public IslandWindow()
     {
         Instance = this;
-        Title = "OrbiTz";
+        Title = "TzOrbity";
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; AllowsTransparency = false;
         Background = Brushes.Transparent; ShowInTaskbar = false; Topmost = true; ShowActivated = false;
         UseLayoutRounding = true; SnapsToDevicePixels = true;
@@ -722,7 +722,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             mHome.Visibility = S.IsOn("home") ? Visibility.Visible : Visibility.Collapsed;
         };
         var mEdit = new MenuItem { Header = "Editar cartões" }; mEdit.Click += (_, _) => { Expand(); EnterEdit(); };
-        var mExit = new MenuItem { Header = "Sair do OrbiTz" }; mExit.Click += (_, _) => Application.Current.Shutdown();
+        var mExit = new MenuItem { Header = "Sair do TzOrbity" }; mExit.Click += (_, _) => Application.Current.Shutdown();
         menu.Items.Add(mTog); menu.Items.Add(mPin); menu.Items.Add(mHome); menu.Items.Add(mEdit); menu.Items.Add(mCfg); menu.Items.Add(new Separator()); menu.Items.Add(mExit);
         _island.ContextMenu = menu;
 
@@ -1585,9 +1585,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
             Native.RDW_INVALIDATE | Native.RDW_UPDATENOW | Native.RDW_ERASE | Native.RDW_FRAME | Native.RDW_ALLCHILDREN);
     }
 
-    // Diagnóstico opcional (ORBITZ_DEBUG_REGION=1): despeja a região para o log, para conferir o formato sem
+    // Diagnóstico opcional (TZORBITY_DEBUG_REGION=1): despeja a região para o log, para conferir o formato sem
     // depender de clicar num navegador. Uma linha por faixa de altura, com os intervalos preenchidos.
-    static readonly bool DebugRegion = Environment.GetEnvironmentVariable("ORBITZ_DEBUG_REGION") == "1";
+    static readonly bool DebugRegion = Environment.GetEnvironmentVariable("TZORBITY_DEBUG_REGION") == "1";
 
     async Task DumpRegionAsync()
     {
@@ -1792,7 +1792,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     // ================= Ordem dos ícones da barra =================
 
     /// <summary>Mesmo gesto e mesmas palavras das listas de Configurações: arrastar reordena, o teclado também.</summary>
-    static readonly DragGroup NavDrag = new("OrbiTz.Nav", Modules.Order, Modules.Commit, NavMoveTo,
+    static readonly DragGroup NavDrag = new("TzOrbity.Nav", Modules.Order, Modules.Commit, NavMoveTo,
         NavMove, "acima", "abaixo", "o topo");
 
     /// <summary>Ids que a barra mostra: só os módulos ligados, na ordem escolhida.</summary>
@@ -2369,7 +2369,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             _failedPages.Add(id);
             try
             {
-                Hub.Notify("OrbiTz", "Módulo indisponível",
+                Hub.Notify("TzOrbity", "Módulo indisponível",
                     $"Não foi possível abrir {Modules.Title(id)}. Configurações → Diagnóstico mostra o erro.",
                     important: true, bypassDnd: true);
             }
@@ -3579,7 +3579,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // O fade usa opacidade. Só sinalize a ocultação real depois do voo da capa,
         // mantendo a medição do layout para a próxima abertura.
         if (settledNow && _st != St.Expanded) _pageHost.Visibility = Visibility.Hidden;
-        // A borda responde à física (identidade OrbiTz): espessa um pouco no movimento, volta ao repouso.
+        // A borda responde à física (identidade TzOrbity): espessa um pouco no movimento, volta ao repouso.
         // (espessura e não opacidade, para o repouso continuar idêntico ao de antes)
         _outline.StrokeThickness = 0.8 + Math.Round(Math.Min(0.35, (Math.Abs(_w.Velocity) + Math.Abs(_h.Velocity)) / 3000) * 20) / 20;   // passos de 0,05 px: invisível, mas não retessela o traço a cada quadro
         _innerRim.StrokeThickness = _outline.StrokeThickness * 2;

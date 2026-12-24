@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Mola amortecida resolvida pela forma fechada (ver <see cref="Solve"/>). Preserva velocidade ao trocar o alvo

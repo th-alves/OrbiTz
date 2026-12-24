@@ -1,10 +1,10 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Expressões dos olhos da pílula recolhida (Tz.Blink.Sample).</summary>
 public enum EyeMood { Blink, Glance, Curious, Happy, Startled, Sleepy, Suspicious, Wake }
 
 /// <summary>
-/// Tokens de movimento do OrbiTz — a fonte única de números para animação.
+/// Tokens de movimento do TzOrbity — a fonte única de números para animação.
 /// A identidade é "física silenciosa": amortecimento perto do crítico, amplitudes pequenas,
 /// saída mais rápida que a entrada e o raio acompanhando a forma com um leve atraso.
 /// </summary>

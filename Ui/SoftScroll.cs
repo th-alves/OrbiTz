@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Rolagem com as beiradas suaves: perto do corte o conteúdo desfoca e se desfaz no próprio vidro da ilha.

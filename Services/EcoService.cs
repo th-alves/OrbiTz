@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Modo economia automático: a ilha é sempre-ligada e o tique é fixo. Em bateria fraca (ou com a

@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Ícones de marcas de IA (Claude, ChatGPT/OpenAI, Codex, Cursor, Gemini, Ollama, LM Studio), usados só para identificar

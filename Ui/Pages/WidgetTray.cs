@@ -2,7 +2,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls.Primitives;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Cor de cada categoria de widget: a mesma no filtro, no cartão, no medidor e no quadro. São fixas (a cor de destaque é

@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>O Orb na ilha: os olhos no balão e a aura em volta, do chamado até a resposta.</summary>
 public sealed partial class IslandWindow

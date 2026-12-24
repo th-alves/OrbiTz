@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Pose do cometa: posição, direção (radianos), escala de entrada e profundidade (1 = plano da ilha, maior = mais perto).</summary>
 public readonly record struct CometPose(double X, double Y, double Angle, double Scale, double Depth);

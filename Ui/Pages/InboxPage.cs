@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Central de avisos: um cartão por origem, com os importantes no topo.</summary>
 public sealed class InboxPage : PageBase
@@ -191,7 +191,7 @@ public sealed class InboxPage : PageBase
             "Mensagem" => ("mail", K.Sky),
             "Não perturbar" => ("bell", K.Violet),
             "Área de transferência" => (Ico.Notification(source), K.Violet),
-            "Tarefas" or "Atalhos" or "Captura rápida" or "OrbiTz" => (Ico.Notification(source), (Brush)K.Accent),
+            "Tarefas" or "Atalhos" or "Captura rápida" or "TzOrbity" => (Ico.Notification(source), (Brush)K.Accent),
             _ => (Ico.Notification(source), K.Dim)
         };
         return AyaKit.Badge(icon, ink, 28, 14);

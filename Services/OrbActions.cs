@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Executa o que o Orb entendeu e devolve a resposta que aparece no balão. Roda na thread da ilha.</summary>
 public static class OrbActions

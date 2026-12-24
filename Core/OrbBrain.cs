@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Uma IA que o Orb sabe usar. Todas falam o mesmo formato (o da OpenAI, que Groq, Gemini, Ollama e outras aceitam).

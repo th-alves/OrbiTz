@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 public class TrayFile
 {

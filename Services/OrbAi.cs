@@ -3,7 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using NAudio.Wave;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Por que a IA não atendeu, já em palavras para o balão.</summary>
 public sealed class OrbAiException(HttpStatusCode? status, (string Title, string Text) why) : Exception(why.Title)

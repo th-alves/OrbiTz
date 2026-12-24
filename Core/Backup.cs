@@ -1,7 +1,7 @@
 using System.IO.Compression;
 using System.Text;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Backup dos dados locais (ajustes, notas, tarefas, água, clipboard fixado) em um .zip.
@@ -46,9 +46,9 @@ public static class Backup
     {
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
-            Title = portable ? "Exportar backup portátil do OrbiTz" : "Exportar backup local do OrbiTz",
-            Filter = "Backup do OrbiTz (*.zip)|*.zip",
-            FileName = $"OrbiTz-{(portable ? "portatil" : "local")}-{DateTime.Now:yyyy-MM-dd}.zip"
+            Title = portable ? "Exportar backup portátil do TzOrbity" : "Exportar backup local do TzOrbity",
+            Filter = "Backup do TzOrbity (*.zip)|*.zip",
+            FileName = $"TzOrbity-{(portable ? "portatil" : "local")}-{DateTime.Now:yyyy-MM-dd}.zip"
         };
         return dlg.ShowDialog() == true ? dlg.FileName : null;
     }
@@ -126,12 +126,12 @@ public static class Backup
     }
 
     // Backups feitos antes da troca de nome continuam valendo.
-    static bool IsThisApp(string? app) => app is "OrbiTz" or Rebrand.OldName;
+    static bool IsThisApp(string? app) => app == Rebrand.Name || Rebrand.OldNames.Contains(app);
 
     static void WriteManifest(ZipArchive zip, string[] names)
     {
         // Manifest primeiro: um leitor sabe o que esperar antes de extrair qualquer coisa.
-        var manifest = new Manifest(SchemaVersion, "OrbiTz", Version(), DateTime.UtcNow, names.Length, names);
+        var manifest = new Manifest(SchemaVersion, Rebrand.Name, Version(), DateTime.UtcNow, names.Length, names);
         using var w = new StreamWriter(zip.CreateEntry(ManifestName, CompressionLevel.Optimal).Open(), Encoding.UTF8);
         w.Write(JsonSerializer.Serialize(manifest, Settings.JsonOpt));
     }
@@ -148,8 +148,8 @@ public static class Backup
         LastMessage = null;
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Title = withoutClipboard ? "Importar dados do OrbiTz sem itens fixados" : "Importar dados do OrbiTz",
-            Filter = "Backup do OrbiTz (*.zip)|*.zip"
+            Title = withoutClipboard ? "Importar dados do TzOrbity sem itens fixados" : "Importar dados do TzOrbity",
+            Filter = "Backup do TzOrbity (*.zip)|*.zip"
         };
         if (dlg.ShowDialog() != true) return 0;
         try { return StageRestore(dlg.FileName, Settings.DataDir, withoutClipboard); }
@@ -450,7 +450,7 @@ public static class Backup
     }
 
     /// <summary>
-    /// Um backup por dia em %AppData%\OrbiTz\backups, mantendo os 7 últimos. Roda no início do app;
+    /// Um backup por dia em %AppData%\TzOrbity\backups, mantendo os 7 últimos. Roda no início do app;
     /// se já existe o do dia, não faz nada. Devolve o caminho criado (ou nulo).
     /// </summary>
     public static string? AutoBackupIfDue()

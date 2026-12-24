@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Harness <c>--demo</c>: preenche os serviços com dados de mentira para fotografar cada seção cheia, sem rede, som,
@@ -68,16 +68,16 @@ static class Demo
 
         Svc.Orb.Fixture("diminuir o brilho do segundo monitor", "Brilho em 35%", "Tela interna");
         Svc.Orb.Fixture("manda um oi pra Marina no whatsapp", "Mensagem enviada para Marina Costa", "Enviei \"Oi\" para Marina Costa.", sent: true);
-        foreach (string path in new[] { @"C:\Exemplos\Contrato de aluguel.pdf", @"C:\Exemplos\Captura de tela 2026-12-23.png", @"C:\Exemplos\Projeto OrbiTz" })
+        foreach (string path in new[] { @"C:\Exemplos\Contrato de aluguel.pdf", @"C:\Exemplos\Captura de tela 2026-12-23.png", @"C:\Exemplos\Projeto TzOrbity" })
             Svc.Files.Items.Add(new TrayFile { Path = path });
         Svc.Clipboard.Items.Add(new ClipItem { Text = "Rua das Flores, 120, apto 34", Time = now.AddMinutes(-1) });
         Svc.Clipboard.Items.Add(new ClipItem { Kind = ClipKind.Files, Text = @"C:\Exemplos\Orçamento.xlsx", Time = now.AddMinutes(-6) });
-        Svc.Clipboard.Items.Add(new ClipItem { Text = "https://github.com/th-alves/OrbiTz", Time = now.AddMinutes(-9) });
+        Svc.Clipboard.Items.Add(new ClipItem { Text = "https://github.com/th-alves/TzOrbity", Time = now.AddMinutes(-9) });
     }
 
     static readonly InboxItem[] Notices =
     {
-        new() { Source = "Claude Code", Title = "Tarefa concluída", Text = "Redesign do balão pronto · OrbiTz" },
+        new() { Source = "Claude Code", Title = "Tarefa concluída", Text = "Redesign do balão pronto · TzOrbity" },
         new() { Source = "WhatsApp", Title = "Marina Costa", Text = "Subi a versão nova do layout, dá uma olhada quando puder? Fiz também os ajustes de ontem." },
         new() { Source = "Bateria", Title = "Bateria crítica", Text = "8% restantes. Conecte o carregador.", Important = true },
         new() { Source = "Água", Title = "Hora de beber água", Text = "3 de 8 copos hoje." },

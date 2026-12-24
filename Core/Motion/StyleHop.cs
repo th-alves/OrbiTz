@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Troca de formato com a ilha parada: o mesmo chiclete do arraste (<see cref="EdgeBond"/>), só que quem puxa é uma

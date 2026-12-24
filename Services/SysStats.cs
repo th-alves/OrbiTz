@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>CPU, RAM e atividade do disco (%) via chamadas nativas leves. Só amostra quando alguém chama Sample().</summary>
 public sealed class SysStats : IDisposable

@@ -1,1 +1,1 @@
-[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("OrbiTz.Tests")]
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("TzOrbity.Tests")]

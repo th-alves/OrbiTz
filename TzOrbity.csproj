@@ -8,16 +8,16 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>OrbiTz</AssemblyName>
-    <RootNamespace>OrbiTz</RootNamespace>
-    <Version>4.7.1</Version>
-    <Product>OrbiTz</Product>
-    <AssemblyTitle>OrbiTz</AssemblyTitle>
+    <AssemblyName>TzOrbity</AssemblyName>
+    <RootNamespace>TzOrbity</RootNamespace>
+    <Version>4.8.0</Version>
+    <Product>TzOrbity</Product>
+    <AssemblyTitle>TzOrbity</AssemblyTitle>
     <Description>Dynamic Island para Windows</Description>
     <Company>Thigas</Company>
     <Copyright>© 2026 Thigas</Copyright>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>Assets\OrbiTz.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\TzOrbity.ico</ApplicationIcon>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
@@ -32,11 +32,11 @@
          O smoke confirma o contexto DPI real da janela Win32. -->
     <NoWarn>$(NoWarn);CA1416;CS8618;WFAC010</NoWarn>
     <!-- Velopack (vpk): empacota publish/ como instalador + atualizações -->
-    <!-- Id antigo de propósito: é a identidade da instalação; com outro, a 4.3.0 não atualizaria. -->
+    <!-- Identidade da instalação, igual desde a primeira versão: com outra, quem já tem o app não atualizaria. -->
     <VpkPackId>TzIsland</VpkPackId>
-    <VpkPackTitle>OrbiTz</VpkPackTitle>
+    <VpkPackTitle>TzOrbity</VpkPackTitle>
     <VpkPackAuthors>Thigas</VpkPackAuthors>
-    <VpkMainExe>OrbiTz.exe</VpkMainExe>
+    <VpkMainExe>TzOrbity.exe</VpkMainExe>
     <VpkChannel>win</VpkChannel>
   </PropertyGroup>
 
@@ -65,7 +65,7 @@
   <ItemGroup>
     <!-- Inter estática (OFL): fonte embutida (Inter-Regular/Medium/SemiBold/Bold.ttf), não depende de nada instalado no Windows -->
     <Resource Include="Fonts\*.ttf" />
-    <Resource Include="Assets\OrbiTz.ico" />
+    <Resource Include="Assets\TzOrbity.ico" />
     <!-- Logo real do app (a mesma arte do executável): barra de título, marca da sidebar e prévia da ilha. -->
     <Resource Include="Assets\icon-256.png" />
   </ItemGroup>

@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="Assets/icon-256.png" width="120" alt="OrbiTz">
+  <img src="Assets/icon-256.png" width="120" alt="TzOrbity">
 </p>
 
-<h1 align="center">OrbiTz</h1>
+<h1 align="center">TzOrbity</h1>
 
 <p align="center">
   A <b>Dynamic Island</b> do iPhone, agora no seu Windows.<br>
@@ -10,18 +10,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/th-alves/OrbiTz/releases/latest"><b>⬇️ Baixar a versão mais recente</b></a>
+  <a href="https://github.com/th-alves/TzOrbity/releases/latest"><b>⬇️ Baixar a versão mais recente</b></a>
   &nbsp;·&nbsp; Windows 10 e 11 (64 bits)
 </p>
 
 ---
 
-> 🪐 **O TzIsland agora se chama OrbiTz.** É o mesmo app: quem já usa recebe a atualização normalmente e mantém os dados.
-> Só o arquivo do instalador ainda usa o nome antigo.
-
 ## ✨ O que é
 
-O OrbiTz fica discreto no topo da tela, mostrando a música tocando, o timer ou uma notificação.
+O TzOrbity fica discreto no topo da tela, mostrando a música tocando, o timer ou uma notificação.
 Passe o mouse ou clique e ele se expande em um painel com tudo o que você usa no dia a dia,
 sem abrir janelas nem tirar o foco do que você está fazendo.
 
@@ -56,11 +53,11 @@ Desligar Mídia oculta a página e o ícone da barra. A pílula recolhida e o ca
 
 ## 🚀 Como instalar
 
-1. Baixe o **`TzIsland-win-Setup.exe`** na [página de versões](https://github.com/th-alves/OrbiTz/releases/latest).
+1. Baixe o **`TzOrbity-win-Setup.exe`** na [página de versões](https://github.com/th-alves/TzOrbity/releases/latest).
 2. Abra o arquivo. Ele instala e já inicia a ilha no topo da tela.
 3. Clique com o botão direito no ícone perto do relógio para abrir as **Configurações**.
 
-> Prefere não instalar? Baixe o **`TzIsland-win-Portable.zip`**, extraia e rode o `OrbiTz.exe`.
+> Prefere não instalar? Baixe o **`TzOrbity-win-Portable.zip`**, extraia e rode o `TzOrbity.exe`.
 >
 > Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo**.
 
@@ -69,11 +66,11 @@ Desligar Mídia oculta a página e o ícone da barra. A pílula recolhida e o ca
 **A bateria do meu fone não aparece.** Nem todo aparelho informa a bateria ao Windows. Se ela também não aparece em
 *Configurações do Windows → Bluetooth e dispositivos*, o aparelho não envia essa informação.
 
-**A ilha aparece sem animação.** O OrbiTz respeita a opção **Efeitos de animação** do Windows. Para religar: *Configurações → Movimento → Abrir ajuste do Windows* (ou *Configurações do Windows → Acessibilidade → Efeitos visuais → Efeitos de animação*) e, se precisar, **Animações** em *Configurações → Movimento* do OrbiTz.
+**A ilha aparece sem animação.** O TzOrbity respeita a opção **Efeitos de animação** do Windows. Para religar: *Configurações → Movimento → Abrir ajuste do Windows* (ou *Configurações do Windows → Acessibilidade → Efeitos visuais → Efeitos de animação*) e, se precisar, **Animações** em *Configurações → Movimento* do TzOrbity.
 
-**Como desinstalo?** Em *Configurações do Windows → Aplicativos*, procure **OrbiTz** e clique em Desinstalar.
+**Como desinstalo?** Em *Configurações do Windows → Aplicativos*, procure **TzOrbity** e clique em Desinstalar.
 
-**Encontrei um problema ou tenho uma ideia.** Abra uma [issue](https://github.com/th-alves/OrbiTz/issues). Toda sugestão é bem-vinda!
+**Encontrei um problema ou tenho uma ideia.** Abra uma [issue](https://github.com/th-alves/TzOrbity/issues). Toda sugestão é bem-vinda!
 
 ---
 

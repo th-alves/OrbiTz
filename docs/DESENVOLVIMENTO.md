@@ -1,11 +1,11 @@
-# OrbiTz
+# TzOrbity
 
 Dynamic Island para Windows 10/11 (x64). C# · WPF · .NET 8.
 
 ## Como compilar e instalar
     dotnet run                                  # testar
-    dotnet publish -c Release -r win-x64 -o publish   # gera publish\OrbiTz.exe (arquivo único)
-    tools\vpk.exe pack -u TzIsland -v 2.7.0 -p publish -e OrbiTz.exe -i Assets\OrbiTz.ico -c win -o releases
+    dotnet publish -c Release -r win-x64 -o publish   # gera publish\TzOrbity.exe (arquivo único)
+    tools\vpk.exe pack -u TzIsland -v 2.7.0 -p publish -e TzOrbity.exe -i Assets\TzOrbity.ico -c win -o releases
 Rode `releases\TzIsland-win-Setup.exe` para instalar. Detalhes de empacotamento, publicação no
 GitHub Releases e atualização automática (Velopack): **docs/VELOPACK.md**. O `installer.iss` é legado e não é usado pelo release.
 
@@ -29,19 +29,19 @@ Para desligar tudo: Configurações > Movimento > Animações. A ilha também ob
 - Sons da Ambientação sintetizados em tempo real; para trocar por gravações, coloque `rain.mp3`, `forest.mp3`, `cafe.mp3`, `office.mp3`, `lofi.mp3`, `fire.mp3`, `stream.mp3` ou `waves.mp3` na pasta `Sounds\` ao lado do executável.
 
 ## Linha de comando (scripts e hooks)
-    OrbiTz.exe --notify "Título" "Texto"
-    OrbiTz.exe --agent claude --state working|needs_input|done|idle --message "..." [--progress 40]
+    TzOrbity.exe --notify "Título" "Texto"
+    TzOrbity.exe --agent claude --state working|needs_input|done|idle --message "..." [--progress 40]
                  [--usage-session 62 --usage-weekly 30]
 
 Controle local (AutoHotkey, Stream Deck, atalhos do Windows, scripts):
 
-    OrbiTz.exe --timer 25m [--pause|--stop]      # 90s, 1h30m, 45 (min)
-    OrbiTz.exe --dnd on|off|toggle
-    OrbiTz.exe --volume 40|+5|-5     ·   --mute on|off|toggle
-    OrbiTz.exe --page media|focus|system|...
-    OrbiTz.exe --media play|pause|next|prev|toggle
+    TzOrbity.exe --timer 25m [--pause|--stop]      # 90s, 1h30m, 45 (min)
+    TzOrbity.exe --dnd on|off|toggle
+    TzOrbity.exe --volume 40|+5|-5     ·   --mute on|off|toggle
+    TzOrbity.exe --page media|focus|system|...
+    TzOrbity.exe --media play|pause|next|prev|toggle
 
-Tudo vai pelo mesmo pipe nomeado (`TzIsland.ipc.v2`): a segunda instância repassa o comando à
+Tudo vai pelo mesmo pipe nomeado (`Ipc.PipeName`): a segunda instância repassa o comando à
 principal e encerra. Nada de HTTP aberto nem porta na rede.
 
 ## Monitoramento de agentes de IA (sem dados inventados)
@@ -58,15 +58,15 @@ O app mostra apenas o que consegue **de fato** saber:
   Com valores recebidos o app alerta em 80% e 95% e avisa quando o limite de sessão renova.
 
 ### Exemplos de hooks (confira o formato atual na documentação de cada ferramenta)
-Claude Code: **Configurações → Integrações → Claude Code → Conectar** (ou `OrbiTz.exe --connect-claude`; desfaz com
+Claude Code: **Configurações → Integrações → Claude Code → Conectar** (ou `TzOrbity.exe --connect-claude`; desfaz com
 `--disconnect-claude`). Grava em `~/.claude/settings.json` os eventos `Notification` (pedido de permissão) e `Stop`, preserva o
-resto do arquivo e guarda a versão anterior em `settings.json.orbitz.bak`. `UserPromptSubmit` fica de fora: o texto genérico
+resto do arquivo e guarda a versão anterior em `settings.json.tzorbity.bak`. `UserPromptSubmit` fica de fora: o texto genérico
 dele esconderia o andamento lido da sessão (`Ai/ClaudeHooks.cs`).
 Codex (`~/.codex/config.toml`):
-    notify = ["C:\\...\\OrbiTz.exe", "--agent", "codex", "--state", "done"]
+    notify = ["C:\\...\\TzOrbity.exe", "--agent", "codex", "--state", "done"]
 
 ## Privacidade
-Tudo local em `%AppData%\OrbiTz`. Internet para clima (Open-Meteo), links ICS que você configurar e, se você ligar uma, a IA do Orb (ver `docs/SEGURANCA.md`).
+Tudo local em `%AppData%\TzOrbity`. Internet para clima (Open-Meteo), links ICS que você configurar e, se você ligar uma, a IA do Orb (ver `docs/SEGURANCA.md`).
 Câmera só enquanto o Mirror está ligado; microfone só enquanto você fala com o Orb, ou sempre, se
 ligar "Escutar sempre"; a voz é reconhecida no próprio PC.
 Depois de uma resposta falada, ele ouve mais uns 8 s sem o chamado (dá para desligar).
@@ -78,18 +78,18 @@ Renderiza a ilha em PNG no estado pedido, sem animar e sem passar pelo mutex/ban
 útil para conferir layout depois de mexer em UI, inclusive em escala (equivalente a DPI maior):
 
 ```bash
-OrbiTz.exe --shot shots --state collapsed
-OrbiTz.exe --shot shots --state expanded --page media --scale 1.5
-OrbiTz.exe --shot shots --state expanded --page home --style classic
-OrbiTz.exe --shot shots --state expanded --page home --look liquid   # tema sem mexer nas preferências
-OrbiTz.exe --shot shots --state expanded --page home --welcome      # primeira execução: a pergunta sobre a internet
-OrbiTz.exe --shot shots --settings --tab diagnostico --scale 1.5      # janela de Configurações, uma página
-OrbiTz.exe --shot shots --settings --tab all --scale 1.25             # todas as páginas; repouso.txt diz se algo segue animando
-OrbiTz.exe --shot shots --settings --tab aparencia --scroll 620       # página já rolada até a seção de baixo
-OrbiTz.exe --shot shots --settings --tab geral --search som           # resultados da busca
-OrbiTz.exe --shot shots --settings --tab integracoes --orb-ai groq --scroll 900   # ajustes da IA do Orb: groq, gemini ou custom (sem chave)
-OrbiTz.exe --shot shots --settings --tab all --win 940x560            # janela no tamanho mínimo
-OrbiTz.exe --shot shots --state collapsed --live-media --live-pomo    # ilha recolhida com faixa de mentira e timer
+TzOrbity.exe --shot shots --state collapsed
+TzOrbity.exe --shot shots --state expanded --page media --scale 1.5
+TzOrbity.exe --shot shots --state expanded --page home --style classic
+TzOrbity.exe --shot shots --state expanded --page home --look liquid   # tema sem mexer nas preferências
+TzOrbity.exe --shot shots --state expanded --page home --welcome      # primeira execução: a pergunta sobre a internet
+TzOrbity.exe --shot shots --settings --tab diagnostico --scale 1.5      # janela de Configurações, uma página
+TzOrbity.exe --shot shots --settings --tab all --scale 1.25             # todas as páginas; repouso.txt diz se algo segue animando
+TzOrbity.exe --shot shots --settings --tab aparencia --scroll 620       # página já rolada até a seção de baixo
+TzOrbity.exe --shot shots --settings --tab geral --search som           # resultados da busca
+TzOrbity.exe --shot shots --settings --tab integracoes --orb-ai groq --scroll 900   # ajustes da IA do Orb: groq, gemini ou custom (sem chave)
+TzOrbity.exe --shot shots --settings --tab all --win 940x560            # janela no tamanho mínimo
+TzOrbity.exe --shot shots --state collapsed --live-media --live-pomo    # ilha recolhida com faixa de mentira e timer
 ```
 
 As páginas são `aparencia`, `movimento`, `comportamento`, `recolhida`, `modulos`, `foco`, `midia`, `notificacoes`,
@@ -101,39 +101,39 @@ Limitação: os serviços não sobem nesse modo, então widgets de sistema apare
 ### Matriz de DPI (roda sem abrir janela)
 
 ```bash
-OrbiTz.exe --shot shots --state expanded --page mixer --demo          # seção cheia, com dados de mentira (nada real é lido)
-OrbiTz.exe --shot shots --orb [--live]      # olhos e aura do Orb quadro a quadro; --live mede e fotografa na tela, com voz de mentira e sem microfone
-OrbiTz.exe --shot shots --orb --cost      # gasto do Orb na tela, em % de um núcleo, por thread; não funciona com um jogo em tela cheia
-OrbiTz.exe --paint                       # custo de desenhar cada parte sem placa de vídeo, em ms; fora da tela
+TzOrbity.exe --shot shots --state expanded --page mixer --demo          # seção cheia, com dados de mentira (nada real é lido)
+TzOrbity.exe --shot shots --orb [--live]      # olhos e aura do Orb quadro a quadro; --live mede e fotografa na tela, com voz de mentira e sem microfone
+TzOrbity.exe --shot shots --orb --cost      # gasto do Orb na tela, em % de um núcleo, por thread; não funciona com um jogo em tela cheia
+TzOrbity.exe --paint                       # custo de desenhar cada parte sem placa de vídeo, em ms; fora da tela
 # --software em qualquer ferramenta: desenha na tela sem placa de vídeo, como num PC fraco
-OrbiTz.exe --shot shots --news --live   # aviso de novidades na tela, clique e bolinhas; sem --live, vale para as fotos com --settings ou --page
-OrbiTz.exe --shot shots --banner [--live]   # balão de notificação quadro a quadro; --live mede e fotografa na tela
-OrbiTz.exe --shot shots --state expanded --page ai --live-agents      # agentes de IA reais deste PC
-OrbiTz.exe --bench 10 --expanded --animate --gate                     # com animações, mesmo desligadas no Windows
-OrbiTz.exe --shot shots --state expanded --page media --battery 15    # anel da bateria: 0 a 100, 80+ (carregando) ou none (PC sem bateria)
-OrbiTz.exe --shot shots --cycle shots --offscreen --cover --anim elastic --motion expressive --collapse smooth   # abrir, trocar de página e recolher, quadro a quadro
-OrbiTz.exe --shot shots --state expanded --page home --tiles diario:timer,sound   # widgets do Início escolhidos (ou trabalho:…), sem gravar
-OrbiTz.exe --shot shots --state expanded --page home --edit [galeria]  # Início em edição com o painel de widgets; galeria = com uma vaga
-OrbiTz.exe --shot shots --state expanded --page home --edit --kind focus   # o painel já filtrado: media, plan, focus, day ou system
-OrbiTz.exe --shot shots --tray                                        # tela real: o painel muda de altura com o filtro (não usa mouse, teclado nem foco)
-OrbiTz.exe --shot shots --state expanded --page orb --orb-error idioma    # avisos do Orb: idioma, fala, microfone, preparando ou outro
-OrbiTz.exe --shot shots --voice    # carga do reconhecimento de voz sem segurar a ilha, programas instalados na lista de frases e leitura das telas (não abre o microfone)
-OrbiTz.exe --shot shots --voice ouvir     # ABRE o microfone por cerca de um minuto: escuta constante, a lição da voz (abre e desiste), renovação (também no meio de um pedido) e fechamento. Não executa nem mostra o que ouvir
-OrbiTz.exe --shot shots --voice chamado   # mede o chamado ensinado com as vozes do Windows, em silêncio e sem microfone: acertos, com ruído, e enganos com outras frases
-OrbiTz.exe --shot shots --voice leitura   # VOCÊ lê 7 frases que aparecem na tela, com a sua voz e o seu microfone, e sai o placar. Não executa nada. No PowerShell, termine com | Out-Host
-OrbiTz.exe --shot shots --voice whatsapp "Nome"   # no WhatsApp de verdade, faz tudo menos apertar Enviar e mostra quem ficou na frente. Com "enviar" no fim, ENVIA "Teste do Orb às …"
-OrbiTz.exe --shot shots --voice whatsapp-ilha "Nome"   # ENVIA quatro mensagens de teste a essa pessoa pelo caminho da ilha (texto, listas, parágrafos) e confere as linhas no campo
-OrbiTz.exe --shot shots --voice troca     # ABRE o microfone por uns 45 s, em silêncio: a sessão que substitui outra recebe som como a aberta do zero, e o vigia percebe quando não?
-OrbiTz.exe --shot shots --state expanded --page orb --orb-topic 1         # cartão de comandos em outro assunto (0 a 6; com --demo, 7 é a pergunta "Qual Marina?")
-OrbiTz.exe --shot shots --voice brilho    # MUDA o brilho das telas por uns 10 s (valor, contínuo e "mais"), lê de volta do aparelho e devolve o original
-OrbiTz.exe --shot shots --state expanded --look liquid --behind claro --opacity 85   # vidro sobre fundo claro, escuro ou foto
-OrbiTz.exe --shot shots --glass-live                                  # tela real: minimizar a janela de trás não a deixa no vidro
-OrbiTz.exe --shot shots --camera                                      # webcam: confere a troca de cada resolução, sem iniciar o vídeo
-OrbiTz.exe --shot shots --sections                                    # tela real: Espelho crescendo com quadro sintético (sem ligar a câmera) e ritmo da rolagem
-OrbiTz.exe --shot shots --orb-page                                    # tela real: a roda na barra anda um ícone por clique; o Orb se mexe, atende uma sugestão de mentira e adormece (sem mouse, teclado nem microfone)
-OrbiTz.exe --shot shots --home-edit                                   # tela real: atalho de edição do Início, Esc e a marca que abre os ajustes
-OrbiTz.exe --shot shots --hop [--open]                                # tela real: chiclete na troca Clássico/Flutuante
-OrbiTz.exe --shot shots --matrix --state expanded     # 4 DPIs x Clássico/Flutuante = 8 PNGs + relatório
+TzOrbity.exe --shot shots --news --live   # aviso de novidades na tela, clique e bolinhas; sem --live, vale para as fotos com --settings ou --page
+TzOrbity.exe --shot shots --banner [--live]   # balão de notificação quadro a quadro; --live mede e fotografa na tela
+TzOrbity.exe --shot shots --state expanded --page ai --live-agents      # agentes de IA reais deste PC
+TzOrbity.exe --bench 10 --expanded --animate --gate                     # com animações, mesmo desligadas no Windows
+TzOrbity.exe --shot shots --state expanded --page media --battery 15    # anel da bateria: 0 a 100, 80+ (carregando) ou none (PC sem bateria)
+TzOrbity.exe --shot shots --cycle shots --offscreen --cover --anim elastic --motion expressive --collapse smooth   # abrir, trocar de página e recolher, quadro a quadro
+TzOrbity.exe --shot shots --state expanded --page home --tiles diario:timer,sound   # widgets do Início escolhidos (ou trabalho:…), sem gravar
+TzOrbity.exe --shot shots --state expanded --page home --edit [galeria]  # Início em edição com o painel de widgets; galeria = com uma vaga
+TzOrbity.exe --shot shots --state expanded --page home --edit --kind focus   # o painel já filtrado: media, plan, focus, day ou system
+TzOrbity.exe --shot shots --tray                                        # tela real: o painel muda de altura com o filtro (não usa mouse, teclado nem foco)
+TzOrbity.exe --shot shots --state expanded --page orb --orb-error idioma    # avisos do Orb: idioma, fala, microfone, preparando ou outro
+TzOrbity.exe --shot shots --voice    # carga do reconhecimento de voz sem segurar a ilha, programas instalados na lista de frases e leitura das telas (não abre o microfone)
+TzOrbity.exe --shot shots --voice ouvir     # ABRE o microfone por cerca de um minuto: escuta constante, a lição da voz (abre e desiste), renovação (também no meio de um pedido) e fechamento. Não executa nem mostra o que ouvir
+TzOrbity.exe --shot shots --voice chamado   # mede o chamado ensinado com as vozes do Windows, em silêncio e sem microfone: acertos, com ruído, e enganos com outras frases
+TzOrbity.exe --shot shots --voice leitura   # VOCÊ lê 7 frases que aparecem na tela, com a sua voz e o seu microfone, e sai o placar. Não executa nada. No PowerShell, termine com | Out-Host
+TzOrbity.exe --shot shots --voice whatsapp "Nome"   # no WhatsApp de verdade, faz tudo menos apertar Enviar e mostra quem ficou na frente. Com "enviar" no fim, ENVIA "Teste do Orb às …"
+TzOrbity.exe --shot shots --voice whatsapp-ilha "Nome"   # ENVIA quatro mensagens de teste a essa pessoa pelo caminho da ilha (texto, listas, parágrafos) e confere as linhas no campo
+TzOrbity.exe --shot shots --voice troca     # ABRE o microfone por uns 45 s, em silêncio: a sessão que substitui outra recebe som como a aberta do zero, e o vigia percebe quando não?
+TzOrbity.exe --shot shots --state expanded --page orb --orb-topic 1         # cartão de comandos em outro assunto (0 a 6; com --demo, 7 é a pergunta "Qual Marina?")
+TzOrbity.exe --shot shots --voice brilho    # MUDA o brilho das telas por uns 10 s (valor, contínuo e "mais"), lê de volta do aparelho e devolve o original
+TzOrbity.exe --shot shots --state expanded --look liquid --behind claro --opacity 85   # vidro sobre fundo claro, escuro ou foto
+TzOrbity.exe --shot shots --glass-live                                  # tela real: minimizar a janela de trás não a deixa no vidro
+TzOrbity.exe --shot shots --camera                                      # webcam: confere a troca de cada resolução, sem iniciar o vídeo
+TzOrbity.exe --shot shots --sections                                    # tela real: Espelho crescendo com quadro sintético (sem ligar a câmera) e ritmo da rolagem
+TzOrbity.exe --shot shots --orb-page                                    # tela real: a roda na barra anda um ícone por clique; o Orb se mexe, atende uma sugestão de mentira e adormece (sem mouse, teclado nem microfone)
+TzOrbity.exe --shot shots --home-edit                                   # tela real: atalho de edição do Início, Esc e a marca que abre os ajustes
+TzOrbity.exe --shot shots --hop [--open]                                # tela real: chiclete na troca Clássico/Flutuante
+TzOrbity.exe --shot shots --matrix --state expanded     # 4 DPIs x Clássico/Flutuante = 8 PNGs + relatório
 ```
 
 A matriz usa `IslandWindow.RenderOnly`: a janela é criada fora da tela, sem `Place()`, sem atalhos
@@ -147,17 +147,17 @@ PNG serve para conferir geometria, silhueta e contraste, não o desfoque.
 ### Estabilidade (roda sem abrir janela)
 
 ```bash
-OrbiTz.exe --soak        # 3 rodadas
-OrbiTz.exe --soak 5      # N rodadas (2 a 20)
-OrbiTz.exe --soak 2 --defaults --stress --out soak-stress.txt   # Fase 11.2: estresse ampliado
-OrbiTz.exe --endurance 1 --defaults --out endurance-1h.txt      # Fase 11.1: corrida longa (horas)
-OrbiTz.exe --fault --defaults                                   # Fase 11.3: exceção real (construtor, Shown, Hidden)
+TzOrbity.exe --soak        # 3 rodadas
+TzOrbity.exe --soak 5      # N rodadas (2 a 20)
+TzOrbity.exe --soak 2 --defaults --stress --out soak-stress.txt   # Fase 11.2: estresse ampliado
+TzOrbity.exe --endurance 1 --defaults --out endurance-1h.txt      # Fase 11.1: corrida longa (horas)
+TzOrbity.exe --fault --defaults                                   # Fase 11.3: exceção real (construtor, Shown, Hidden)
 ```
 
 Repete a volta completa pela ilha - todas as páginas, os estados recolhido/expandido/banner, os dois estilos
 e os três temas - em memória (`RenderOnly`) e compara handles GDI/USER, heap gerenciado depois do GC e
 erros contra a amostra depois do aquecimento. Crescimento acima da folga (`Core/Soak.cs`: 8 handles, 8 MB)
-ou erro novo faz o processo sair com código 1. Relatório em `%AppData%\OrbiTz\soak.txt` e no console.
+ou erro novo faz o processo sair com código 1. Relatório em `%AppData%\TzOrbity\soak.txt` e no console.
 Roda no CI (`--soak` é offscreen e não toca no `settings.json`). `--stress` acrescenta inversões, avisos,
 trocas de aba, mudanças de aparência e suspensão simulada; `--endurance` mede horas com a régua de
 `Core/Endurance.cs`; `--fault` injeta exceções no construtor, em `Shown` e em `Hidden` de uma página e confere
@@ -180,13 +180,13 @@ em todo push e pull request.
 ## Desempenho
 
 ```bash
-OrbiTz.exe --bench 10              # recolhido
-OrbiTz.exe --bench 10 --expanded   # expandido
-OrbiTz.exe --bench 18 --defaults --no-media --listen          # ABRE o microfone: custo de "Escutar sempre", com o reconhecimento do Windows à parte
-OrbiTz.exe --bench 18 --defaults --no-media --listen trocas   # o mesmo trocando o reconhecedor a cada 5 s: a memória acumula?
+TzOrbity.exe --bench 10              # recolhido
+TzOrbity.exe --bench 10 --expanded   # expandido
+TzOrbity.exe --bench 18 --defaults --no-media --listen          # ABRE o microfone: custo de "Escutar sempre", com o reconhecimento do Windows à parte
+TzOrbity.exe --bench 18 --defaults --no-media --listen trocas   # o mesmo trocando o reconhecedor a cada 5 s: a memória acumula?
 ```
 
-Imprime CPU do processo, RAM privada e p95 de quadro, e grava em `%AppData%\OrbiTz\bench.txt`.
+Imprime CPU do processo, RAM privada e p95 de quadro, e grava em `%AppData%\TzOrbity\bench.txt`.
 Baseline medido e guarda de regressão: **docs/PERF.md**. Os três números também aparecem em
 Configurações → Diagnóstico.
 
@@ -223,7 +223,7 @@ a Etapa 47, também os próprios ícones da barra, dentro da ilha. O que as dife
 
 Conferência visual da aba (o harness não simula mouse, então o arraste em si só se confere à mão):
 
-    OrbiTz.exe --shot shots --settings --tab modulos --scale 1       # cartões de módulo e prévia da barra
+    TzOrbity.exe --shot shots --settings --tab modulos --scale 1       # cartões de módulo e prévia da barra
 
 ## Distribuição
 

@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Diz quando a pessoa começou e terminou de falar, pelo volume do microfone. O limiar acompanha o ruído da sala e o volume

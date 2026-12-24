@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Como o Orb está neste quadro. <paramref name="Eyes"/> = false troca os olhos por um microfone.</summary>
 readonly record struct OrbLook(double Time, double Flow, double Energy, double Voice, double Hears, double Busy, double Pop, double Open, double LookX, double LookY, OrbPose Pose, bool Eyes = true);

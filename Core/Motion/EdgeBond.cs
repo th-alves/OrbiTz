@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Ligação líquida entre a ilha do modo Clássico e a borda de cima da tela: ao puxar, um pescoço liga as duas,

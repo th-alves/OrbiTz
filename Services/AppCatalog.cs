@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Um programa do menu Iniciar. <paramref name="Id"/> é o identificador do Windows em shell:AppsFolder.</summary>
 public sealed record InstalledApp(string Name, string Id);
@@ -43,7 +43,7 @@ public static class AppCatalog
                 done.SetResult(_known = found);
             }
             catch (Exception e) { Log.Write(e); done.SetResult(_known); }
-        }) { IsBackground = true, Name = "OrbiTz.Apps" };
+        }) { IsBackground = true, Name = "TzOrbity.Apps" };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         return done.Task;

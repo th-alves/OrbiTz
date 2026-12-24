@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Foco no layout do app de referência: abas Timer / Pomodoro / Cronômetro / Água, blocos de 5 em 5 minutos

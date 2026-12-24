@@ -1,6 +1,6 @@
 using System.Windows.Threading;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Um serviço vigiado. O app fica sempre ligado e um serviço pode parar sem lançar exceção

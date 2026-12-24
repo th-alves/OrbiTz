@@ -1,6 +1,6 @@
 using System.Windows.Automation;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Novidades: a versão atual em destaque, com cartões que levam ao que é novo; as antigas ficam fechadas.</summary>
 sealed partial class SettingsPage

@@ -2,7 +2,7 @@ using NAudio.CoreAudioApi;
 using NAudio.Dsp;
 using NAudio.Wave;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Espectro do áudio que está tocando. Com uma sessão de mídia viva, captura só o processo desse app

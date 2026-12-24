@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Desenhista dos dois olhos malvados: lâminas brancas, sem pupila, presas a um rosto esférico (<see cref="EyeBall"/>),

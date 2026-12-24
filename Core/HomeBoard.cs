@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Widgets do Início: até 4 por aba ("daily" = Diariamente, "work" = Trabalho).</summary>
 public static class HomeBoard

@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Uma versão, do jeito que quem usa o app percebe. <paramref name="Date"/> null = ainda não publicada. <paramref name="Title"/> é
@@ -25,6 +25,21 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
+        new("4.8.0", new(2026, 12, 24), "Novo nome: TzOrbity", new[]
+        {
+            "O app agora se chama TzOrbity. É o mesmo de antes: só o nome mudou.",
+            "Seus dados, ajustes e o início com o Windows vêm junto, sem você fazer nada.",
+            "O instalador também usa o nome novo."
+        }, Array.Empty<string>())
+        {
+            Lead = "O app mudou de nome. O que você guardou nele continua no lugar.",
+            Highlights = new Highlight[]
+            {
+                new("orb", "accent", "Agora é TzOrbity", "Nome novo na ilha, no menu Iniciar e no site."),
+                new("check", "sky", "Tudo continua com você", "Notas, tarefas, agenda e ajustes são levados na primeira abertura."),
+                new("download", "violet", "Atualiza como sempre", "As próximas versões chegam sozinhas, pelo mesmo caminho.")
+            }
+        },
         new("4.7.1", new(2026, 12, 24), "Revisão geral: som, agenda e atualização", new[]
         {
             "A agenda entende \"segunda terça do mês\", \"última sexta\" e reuniões quinzenais.",
@@ -119,9 +134,8 @@ public static class Changelog
             "Navegador minimizado não aparece mais atrás da ilha.",
             "O atalho Ctrl+Alt+Home voltou a funcionar."
         }),
-        new("4.4.0", new(2026, 12, 23), "Novo nome: OrbiTz", new[]
+        new("4.4.0", new(2026, 12, 23), "Download bem menor", new[]
         {
-            "O TzIsland agora se chama OrbiTz. Seus dados, ajustes e o início com o Windows são mantidos.",
             "O download completo ficou bem menor."
         }, Array.Empty<string>()),
         new("4.3.0", new(2026, 12, 23), "Olhos novos e seções redesenhadas", new[]

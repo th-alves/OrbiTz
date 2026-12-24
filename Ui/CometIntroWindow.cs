@@ -1,6 +1,6 @@
 using System.Windows.Interop;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Janela do cometa de abertura (opção "Cometa ao abrir"): transparente, sem ativação, inteiramente transparente ao

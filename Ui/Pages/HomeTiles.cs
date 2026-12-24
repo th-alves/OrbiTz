@@ -1,6 +1,6 @@
 using System.Windows.Automation;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Um widget do Início. Cada instância assina os próprios eventos em <see cref="Start"/> e solta tudo em

@@ -6,22 +6,22 @@ using System.Windows.Automation;
 using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Harness de verificação visual (uso de desenvolvimento). Renderiza a ilha em PNG no estado pedido,
 /// sem depender de alguém olhando a tela a cada mudança:
-///   OrbiTz.exe --shot pasta\ [--state collapsed|banner|expanded] [--page media] [--scale 1.5] [--style floating]
-///   OrbiTz.exe --shot pasta\ --look liquid|dark|solid                (confere um tema sem mexer nas preferências)
-///   OrbiTz.exe --shot pasta\ --dpi 150                       (um caso, em 150% de DPI)
-///   OrbiTz.exe --shot pasta\ --matrix [--state expanded]     (4 DPIs × Clássico/Flutuante)
-///   OrbiTz.exe --shot pasta\ --comet [--intensity discreet|natural|expressive] [--accent id] [--style classic]
+///   TzOrbity.exe --shot pasta\ [--state collapsed|banner|expanded] [--page media] [--scale 1.5] [--style floating]
+///   TzOrbity.exe --shot pasta\ --look liquid|dark|solid                (confere um tema sem mexer nas preferências)
+///   TzOrbity.exe --shot pasta\ --dpi 150                       (um caso, em 150% de DPI)
+///   TzOrbity.exe --shot pasta\ --matrix [--state expanded]     (4 DPIs × Clássico/Flutuante)
+///   TzOrbity.exe --shot pasta\ --comet [--intensity discreet|natural|expressive] [--accent id] [--style classic]
 ///       (abertura com cometa, offscreen: quadros e folha-escuro/claro.png)
-///   OrbiTz.exe --shot pasta\ --state expanded --page mixer --demo [--battery 15|80+|none]   (seção com dados de mentira)
-///   OrbiTz.exe --shot pasta\ --state expanded --page ai --live-agents   (agentes de IA reais deste PC)
-///   OrbiTz.exe --shot pasta\ --cycle pasta\ --offscreen [--anim fluid|elastic|crystal|precise|bubble] [--motion discreet|natural|expressive] [--collapse instant|fast|smooth]
-///   OrbiTz.exe --shot pasta\ --eyes [--scale 2]             (olhos da pílula, offscreen: folha-olhos.png)
-///   OrbiTz.exe --shot pasta\ --comet --live                  (na tela: capturas, custo e interrupções em comet.txt)
+///   TzOrbity.exe --shot pasta\ --state expanded --page mixer --demo [--battery 15|80+|none]   (seção com dados de mentira)
+///   TzOrbity.exe --shot pasta\ --state expanded --page ai --live-agents   (agentes de IA reais deste PC)
+///   TzOrbity.exe --shot pasta\ --cycle pasta\ --offscreen [--anim fluid|elastic|crystal|precise|bubble] [--motion discreet|natural|expressive] [--collapse instant|fast|smooth]
+///   TzOrbity.exe --shot pasta\ --eyes [--scale 2]             (olhos da pílula, offscreen: folha-olhos.png)
+///   TzOrbity.exe --shot pasta\ --comet --live                  (na tela: capturas, custo e interrupções em comet.txt)
 /// A janela é criada fora do fluxo normal (sem mutex, sem bandeja, sem serviços) e fecha ao terminar.
 /// A matriz roda com <see cref="IslandWindow.RenderOnly"/>: nenhuma janela aparece no desktop e a tela não é
 /// capturada, então é seguro rodar em CI (e o código de saída vira 1 se algum caso sair em branco).

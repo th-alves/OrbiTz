@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Início no layout Nook do app de referência: barra superior (marca, alfinete, lápis, data, relógio), até quatro

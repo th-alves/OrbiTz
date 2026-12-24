@@ -1,52 +1,49 @@
-# Velopack — empacotar, instalar e atualizar o OrbiTz
+# Velopack — empacotar, instalar e atualizar o TzOrbity
 
 O app usa o **Velopack** para instalar e se atualizar (substitui o Inno Setup). O `installer.iss` é legado e não é usado pelo release.
 
 ## O que já está no código
 - `App.xaml.cs`: `VelopackApp.Build().SetAutoApplyOnStartup(true).Run()` é a **primeira** linha do `OnStartup`.
-- `Services/UpdateService.cs`: usa `UpdateManager` + `GithubSource` (`https://github.com/th-alves/OrbiTz`).
+- `Services/UpdateService.cs`: usa `UpdateManager` + `GithubSource` (`https://github.com/th-alves/TzOrbity`).
   - verifica a cada N horas (Configurações > Geral), baixa o pacote em segundo plano e avisa na ilha;
   - "Atualizar agora" encerra o app e o `Update.exe` do Velopack aplica e reabre;
   - `SetAutoApplyOnStartup(true)` aplica automaticamente o pacote baixado na próxima abertura.
 - Em `dotnet run` (sem instalação Velopack) as atualizações ficam desativadas com o motivo na tela.
 
-## Nome antigo que continua de propósito
-O app se chamava TzIsland. Estas chaves internas **não** mudam, porque é por elas que quem já instalou é reconhecido:
+## Id da instalação: não muda
+O id do Velopack é `TzIsland`, o mesmo desde a primeira versão (`Rebrand.InstallId`). Não aparece na interface, no
+instalador nem no site. **Não troque**: é por ele que quem já instalou é reconhecido.
 
 | Chave | Por quê |
 |---|---|
-| `packId` `TzIsland` (`UpdateService.PackId`, `<VpkPackId>`, `-u` do `release.ps1`) | a 4.3.0 só aceita pacotes com esse id; com outro, ninguém recebe a atualização |
-| `%LocalAppData%\TzIsland`, `TzIsland-win-Setup.exe`, `TzIsland-X.Y.Z-full.nupkg` | derivam do `packId` |
+| `packId` `TzIsland` (`UpdateService.PackId`, `<VpkPackId>`, `-u` do `release.ps1`) | a instalação existente só aceita pacotes com esse id; com outro, ninguém recebe a atualização |
+| `%LocalAppData%\TzIsland`, `TzIsland-X.Y.Z-full.nupkg` | derivam do `packId`; o instalador e o portátil são renomeados pelo `release.ps1` |
 | mutex `TzIsland.SingleInstance` e pipe `TzIsland.ipc.v2` | impedem duas ilhas abertas e mantêm os comandos chegando à instância principal |
 
-O que muda na atualização: o executável passa a `OrbiTz.exe`, e o título (`--packTitle OrbiTz`) faz o Velopack
-renomear o atalho e o item em Aplicativos. O `TzIsland.exe` da raiz da instalação continua abrindo o app novo.
-Na primeira abertura, `Core/Rebrand.cs` **copia** `%AppData%\TzIsland` para `%AppData%\OrbiTz` e o início com o
+O que muda na atualização: o executável passa a `TzOrbity.exe`, e o título (`--packTitle TzOrbity`) faz o Velopack
+renomear o atalho e o item em Aplicativos. O executável de nome antigo na raiz da instalação continua abrindo o app novo.
+Na primeira abertura, `Core/Rebrand.cs` **copia** a pasta de dados do nome anterior para `%AppData%\TzOrbity` e o início com o
 Windows passa para o nome novo. Builds de desenvolvimento e o portátil não migram enquanto a versão antiga estiver
-instalada: usam a pasta antiga. A pasta antiga fica como estava: quem voltar para a 4.3.0 encontra os dados do dia
-da atualização, e o que mudar lá não volta para o OrbiTz (use Exportar/Importar backup para levar).
+instalada: usam a pasta antiga. A pasta antiga fica como estava: quem voltar para uma versão anterior à 4.8.0 encontra
+os dados do dia da atualização, e o que mudar lá não volta (use Exportar/Importar backup para levar).
 
-Hooks ou atalhos feitos à mão para `...\TzIsland\current\TzIsland.exe` param de funcionar; aponte para
-`%LocalAppData%\TzIsland\OrbiTz.exe`.
+Hooks ou atalhos feitos à mão para dentro de `...\current\` param de funcionar; aponte para
+`%LocalAppData%\TzIsland\TzOrbity.exe`.
 
-> Status em 23/12/2026: testado numa **instalação real** da 4.3.0, com um pacote local 4.3.1 aplicado pelo `Update.exe`:
-> executável, atalho, item em Aplicativos, início com o Windows e migração dos dados. Falta exercitar o download pelo
-> feed do GitHub e a volta para a 4.3.0.
-
-**Repositório:** foi renomeado de `th-alves/TzIsland` para `th-alves/OrbiTz`. A 4.3.0 e anteriores procuram
-atualizações no endereço antigo e chegam pelo redirecionamento do GitHub. **Nunca crie outro repositório com o nome
-`TzIsland` na mesma conta:** isso desfaz o redirecionamento e deixa essas versões sem atualização.
+**Repositório:** versões anteriores à 4.8.0 procuram atualizações em endereços antigos (os nomes estão em
+`Rebrand.OldNames`) e chegam a `th-alves/TzOrbity` pelo redirecionamento do GitHub. **Nunca crie outro repositório com
+um desses nomes na mesma conta:** isso desfaz o redirecionamento e deixa essas versões sem atualização.
 
 ## 1. Ferramenta
     dotnet tool install vpk --tool-path tools      # uma vez; fica em tools\vpk.exe
 
 ## 2. Gerar um release
-A versão vem do `OrbiTz.csproj` (`<Version>`). Publique e empacote:
+A versão vem do `TzOrbity.csproj` (`<Version>`). Publique e empacote:
 
     dotnet publish -c Release -r win-x64 -o publish
-    tools\vpk.exe pack -u TzIsland -v 2.4.0 -p publish -e OrbiTz.exe -c win -o releases
+    tools\vpk.exe pack -u TzIsland -v 2.4.0 -p publish -e TzOrbity.exe -c win -o releases
 
-Saída em `releases\`: `TzIsland-win-Setup.exe` (instalador), `TzIsland-2.4.0-full.nupkg`,
+Saída em `releases\`: `TzIsland-win-Setup.exe` (instalador; o `release.ps1` troca para `TzOrbity-win-Setup.exe`), `TzIsland-2.4.0-full.nupkg`,
 `RELEASES-win` e `releases.win.json` (o feed que o app lê).
 
 ### Atalho: `release.cmd` / `release.ps1`
@@ -64,16 +61,16 @@ Opções: `-NoPublish` (reaproveita `publish\`), `-NoUpload` (só empacota).
 Precisa de `GH_TOKEN` (ou `GITHUB_TOKEN`) no ambiente, com permissão *Contents: read and write*.
 
 ## 3. Instalar
-Rode `releases\TzIsland-win-Setup.exe`. Ele instala em `%LocalAppData%\TzIsland` (sem pedir admin),
+Rode `releases\TzOrbity-win-Setup.exe`. Ele instala em `%LocalAppData%\TzIsland` (sem pedir admin),
 cria atalhos e registra a desinstalação. O `installer.iss` é legado e não é usado pelo release.
 
 ## 4. Publicar a atualização
 Envie para o Release do GitHub (tag `vX.Y.Z`) **todos** os arquivos de `releases\`:
 
-    gh release create v2.4.1 releases\* --title "OrbiTz 2.4.1" --notes "..."
+    gh release create v2.4.1 releases\* --title "TzOrbity 2.4.1" --notes "..."
 
 Próxima versão = aumentar `<Version>` no `.csproj`, repetir o passo 2 e publicar o Release novo.
-Repositório privado: defina `ORBITZ_GH_TOKEN` (token com leitura de Releases) antes de abrir o app. `TZISLAND_GH_TOKEN` continua valendo.
+Repositório privado: defina `TZORBITY_GH_TOKEN` (token com leitura de Releases) antes de abrir o app.
 
 ## 5. Testar o fluxo de atualização
 Instale a versão anterior pelo Setup, publique o Release novo e use Configurações > Geral > "Procurar agora"
@@ -118,11 +115,11 @@ sair antes.
 O botão (a) não aparece em build de desenvolvimento nem quando não há versão anterior registrada.
 
 ## Pendências conhecidas
-- As tags remotas acompanham o `<Version>` do `OrbiTz.csproj` (hoje `4.7.1`). Um clone local pode ficar para trás porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
+- As tags remotas acompanham o `<Version>` do `TzOrbity.csproj` (hoje `4.8.0`). Um clone local pode ficar para trás porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
 - Falta o teste real de instalação/atualização/rollback da linha 4.x numa máquina limpa (ver seção 5).
 - O instalador e o executável não são assinados (ver `docs/SEGURANCA.md`); o SmartScreen mostra "editor desconhecido".
 
 ## Desinstalar
-Configurações do Windows > Aplicativos > OrbiTz (o Velopack remove a instalação; `%AppData%\OrbiTz`
-com suas configurações permanece — apague à mão se quiser). Quem veio do TzIsland tem também a cópia antiga em
-`%AppData%\TzIsland`: para não deixar nada, apague as duas; se só a nova for apagada, a antiga é copiada de novo.
+Configurações do Windows > Aplicativos > TzOrbity (o Velopack remove a instalação; `%AppData%\TzOrbity`
+com suas configurações permanece — apague à mão se quiser). Quem usava o app com um nome anterior tem também a cópia
+antiga em `%AppData%`: para não deixar nada, apague todas; se só a nova for apagada, a antiga é copiada de novo.

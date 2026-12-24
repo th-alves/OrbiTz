@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Um tanque de água visto por uma fila de janelas (as barras de cinco minutos) ou por uma só (o copo). Cada ponto da

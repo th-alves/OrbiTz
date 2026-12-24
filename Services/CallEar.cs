@@ -1,6 +1,6 @@
 using NAudio.Wave;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// O ouvido do chamado: abre o microfone e compara o que ouve com a voz aprendida (<see cref="CallSpotter"/>), ou conduz a

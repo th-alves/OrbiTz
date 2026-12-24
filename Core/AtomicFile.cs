@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Persiste um arquivo inteiro, mantendo a versão anterior para recuperação.</summary>
 public static class AtomicFile

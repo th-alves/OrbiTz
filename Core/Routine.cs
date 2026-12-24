@@ -1,8 +1,8 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Rotina: vários comandos numa ordem só, separados por ";" (ou linha). Cada passo é escrito como o
-/// comando de linha de comando sem o "OrbiTz.exe", então existe um vocabulário só (ver <see cref="Cli"/>):
+/// comando de linha de comando sem o "TzOrbity.exe", então existe um vocabulário só (ver <see cref="Cli"/>):
 ///   dnd on; timer 25m start; page focus
 /// Rotinas salvas ficam em Configurações → Atalhos, uma por linha: "Trabalho = dnd on; page focus".
 /// A conta é pura (sem arquivo e sem janela), para dar para testar no runner.

@@ -1,6 +1,6 @@
 using System.Windows.Automation;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Ambiente unificado Prateleira/Arquivos: um só palco com dois painéis e um seletor no canto superior direito.

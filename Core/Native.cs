@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 internal static class Native
 {
@@ -128,7 +128,7 @@ internal static class Native
     [DllImport("gdi32.dll")] public static extern bool SetBrushOrgEx(IntPtr dc, int x, int y, IntPtr prev);
     [DllImport("gdi32.dll")] public static extern bool StretchBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, int sw, int sh, uint rop);
     [DllImport("gdi32.dll")] public static extern bool GdiFlush();
-    // Diagnóstico da região (ORBITZ_DEBUG_REGION=1): lê de volta o que o sistema guardou para o mouse.
+    // Diagnóstico da região (TZORBITY_DEBUG_REGION=1): lê de volta o que o sistema guardou para o mouse.
     [DllImport("user32.dll")] public static extern int GetWindowRgn(IntPtr h, IntPtr rgn);
     [DllImport("gdi32.dll")] public static extern bool PtInRegion(IntPtr rgn, int x, int y);
     [DllImport("dwmapi.dll")] public static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref MARGINS m);

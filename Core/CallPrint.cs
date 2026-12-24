@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// O "E aí, Orb" na voz do usuário. O reconhecedor do Windows só sabe dizer se uma frase parece da lista; ele perde chamados

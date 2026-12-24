@@ -9,7 +9,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace OrbiTz.Tests;
+namespace TzOrbity.Tests;
 
 /// <summary>
 /// Runner de testes sem dependência externa (`dotnet run --project Tests`).
@@ -1090,7 +1090,7 @@ static class Program
         Hub.ClearInbox();
         long before = Diagnostics.Errors;
         bool threw = false;
-        try { Hub.Notify("OrbiTz", "Aviso sem janela", "texto de teste"); }
+        try { Hub.Notify("TzOrbity", "Aviso sem janela", "texto de teste"); }
         catch { threw = true; }
         Check("Notify sem Application não lança", !threw);
         Check("aviso sem Application não entra no Inbox", Hub.Inbox.Count == 0);
@@ -1817,8 +1817,8 @@ static class Program
         Check("maiúscula não faz diferença para achar a pessoa", Row("Daniel", "daniel") == 0 && Row("Daniel", "Daniel Souza", "daniel") == 1 && WhatsAppSearch.Close(new[] { "Família do Daniel", "Daniel Souza", "daniel" }, "Daniel") is ["daniel", "Daniel Souza"]);
 
         Check("o próprio nome sai bem escrito", OrbText.Own("Esta frase foi enviada pelo Orbe.") == "Esta frase foi enviada pelo Orb." && OrbText.Own("E aí, Órbi, Orby e orb") == "E aí, Orb, Orb e Orb"
-            && OrbText.Own("absorbe, orbes, órbita, OrbiTz, forbe") == "absorbe, orbes, órbita, OrbiTz, forbe");
-        Check("a dica de grafia devolvida no silêncio não é uma fala", OrbText.Echo("Orb, OrbiTz, WhatsApp") && !OrbText.Echo("abrir o WhatsApp"));
+            && OrbText.Own("absorbe, orbes, órbita, TzOrbity, forbe") == "absorbe, orbes, órbita, TzOrbity, forbe");
+        Check("a dica de grafia devolvida no silêncio não é uma fala", OrbText.Echo("Orb, TzOrbity, WhatsApp") && !OrbText.Echo("abrir o WhatsApp"));
         string Casual(string text) => OrbText.Style(text, true, true);
         Check("jeito informal: minúscula e sem ponto final", Casual("Oi, tudo bem? Já estou saindo.") == "oi, tudo bem? já estou saindo" && Casual("Cheguei agora. Te espero aqui.") == "cheguei agora, te espero aqui"
             && Casual("Esta frase foi enviada pelo Orb.") == "esta frase foi enviada pelo Orb" && Casual("É isso!") == "é isso!", Casual("Cheguei agora. Te espero aqui."));
@@ -2027,7 +2027,7 @@ static class Program
         for (int i = 0; i < 9; i++) p.Learn(p.Taught[0]);
         Check("o que aprende sozinho é limitado e não troca o que foi ensinado", p.Learned.Count <= CallProfile.MaxLearned && p.Taught.Count == 6);
 
-        string previous = Settings.DataDir, dir = Path.Combine(Path.GetTempPath(), "orbitz-voz-" + Guid.NewGuid().ToString("N"));
+        string previous = Settings.DataDir, dir = Path.Combine(Path.GetTempPath(), "tzorbity-voz-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         Settings.DataDir = dir;
         try
@@ -2179,7 +2179,7 @@ static class Program
         using (var read = new NAudio.Wave.WaveFileReader(new MemoryStream(wav)))
             Check("o áudio é um WAV válido", read.WaveFormat is { SampleRate: 16000, Channels: 1, BitsPerSample: 16 } && read.TotalTime.TotalMilliseconds == 100);
 
-        string previous = Settings.DataDir, dir = Path.Combine(Path.GetTempPath(), "orbitz-ia-" + Guid.NewGuid().ToString("N"));
+        string previous = Settings.DataDir, dir = Path.Combine(Path.GetTempPath(), "tzorbity-ia-" + Guid.NewGuid().ToString("N"));
         var s = Settings.Current;
         var before = (s.OrbAi, s.OrbAiUrl, s.OrbAiModel, s.OrbAiVoice);
         Directory.CreateDirectory(dir);
@@ -2741,7 +2741,7 @@ static class Program
         Check("onda visível durante a reprodução", Amplitude(.5) > 0);
         Check("onda inativa no limite final", Amplitude(.999) == 0 && Amplitude(1) == 0);
         Check("mídia oculta não anima", !PillSlider.MediaMotionEnabled(false));
-        var slider = new OrbiTz.PillSlider
+        var slider = new TzOrbity.PillSlider
         {
             Width = W, Height = H, ReadOnly = true, ShowThumb = false, Halo = false,
             TrackHeight = 4, Fill = Brushes.White, Snake = true
@@ -2816,7 +2816,7 @@ static class Program
     {
         Console.WriteLine("ambiente unificado Prateleira/Arquivos");
         if (Application.Current == null) _ = new Application();
-        var shelf = new OrbiTz.ShelfPage();
+        var shelf = new TzOrbity.ShelfPage();
         Check("abre no painel Prateleira", shelf.Tab == 0 && shelf.PanelVisible(0) && !shelf.PanelVisible(1));
         shelf.SelectTab(1);
         Check("seletor troca para o painel Arquivos", shelf.Tab == 1 && shelf.PanelVisible(1) && !shelf.PanelVisible(0));
@@ -2864,7 +2864,7 @@ static class Program
         var clip = Svc.Clipboard;
         var original = clip.Items.ToList();
         bool oldAnim = Settings.Current.Animations;
-        var panel = new OrbiTz.ClipboardPanel();
+        var panel = new TzOrbity.ClipboardPanel();
         try
         {
             Settings.Current.Animations = false;      // sem molas: os cartões nascem no estado final
@@ -3154,16 +3154,16 @@ static class Program
     {
         Console.WriteLine("páginas soltas ao recolher");
         var cached = new[] { "home", "media", "files", "notes", "system", "focus" };
-        var drop = OrbiTz.PageCache.DropOnCollapse(cached, "home", new[] { "focus" }, new[] { "home", "system" });
+        var drop = TzOrbity.PageCache.DropOnCollapse(cached, "home", new[] { "focus" }, new[] { "home", "system" });
         Check("a página aberta fica", !drop.Contains("home"));
         Check("a página que serve cartão emprestado fica", !drop.Contains("focus"));
         Check("a página com cartões fica", !drop.Contains("system"));
         Check("solta as escondidas sem cartões", drop.Count == 3 && drop.Contains("media") && drop.Contains("files") && drop.Contains("notes"),
             string.Join(",", drop));
-        var none = OrbiTz.PageCache.DropOnCollapse(new[] { "media" }, null, Array.Empty<string>(), Array.Empty<string>());
+        var none = TzOrbity.PageCache.DropOnCollapse(new[] { "media" }, null, Array.Empty<string>(), Array.Empty<string>());
         Check("sem página aberta, solta o que sobrou", none.Count == 1 && none[0] == "media");
-        Check("lista vazia não devolve nada", OrbiTz.PageCache.DropOnCollapse(Array.Empty<string>(), "home", Array.Empty<string>(), Array.Empty<string>()).Count == 0);
-        var kept = OrbiTz.PageCache.DropOnCollapse(new[] { "home", "media", "mirror", "mixer" }, "home",
+        Check("lista vazia não devolve nada", TzOrbity.PageCache.DropOnCollapse(Array.Empty<string>(), "home", Array.Empty<string>(), Array.Empty<string>()).Count == 0);
+        var kept = TzOrbity.PageCache.DropOnCollapse(new[] { "home", "media", "mirror", "mixer" }, "home",
             Array.Empty<string>(), Array.Empty<string>(), new[] { "media" });
         Check("páginas preservadas por estado ficam (keep)",
             !kept.Contains("home") && !kept.Contains("media") && kept.Count == 2 && kept.Contains("mirror") && kept.Contains("mixer"),
@@ -3260,7 +3260,7 @@ static class Program
     {
         Console.WriteLine("região de cliques");
         // Clássico recolhido (36 px de altura, raio 11): o canto de cima tem de ficar de fora, o centro de dentro.
-        var rects = OrbiTz.HitRegion.Rectangles(0, 0, 200, 36, 11);
+        var rects = TzOrbity.HitRegion.Rectangles(0, 0, 200, 36, 11);
         Check("região tem corpo e degraus", rects.Count > 3, rects.Count.ToString());
         bool topLeftIn = rects.Any(r => r.X == 0 && r.Y == 0);
         bool centerIn = rects.Any(r => r.Y <= 18 && r.Y + r.Height > 18 && r.X <= 100 && r.X + r.Width > 100);
@@ -3270,23 +3270,23 @@ static class Program
         var firstRows = rects.Where(r => r.Height == 1 && r.Y < 11 && r.X < 11).ToList();
         Check("linhas do arco recuam do canto", firstRows.All(r => r.X > 0), string.Join(",", firstRows.Select(r => r.X)));
         // caixa mais larga que o raio não estoura nem gera retângulo invertido
-        var wide = OrbiTz.HitRegion.Rectangles(10, 20, 400, 300, 17);
+        var wide = TzOrbity.HitRegion.Rectangles(10, 20, 400, 300, 17);
         Check("retângulos válidos", wide.All(r => r.Width > 0 && r.Height > 0));
-        var none = OrbiTz.HitRegion.Rectangles(0, 0, 0, 0, 5);
+        var none = TzOrbity.HitRegion.Rectangles(0, 0, 0, 0, 5);
         Check("tamanho zero não gera retângulo", none.Count == 0);
         // Grow dilata px por lado: a região corta pixels inteiros e precisa incluir o degradê antialiasado da borda
         // (a janela usa 2 px — ver o teste de silhueta abaixo, que confere isso com pixels de verdade).
-        var grown = OrbiTz.HitRegion.Grow(rects, 1);
+        var grown = TzOrbity.HitRegion.Grow(rects, 1);
         Check("folga cresce 1 px por lado", grown[0].X == rects[0].X - 1 && grown[0].Y == rects[0].Y - 1
             && grown[0].Width == rects[0].Width + 2 && grown[0].Height == rects[0].Height + 2);
-        Check("folga zero mantém a região", ReferenceEquals(OrbiTz.HitRegion.Grow(rects, 0), rects));
+        Check("folga zero mantém a região", ReferenceEquals(TzOrbity.HitRegion.Grow(rects, 0), rects));
         // Silhueta de notch (Clássico): o corpo recua os ombros, então as abas do navegador ao lado da ilha
         // voltam a receber o clique.
-        var notch = OrbiTz.HitRegion.Notch(0, 0, 200, 36, 11, 20);
+        var notch = TzOrbity.HitRegion.Notch(0, 0, 200, 36, 11, 20);
         Check("corpo do notch recua os ombros", notch.Any(r => r.Y == 11 && r.X == 11 && r.Width == 178 && r.Height == 5));
         Check("ombros do notch não capturam clique", notch.Where(r => r.Y >= 1 && r.Y < 11).All(r => r.X >= 1));
         Check("notch não estoura a caixa", notch.All(r => r.X >= 0 && r.Y >= 0 && r.X + r.Width <= 200 && r.Y + r.Height <= 36));
-        Check("notch com altura zero não gera retângulo", OrbiTz.HitRegion.Notch(0, 0, 200, 0, 11, 20).Count == 0);
+        Check("notch com altura zero não gera retângulo", TzOrbity.HitRegion.Notch(0, 0, 200, 0, 11, 20).Count == 0);
     }
 
     /// <summary>
@@ -3321,7 +3321,7 @@ static class Program
                 foreach (var st in states)
                     foreach (double off in new[] { 0.0, 0.5 })
                     {
-                        double r = st.collapsed ? OrbiTz.HitRegion.CollapsedRadius(floating, st.h) : OrbiTz.HitRegion.ExpandedRadius(floating);
+                        double r = st.collapsed ? TzOrbity.HitRegion.CollapsedRadius(floating, st.h) : TzOrbity.HitRegion.ExpandedRadius(floating);
                         var c = Coverage(floating, s, st.w, st.h, r, off);
                         drawn += c.drawn;
                         cutsExact += c.cutExact;
@@ -3336,7 +3336,7 @@ static class Program
 
     /// <summary>
     /// Desenha a silhueta, recorta com a região real e conta os pixels com alfa que ficaram de fora. O raio vem
-    /// de <see cref="OrbiTz.HitRegion"/> — as mesmas funções que a janela usa para desenhar (antes o teste
+    /// de <see cref="TzOrbity.HitRegion"/> — as mesmas funções que a janela usa para desenhar (antes o teste
     /// tinha 22/18 fixos, uma silhueta que o app não desenha).
     /// </summary>
     static (int drawn, int cut, int cutExact, int max) Coverage(bool floating, double dpi, double w, double h, double radius, double off)
@@ -3347,7 +3347,7 @@ static class Program
         FrameworkElement shape;
         if (floating)
         {
-            double rb = OrbiTz.HitRegion.Radius(radius, w, h) * dpi;
+            double rb = TzOrbity.HitRegion.Radius(radius, w, h) * dpi;
             shape = new Border
             {
                 Width = pw,
@@ -3358,8 +3358,8 @@ static class Program
         }
         else
         {
-            double ear = OrbiTz.HitRegion.Ear(h);
-            var (fill, _) = OrbiTz.NotchGeo.Make(pw, ph, ear * dpi, OrbiTz.HitRegion.NotchBottom(radius, w, h, ear) * dpi);
+            double ear = TzOrbity.HitRegion.Ear(h);
+            var (fill, _) = TzOrbity.NotchGeo.Make(pw, ph, ear * dpi, TzOrbity.HitRegion.NotchBottom(radius, w, h, ear) * dpi);
             shape = new System.Windows.Shapes.Path { Data = fill, Fill = Brushes.Red, Width = pw, Height = ph };
         }
 
@@ -3376,8 +3376,8 @@ static class Program
         rtb.CopyPixels(px, cw * 4, 0);
 
         // A região é a mesma que o BuildHitRgn aplica (grow 0 mostra o que o recorte "cru" comeria).
-        var mask = Mask(OrbiTz.HitRegion.Island(floating, dpi, w, h, off / dpi, off / dpi, radius), cw, ch);
-        var exact = Mask(OrbiTz.HitRegion.Island(floating, dpi, w, h, off / dpi, off / dpi, radius, 0), cw, ch);
+        var mask = Mask(TzOrbity.HitRegion.Island(floating, dpi, w, h, off / dpi, off / dpi, radius), cw, ch);
+        var exact = Mask(TzOrbity.HitRegion.Island(floating, dpi, w, h, off / dpi, off / dpi, radius, 0), cw, ch);
 
         int drawn = 0, cut = 0, cutExact = 0, max = 0;
         for (int i = 0; i < cw * ch; i++)
@@ -3584,7 +3584,7 @@ static class Program
 
     static void RebrandMigration(string root)
     {
-        string old = Path.Combine(root, "TzIsland"), fresh = Path.Combine(root, "OrbiTz");
+        string old = Path.Combine(root, "OrbiTz"), fresh = Path.Combine(root, "TzOrbity");
         Check("sem pasta antiga não há migração", !Rebrand.NeedsMigration(old, fresh) && Rebrand.Resolve(old, fresh) == fresh);
         Directory.CreateDirectory(Path.Combine(old, "clips"));
         Directory.CreateDirectory(Path.Combine(old, "lyrics", "a", "b"));
@@ -3595,6 +3595,7 @@ static class Program
         File.WriteAllBytes(Path.Combine(old, "clips", "x.png"), new byte[] { 0, 255, 13, 10, 0 });
         byte[] secret = { 1, 2, 3, 0, 250 };
         File.WriteAllBytes(Path.Combine(old, "clipboard.bin"), Dpapi.Protect(secret));
+        File.WriteAllText(Path.Combine(old, "migrado-de-tzisland.txt"), "marcador da troca de nome anterior");
         var original = Snapshot(old);
 
         Check("Resolve aponta para a antiga sem criar nada", Rebrand.Resolve(old, fresh) == old && !Directory.Exists(fresh));
@@ -3633,7 +3634,8 @@ static class Program
         else Console.WriteLine("  --   junção não pôde ser criada: caso não verificado");
         var copy = Snapshot(fresh);
         Check("copia tudo, com subpastas, byte a byte e com o conteúdo atual",
-            original.All(file => copy.TryGetValue(file.Key, out var bytes) && bytes == file.Value));
+            original.Where(file => file.Key != "migrado-de-tzisland.txt").All(file => copy.TryGetValue(file.Key, out var bytes) && bytes == file.Value));
+        Check("o marcador da troca anterior não vem na cópia", !copy.Keys.Any(name => name.Contains("tzisland", StringComparison.OrdinalIgnoreCase)));
         Check("blob DPAPI copiado continua decifrável",
             Dpapi.Unprotect(File.ReadAllBytes(Path.Combine(fresh, "clipboard.bin"))).SequenceEqual(secret));
         Check("original fica intacto", Snapshot(old).Count == original.Count
@@ -3643,17 +3645,40 @@ static class Program
         Check("depois de migrar usa a pasta nova", !Rebrand.NeedsMigration(old, fresh) && Rebrand.Resolve(old, fresh) == fresh);
 
         // O marcador não pôde ser gravado (há uma pasta no lugar dele).
-        string partial = Path.Combine(root, "parcial"), blocker = Path.Combine(partial, "migrado-de-tzisland.txt");
+        string partial = Path.Combine(root, "parcial"), blocker = Path.Combine(partial, "migrado.txt");
         Directory.CreateDirectory(blocker);
         Check("sem marcador a cópia não vale", !Rebrand.Migrate(old, partial)
             && !File.Exists(Path.Combine(partial, "settings.json")) && Rebrand.Resolve(old, partial) == old);
 
         string local = Path.Combine(root, "local"), installed = Path.Combine(local, "TzIsland", "current");
         Directory.CreateDirectory(installed);
-        File.WriteAllText(Path.Combine(installed, "OrbiTz.exe"), "");
+        File.WriteAllText(Path.Combine(installed, "TzOrbity.exe"), "");
         Check("instalação já atualizada pode migrar", !Rebrand.OldInstallActive(local));
-        File.WriteAllText(Path.Combine(installed, "TzIsland.exe"), "");
-        Check("com a versão antiga instalada, build de teste não migra", Rebrand.OldInstallActive(local));
+        foreach (string name in Rebrand.OldNames)
+        {
+            string exe = Path.Combine(installed, name + ".exe");
+            File.WriteAllText(exe, "");
+            Check($"com a versão {name} instalada, build de teste não migra", Rebrand.OldInstallActive(local));
+            File.Delete(exe);
+        }
+
+        // Quem passou por duas trocas de nome.
+        string roaming = Path.Combine(root, "roaming"), first = Path.Combine(roaming, "TzIsland"), second = Path.Combine(roaming, "OrbiTz");
+        Check("sem nenhuma pasta antiga, a mais nova é a candidata", Rebrand.PickOld(roaming) == second);
+        Directory.CreateDirectory(first);
+        File.WriteAllText(Path.Combine(first, "settings.json"), "primeira");
+        Check("quem pulou a versão do meio traz os dados da primeira pasta", Rebrand.PickOld(roaming) == first);
+        Directory.CreateDirectory(second);
+        File.WriteAllText(Path.Combine(second, "log.txt"), "log");
+        Check("migração anterior que não terminou: os dados seguem na primeira", Rebrand.PickOld(roaming) == first);
+        File.WriteAllText(Path.Combine(second, "settings.json"), "segunda");
+        Check("com as duas, vale a que estava em uso", Rebrand.PickOld(roaming) == second);
+        File.Delete(Path.Combine(second, "settings.json"));
+        File.WriteAllText(Path.Combine(second, "migrado-de-tzisland.txt"), "");
+        Check("o marcador anterior confirma a pasta do meio", Rebrand.PickOld(roaming) == second);
+        Check("cada versão lê a pasta do nome que tinha", Path.GetFileName(Rebrand.DirFor(new Version(4, 3, 0))) == "TzIsland"
+            && Path.GetFileName(Rebrand.DirFor(new Version(4, 4, 0))) == "OrbiTz" && Path.GetFileName(Rebrand.DirFor(new Version(4, 7, 1))) == "OrbiTz"
+            && Path.GetFileName(Rebrand.DirFor(new Version(4, 8, 0))) == "TzOrbity");
 
         string back = Path.Combine(root, "volta");
         Directory.CreateDirectory(back);
@@ -3661,7 +3686,7 @@ static class Program
             new AppSettings { ExpandedWidth = 777, UpdateHoldVersion = "" }, Settings.JsonOpt));
         Rebrand.HoldUpdates(back, "4.4.0");
         var held = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(Path.Combine(back, "settings.json")), Settings.JsonOpt)!;
-        Check("voltar para a 4.3.0 leva a pausa e preserva os ajustes", held.UpdateHoldVersion == "4.4.0" && held.ExpandedWidth == 777);
+        Check("voltar para uma versão de nome antigo leva a pausa e preserva os ajustes", held.UpdateHoldVersion == "4.4.0" && held.ExpandedWidth == 777);
 
         string other = Path.Combine(root, "com-ajustes");
         Directory.CreateDirectory(other);
@@ -3672,7 +3697,7 @@ static class Program
     // Usa as pastas deixadas por RebrandMigration.
     static void RebrandWipe(string root)
     {
-        string old = Path.Combine(root, "TzIsland"), fresh = Path.Combine(root, "OrbiTz");
+        string old = Path.Combine(root, "OrbiTz"), fresh = Path.Combine(root, "TzOrbity");
         File.WriteAllText(Path.Combine(fresh, "notes.json" + Rebrand.TempSuffix), "sobra");
         Settings.DeleteAllUserData(fresh, old, fresh);
         Check("excluir dados limpa a pasta nova e a antiga", new[] { old, fresh }.All(dir =>
@@ -3696,15 +3721,23 @@ static class Program
             catch (AggregateException) { failed = true; }
         }
         Check("falha numa pasta é informada e não impede a outra", failed && !File.Exists(Path.Combine(old, "notes.json")));
+
+        string oldest = Path.Combine(root, "TzIsland"), apart = Path.Combine(root, "portatil");
+        foreach (string dir in new[] { oldest, apart }) Directory.CreateDirectory(dir);
+        foreach (string dir in new[] { oldest, apart, old, fresh }) File.WriteAllText(Path.Combine(dir, "notes.json"), NewNotes);
+        Settings.DeleteAllUserData(apart, fresh, old, oldest);
+        Check("pasta fora do padrão exclui só os próprios dados", !File.Exists(Path.Combine(apart, "notes.json")) && File.Exists(Path.Combine(fresh, "notes.json")));
+        Settings.DeleteAllUserData(fresh, fresh, old, oldest);
+        Check("excluir dados alcança as pastas de todos os nomes", new[] { fresh, old, oldest }.All(dir => !File.Exists(Path.Combine(dir, "notes.json"))));
     }
 
     static void RebrandAutostart(string root)
     {
-        const string parent = @"Software\OrbiTz.Tests";
+        const string parent = @"Software\TzOrbity.Tests";
         string key = parent + "\\" + Guid.NewGuid().ToString("N"), run = key + @"\Run", approved = key + @"\Approved";
         string mine = Path.Combine(root, "app"), dev = Path.Combine(root, "dev");
         Directory.CreateDirectory(mine); Directory.CreateDirectory(dev);
-        string exe = Path.Combine(mine, "OrbiTz.exe"), sibling = Path.Combine(mine, "TzIsland.exe"),
+        string exe = Path.Combine(mine, "TzOrbity.exe"), sibling = Path.Combine(mine, "TzIsland.exe"),
             foreign = Path.Combine(dev, "TzIsland.exe");
         File.WriteAllText(sibling, ""); File.WriteAllText(foreign, "");
         var hkcu = Microsoft.Win32.Registry.CurrentUser;
@@ -3719,8 +3752,8 @@ static class Program
                 Write(run, "TzIsland", $"\"{target}\"");
                 Write(approved, "TzIsland", disabled);
             }
-            bool Migrated() => Equals(Read(run, "OrbiTz"), $"\"{exe}\"") && Read(run, "TzIsland") == null
-                && Read(approved, "OrbiTz") is byte[] state && state.SequenceEqual(disabled) && Read(approved, "TzIsland") == null;
+            bool Migrated() => Equals(Read(run, "TzOrbity"), $"\"{exe}\"") && Read(run, "TzIsland") == null
+                && Read(approved, "TzOrbity") is byte[] state && state.SequenceEqual(disabled) && Read(approved, "TzIsland") == null;
 
             Reset(sibling);
             Autostart.MigrateValue(run, approved, exe);
@@ -3732,21 +3765,30 @@ static class Program
 
             Reset(foreign);
             Autostart.MigrateValue(run, approved, exe);
-            Check("autostart: outra pasta existente fica como está", Read(run, "OrbiTz") == null
+            Check("autostart: outra pasta existente fica como está", Read(run, "TzOrbity") == null
                 && Equals(Read(run, "TzIsland"), $"\"{foreign}\"") && Read(approved, "TzIsland") != null
-                && Read(approved, "OrbiTz") == null);
+                && Read(approved, "TzOrbity") == null);
 
             Autostart.Set(run, approved, exe, true);
             Check("autostart: ligar com outra instalação ativa não cria segunda entrada",
-                Read(run, "OrbiTz") == null && Autostart.IsOn(run, exe));
+                Read(run, "TzOrbity") == null && Autostart.IsOn(run, exe));
             Autostart.Set(run, approved, exe, false);
             Check("autostart: desligar não apaga o valor de outra instalação",
-                Read(run, "OrbiTz") == null && Read(run, "TzIsland") != null);
+                Read(run, "TzOrbity") == null && Read(run, "TzIsland") != null);
 
             Reset(sibling);
             Autostart.Set(run, approved, exe, false);
             Check("autostart: desligar apaga o valor antigo desta instalação",
                 Read(run, "TzIsland") == null && Read(approved, "TzIsland") == null);
+
+            // Dois nomes antigos no registro: o mais novo decide se está ativo, e nenhum dos dois sobra.
+            Reset(sibling);
+            Write(run, "OrbiTz", $"\"{Path.Combine(root, "sumiu", "OrbiTz.exe")}\"");
+            Write(approved, "TzIsland", new byte[] { 2, 0, 0, 0 });
+            Write(approved, "OrbiTz", disabled);
+            Autostart.MigrateValue(run, approved, exe);
+            Check("autostart: dois nomes antigos viram um só, com o estado do mais novo", Migrated()
+                && Read(run, "OrbiTz") == null && Read(approved, "OrbiTz") == null);
         }
         finally
         {
@@ -3759,7 +3801,7 @@ static class Program
 
     static void RebrandBackup(string root)
     {
-        foreach (var (app, accepted) in new[] { ("TzIsland", true), ("OrbiTz", true), ("Outro", false) })
+        foreach (var (app, accepted) in new[] { ("TzIsland", true), ("OrbiTz", true), ("TzOrbity", true), ("Outro", false) })
         {
             string zip = Path.Combine(root, app + ".zip"), target = Path.Combine(root, "import-" + app);
             Directory.CreateDirectory(target);
@@ -4311,7 +4353,7 @@ static class Program
     static void ClaudeHooksTests()
     {
         Console.WriteLine("conexão com o Claude Code");
-        const string exe = @"C:\Apps\OrbiTz.exe";
+        const string exe = @"C:\Apps\TzOrbity.exe";
         const string mine = """
             {
               "model": "opus",
@@ -4326,17 +4368,21 @@ static class Program
         Check("conectar preserva o que já existe no settings.json", on.Contains("meu-script.sh") && on.Contains("formatar.sh")
             && on.Contains("Bash(git *)") && on.Contains("opus") && on.Contains("permissão"));
         Check("conectar duas vezes não duplica os hooks", ClaudeHooks.Merge(on, exe) == on);
-        Check("trocar de executável substitui o antigo", !ClaudeHooks.Merge(on, @"D:\Nova\OrbiTz.exe").Contains("Apps"));
+        Check("trocar de executável substitui o antigo", !ClaudeHooks.Merge(on, @"D:\Nova\TzOrbity.exe").Contains("Apps"));
         Check("desconectar devolve o arquivo ao que era", System.Text.Json.Nodes.JsonNode.DeepEquals(
             System.Text.Json.Nodes.JsonNode.Parse(off), System.Text.Json.Nodes.JsonNode.Parse(mine)) && ClaudeHooks.Merge(mine, null) == mine);
         Check("sem arquivo cria só os hooks, e desconectar os tira", ClaudeHooks.IsConnected(ClaudeHooks.Merge("", exe), _ => true)
             && ClaudeHooks.Merge(ClaudeHooks.Merge("", exe), null) == "{}");
         Check("conectado só com os dois hooks e o executável no lugar", ClaudeHooks.IsConnected(on, _ => true) && !ClaudeHooks.IsConnected(on, _ => false)
             && !ClaudeHooks.IsConnected(mine, _ => true) && !ClaudeHooks.IsConnected(off, _ => true));
-        const string byHand = """{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"\"C:\\x\\TzIsland.exe\" --agent claude --state done"}]}]}}""";
-        Check("hook feito à mão é trocado, não repetido", !ClaudeHooks.Merge(byHand, exe).Contains("TzIsland.exe"));
+        foreach (string name in Rebrand.OldNames)
+        {
+            string byHand = """{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"\"C:\\x\\NOME.exe\" --agent claude --state done"}]}]}}""".Replace("NOME", name);
+            Check($"hook feito à mão com o nome {name} é trocado, não repetido", !ClaudeHooks.Merge(byHand, exe).Contains(name + ".exe"));
+            Check($"hook gravado pela versão {name} é trocado", !ClaudeHooks.Merge(ClaudeHooks.Merge(mine, $@"C:\x\{name}.exe"), exe).Contains(name + ".exe"));
+        }
 
-        const string theirs = """{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"C:/x/OrbiTz.exe --agent claude --state working"}]}],"Stop":[{"hooks":[{"type":"command","command":"meu.sh && C:/x/OrbiTz.exe --agent claude --state done"}]}]}}""";
+        const string theirs = """{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"C:/x/TzOrbity.exe --agent claude --state working"}]}],"Stop":[{"hooks":[{"type":"command","command":"meu.sh && C:/x/TzOrbity.exe --agent claude --state done"}]}]}}""";
         string kept = ClaudeHooks.Merge(theirs, exe);
         Check("comando composto e outros eventos continuam com o dono", kept.Contains("meu.sh") && kept.Contains("--state working")
             && ClaudeHooks.Merge(theirs, null) == theirs);
@@ -4346,9 +4392,9 @@ static class Program
         try
         {
             Check("arquivo: conecta, desconecta e guarda a cópia anterior", ClaudeHooks.Set(path, null) == null && !File.Exists(path)
-                && ClaudeHooks.Set(path, Environment.ProcessPath!.Replace(Path.GetFileName(Environment.ProcessPath!), "OrbiTz.exe")) == null
+                && ClaudeHooks.Set(path, Environment.ProcessPath!.Replace(Path.GetFileName(Environment.ProcessPath!), "TzOrbity.exe")) == null
                 && File.ReadAllText(path).Contains("needs_input") && ClaudeHooks.Set(path, null) == null && !ClaudeHooks.Connected(path)
-                && File.ReadAllText(path + ".orbitz.bak").Contains("needs_input"));
+                && File.ReadAllText(path + ".tzorbity.bak").Contains("needs_input"));
             File.WriteAllText(path, "{ quebrado");
             string? why = ClaudeHooks.Set(path, exe);
             File.WriteAllText(path + "2", "{\"hooks\": []}");
@@ -4491,7 +4537,7 @@ static class Program
         using (var z = ZipFile.Open(newer, ZipArchiveMode.Create))
         {
             using (var w = new StreamWriter(z.CreateEntry("manifest.json").Open()))
-                w.Write(JsonSerializer.Serialize(new Backup.Manifest(999, "OrbiTz", "9", DateTime.UtcNow, 1, new[] { "notes.json" })));
+                w.Write(JsonSerializer.Serialize(new Backup.Manifest(999, "TzOrbity", "9", DateTime.UtcNow, 1, new[] { "notes.json" })));
             using (var w = new StreamWriter(z.CreateEntry("notes.json").Open())) w.Write(NewNotes);
         }
         string c = TempDir(); Directory.CreateDirectory(c);
@@ -4540,7 +4586,7 @@ static class Program
     }
 
     static string BackupManifestJson(params string[] names) => JsonSerializer.Serialize(
-        new Backup.Manifest(Backup.SchemaVersion, "OrbiTz", "test", DateTime.UtcNow, names.Length, names));
+        new Backup.Manifest(Backup.SchemaVersion, "TzOrbity", "test", DateTime.UtcNow, names.Length, names));
 
     static void BackupRejectsInvalid()
     {
@@ -4713,7 +4759,7 @@ static class Program
                 var manifest = JsonSerializer.Deserialize<Backup.Manifest>(manifestStream, Settings.JsonOpt);
                 var expected = names.ToHashSet(StringComparer.OrdinalIgnoreCase);
                 var actual = zip.Entries.Where(entry => entry.FullName != "manifest.json").Select(entry => entry.FullName).ToArray();
-                return manifest != null && manifest.Schema == Backup.SchemaVersion && manifest.App == "OrbiTz"
+                return manifest != null && manifest.Schema == Backup.SchemaVersion && manifest.App == "TzOrbity"
                     && manifest.Files == expected.Count && manifest.Names.Length == expected.Count && expected.SetEquals(manifest.Names)
                     && actual.Length == expected.Count && expected.SetEquals(actual);
             }
@@ -5365,8 +5411,8 @@ static class Program
         catch (OperationCanceledException) { cancelled = true; }
         Check("IPC honra cancelamento antes de iniciar a leitura", cancelled);
 
-        // Nome privado por execução: não disputa o pipe do OrbiTz nem envia mensagens à instância real.
-        string pipeName = "OrbiTz.Tests." + Guid.NewGuid().ToString("N");
+        // Nome privado por execução: não disputa o pipe do TzOrbity nem envia mensagens à instância real.
+        string pipeName = "TzOrbity.Tests." + Guid.NewGuid().ToString("N");
         using var server = new NamedPipeServerStream(pipeName, PipeDirection.In, 1, PipeTransmissionMode.Byte,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.Out, PipeOptions.Asynchronous);
@@ -5468,18 +5514,18 @@ static class Program
         bool ran = false;
         Check("ação que passa devolve verdadeiro", Isolate.Run("teste", () => ran = true) && ran);
 
-        long errors = OrbiTz.Diagnostics.Errors;
+        long errors = TzOrbity.Diagnostics.Errors;
         bool threw = false, ok = true;
         try { ok = Isolate.Run("teste", () => throw new InvalidOperationException("quebrou")); }
         catch { threw = true; }
         Check("ação que lança não propaga e devolve falso", !threw && !ok);
-        Check("falha isolada entra no diagnóstico", OrbiTz.Diagnostics.Errors == errors + 1);
-        var sig = OrbiTz.Diagnostics.Recent(1).FirstOrDefault()?.Signature ?? "";
+        Check("falha isolada entra no diagnóstico", TzOrbity.Diagnostics.Errors == errors + 1);
+        var sig = TzOrbity.Diagnostics.Recent(1).FirstOrDefault()?.Signature ?? "";
         Check("a mensagem registrada nomeia o módulo", sig.Contains("módulo teste") && sig.Contains("quebrou"));
 
         bool next = false;
         Check("a ação seguinte roda normalmente", Isolate.Run("teste", () => next = true) && next);
-        OrbiTz.Diagnostics.Clear();
+        TzOrbity.Diagnostics.Clear();
     }
 
     sealed class FaultPageStub : IPage
@@ -5494,7 +5540,7 @@ static class Program
     static void FaultTests()
     {
         Console.WriteLine("--fault: falha isolada em Shown e Hidden");
-        long errors = OrbiTz.Diagnostics.Errors;
+        long errors = TzOrbity.Diagnostics.Errors;
         var page = new FaultPageStub();
         try
         {
@@ -5502,36 +5548,36 @@ static class Program
             IslandWindow.FaultPhase = "shown";
             bool threw = false;
             try { IslandWindow.PageShown("teste", page); } catch { threw = true; }
-            var shown = OrbiTz.Diagnostics.Recent(1).FirstOrDefault()?.Signature ?? "";
+            var shown = TzOrbity.Diagnostics.Recent(1).FirstOrDefault()?.Signature ?? "";
             Check("falha em Shown não propaga, não executa a página e nomeia a fase",
-                !threw && page.ShownCount == 0 && OrbiTz.Diagnostics.Errors == errors + 1
+                !threw && page.ShownCount == 0 && TzOrbity.Diagnostics.Errors == errors + 1
                 && shown.Contains("(mostrar)") && shown.Contains("falha simulada"));
             IslandWindow.PageHidden("teste", page);
-            Check("fase diferente não injeta falha", page.HiddenCount == 1 && OrbiTz.Diagnostics.Errors == errors + 1);
+            Check("fase diferente não injeta falha", page.HiddenCount == 1 && TzOrbity.Diagnostics.Errors == errors + 1);
 
             IslandWindow.FaultPhase = "hidden";
             threw = false;
             try { IslandWindow.PageHidden("teste", page); } catch { threw = true; }
-            var hidden = OrbiTz.Diagnostics.Recent(1).FirstOrDefault()?.Signature ?? "";
+            var hidden = TzOrbity.Diagnostics.Recent(1).FirstOrDefault()?.Signature ?? "";
             Check("falha em Hidden não propaga, não executa a página e nomeia a fase",
-                !threw && page.HiddenCount == 1 && OrbiTz.Diagnostics.Errors == errors + 2
+                !threw && page.HiddenCount == 1 && TzOrbity.Diagnostics.Errors == errors + 2
                 && hidden.Contains("(ocultar)") && hidden.Contains("falha simulada"));
 
             IslandWindow.PageShown("outra", page);
-            Check("outra página não recebe a falha", page.ShownCount == 1 && OrbiTz.Diagnostics.Errors == errors + 2);
+            Check("outra página não recebe a falha", page.ShownCount == 1 && TzOrbity.Diagnostics.Errors == errors + 2);
 
             IslandWindow.FaultPage = null;
             IslandWindow.FaultPhase = null;
             IslandWindow.PageShown("teste", page);
             IslandWindow.PageHidden("teste", page);
             Check("sem falha configurada as fases rodam normalmente",
-                page.ShownCount == 2 && page.HiddenCount == 2 && OrbiTz.Diagnostics.Errors == errors + 2);
+                page.ShownCount == 2 && page.HiddenCount == 2 && TzOrbity.Diagnostics.Errors == errors + 2);
         }
         finally
         {
             IslandWindow.FaultPage = null;
             IslandWindow.FaultPhase = null;
-            OrbiTz.Diagnostics.Clear();
+            TzOrbity.Diagnostics.Clear();
         }
     }
 
@@ -5640,7 +5686,7 @@ static class Program
         // Região de clique da ilha solta: cobre o corpo e deixa os ombros livres para o app de baixo.
         foreach (double dpi in new[] { 1.0, 1.25, 1.5, 2.0 })
         {
-            var rects = OrbiTz.HitRegion.Island(false, dpi, 200, 35, 0, 0, 19, 0, detached: true);
+            var rects = TzOrbity.HitRegion.Island(false, dpi, 200, 35, 0, 0, 19, 0, detached: true);
             bool Hit(double x, double y) => rects.Any(r => x * dpi >= r.X && x * dpi < r.X + r.Width && y * dpi >= r.Y && y * dpi < r.Y + r.Height);
             Check($"região solta a {dpi:0.##}x sem ombros", Hit(100, 1) && Hit(100, 33) && Hit(13, 17) && Hit(187, 17) && !Hit(5, 1) && !Hit(195, 1) && !Hit(11.5, 1));
         }
@@ -6025,19 +6071,19 @@ static class Program
     {
         Console.WriteLine("modo livre: caber na tela");
         var full = new Int32Rect(0, 0, 1920, 1080);
-        var (w, h) = OrbiTz.Placement.FitSize(900, 520, full, 1, 460, 240);
+        var (w, h) = TzOrbity.Placement.FitSize(900, 520, full, 1, 460, 240);
         Check("cabe em 1920x1080 a 100% e não muda", w == 900 && h == 520, $"{w}x{h}");
 
-        (w, h) = OrbiTz.Placement.FitSize(900, 520, new Int32Rect(0, 0, 1366, 728), 2, 460, 240);
+        (w, h) = TzOrbity.Placement.FitSize(900, 520, new Int32Rect(0, 0, 1366, 728), 2, 460, 240);
         Check("a 200% o limite cai pela metade em DIPs", w == 683 && h == 364, $"{w}x{h}");
 
-        (w, h) = OrbiTz.Placement.FitSize(900, 520, new Int32Rect(0, 0, 400, 300), 1, 460, 240);
+        (w, h) = TzOrbity.Placement.FitSize(900, 520, new Int32Rect(0, 0, 400, 300), 1, 460, 240);
         Check("nunca desce abaixo do mínimo do modo livre", w == 460 && h == 300, $"{w}x{h}");
 
-        (w, h) = OrbiTz.Placement.FitSize(900, 520, new Int32Rect(0, 0, 0, 0), 1, 460, 240);
+        (w, h) = TzOrbity.Placement.FitSize(900, 520, new Int32Rect(0, 0, 0, 0), 1, 460, 240);
         Check("área desconhecida não mexe no tamanho", w == 900 && h == 520, $"{w}x{h}");
 
-        (w, h) = OrbiTz.Placement.FitSize(900, 520, new Int32Rect(0, 0, 1366, 728), 0, 460, 240);
+        (w, h) = TzOrbity.Placement.FitSize(900, 520, new Int32Rect(0, 0, 1366, 728), 0, 460, 240);
         Check("DPI inválido vale 100%", w == 900 && h == 520, $"{w}x{h}");
 
         var s = new AppSettings { ManualSize = false, ExpandedWidth = 900, ExpandedHeight = 520 };
@@ -6051,37 +6097,37 @@ static class Program
         layout.ExpandedHeight = 300;
         Check("Início respeita o tamanho manual", IslandWindow.PageSize(layout, "home", 960) == (700d, 300d));
         Check("Mídia respeita o tamanho manual", IslandWindow.PageSize(layout, "media", 960) == (700d, 300d));
-        bool changed = OrbiTz.Placement.FitManualSizes(s, new Int32Rect(0, 0, 400, 300), 1);
+        bool changed = TzOrbity.Placement.FitManualSizes(s, new Int32Rect(0, 0, 400, 300), 1);
         Check("proporcional não é ajustado por este caminho", !changed && s.ExpandedWidth == 900 && s.ExpandedHeight == 520);
 
         var livre = new AppSettings { ManualSize = true, ExpandedWidth = 900, ExpandedHeight = 520, CollapsedWidth = 300, CollapsedHeight = 36 };
-        changed = OrbiTz.Placement.FitManualSizes(livre, new Int32Rect(0, 0, 800, 400), 1);
+        changed = TzOrbity.Placement.FitManualSizes(livre, new Int32Rect(0, 0, 800, 400), 1);
         Check("expandida livre reduz ao que cabe", changed && livre.ExpandedWidth == 800 && livre.ExpandedHeight == 400, $"{livre.ExpandedWidth}x{livre.ExpandedHeight}");
         Check("recolhida que já cabia fica igual", livre.CollapsedWidth == 300 && livre.CollapsedHeight == 36);
 
         var pequena = new AppSettings { ManualSize = true, ExpandedWidth = 500, ExpandedHeight = 300, CollapsedWidth = 360, CollapsedHeight = 56 };
-        changed = OrbiTz.Placement.FitManualSizes(pequena, new Int32Rect(0, 0, 300, 30), 1);
+        changed = TzOrbity.Placement.FitManualSizes(pequena, new Int32Rect(0, 0, 300, 30), 1);
         Check("recolhida reduz junto com a expandida", changed && pequena.CollapsedWidth == 300 && pequena.CollapsedHeight == 30, $"{pequena.CollapsedWidth}x{pequena.CollapsedHeight}");
 
         var minuscula = new AppSettings { ManualSize = true, ExpandedWidth = 500, ExpandedHeight = 300, CollapsedWidth = 360, CollapsedHeight = 56 };
-        OrbiTz.Placement.FitManualSizes(minuscula, new Int32Rect(0, 0, 300, 10), 1);
+        TzOrbity.Placement.FitManualSizes(minuscula, new Int32Rect(0, 0, 300, 10), 1);
         Check("numa tela menor que o mínimo, fica no mínimo", minuscula.CollapsedWidth == 300 && minuscula.CollapsedHeight == 20, $"{minuscula.CollapsedWidth}x{minuscula.CollapsedHeight}");
 
         var jaCabe = new AppSettings { ManualSize = true, ExpandedWidth = 600, ExpandedHeight = 300, CollapsedWidth = 200, CollapsedHeight = 36 };
-        changed = OrbiTz.Placement.FitManualSizes(jaCabe, new Int32Rect(0, 0, 1920, 1080), 1);
+        changed = TzOrbity.Placement.FitManualSizes(jaCabe, new Int32Rect(0, 0, 1920, 1080), 1);
         Check("sem excesso, nada muda e devolve false", !changed && jaCabe.ExpandedWidth == 600);
     }
 
     static void CollapsedLimits()
     {
         Console.WriteLine("limites da recolhida");
-        Check("mínimo da recolhida é 90x20", OrbiTz.Placement.ManualMinCollapsedWidth == 90 && OrbiTz.Placement.ManualMinCollapsedHeight == 20);
-        Check("mínimo fica acima do tamanho degenerado", OrbiTz.Placement.ManualMinCollapsedHeight > IslandHealth.MinSide);
+        Check("mínimo da recolhida é 90x20", TzOrbity.Placement.ManualMinCollapsedWidth == 90 && TzOrbity.Placement.ManualMinCollapsedHeight == 20);
+        Check("mínimo fica acima do tamanho degenerado", TzOrbity.Placement.ManualMinCollapsedHeight > IslandHealth.MinSide);
         var full = new Int32Rect(0, 0, 1920, 1080);
         var no = new AppSettings { ManualSize = true, CollapsedWidth = 90, CollapsedHeight = 20 };
-        Check("90x20 no modo livre não é alterado", !OrbiTz.Placement.FitManualSizes(no, full, 1.25) && no.CollapsedWidth == 90 && no.CollapsedHeight == 20);
+        Check("90x20 no modo livre não é alterado", !TzOrbity.Placement.FitManualSizes(no, full, 1.25) && no.CollapsedWidth == 90 && no.CollapsedHeight == 20);
         var abaixo = new AppSettings { ManualSize = true, CollapsedWidth = 40, CollapsedHeight = 5 };
-        OrbiTz.Placement.FitManualSizes(abaixo, full, 1);
+        TzOrbity.Placement.FitManualSizes(abaixo, full, 1);
         Check("abaixo do mínimo sobe para 90x20", abaixo.CollapsedWidth == 90 && abaixo.CollapsedHeight == 20, $"{abaixo.CollapsedWidth}x{abaixo.CollapsedHeight}");
     }
 
@@ -6448,32 +6494,32 @@ static class Program
     {
         Console.WriteLine("volta de versão");
 
-        Check("lê versão de três números", OrbiTz.UpdatePlan.TryParse("3.4.0", out var v) && v == new Version(3, 4, 0));
-        Check("aceita o prefixo v da tag", OrbiTz.UpdatePlan.TryParse("v3.3.0", out v) && v == new Version(3, 3, 0));
-        Check("dois números valem como zero no terceiro", OrbiTz.UpdatePlan.TryParse("3.4", out v) && v == new Version(3, 4, 0));
-        Check("texto qualquer não vira versão", !OrbiTz.UpdatePlan.TryParse("mais recente", out _));
-        Check("vazio não vira versão", !OrbiTz.UpdatePlan.TryParse("", out _));
+        Check("lê versão de três números", TzOrbity.UpdatePlan.TryParse("3.4.0", out var v) && v == new Version(3, 4, 0));
+        Check("aceita o prefixo v da tag", TzOrbity.UpdatePlan.TryParse("v3.3.0", out v) && v == new Version(3, 3, 0));
+        Check("dois números valem como zero no terceiro", TzOrbity.UpdatePlan.TryParse("3.4", out v) && v == new Version(3, 4, 0));
+        Check("texto qualquer não vira versão", !TzOrbity.UpdatePlan.TryParse("mais recente", out _));
+        Check("vazio não vira versão", !TzOrbity.UpdatePlan.TryParse("", out _));
 
-        Check("volta leva para a versão anterior", OrbiTz.UpdatePlan.RollbackTarget("3.3.0", "3.4.0") == "3.3.0");
-        Check("sem anterior registrada não há volta", OrbiTz.UpdatePlan.RollbackTarget("", "3.4.0") == null);
-        Check("anterior igual à atual não há volta", OrbiTz.UpdatePlan.RollbackTarget("3.4.0", "3.4.0") == null);
-        Check("depois de voltar, o botão não sobe sozinho", OrbiTz.UpdatePlan.RollbackTarget("3.4.0", "3.3.0") == null);
+        Check("volta leva para a versão anterior", TzOrbity.UpdatePlan.RollbackTarget("3.3.0", "3.4.0") == "3.3.0");
+        Check("sem anterior registrada não há volta", TzOrbity.UpdatePlan.RollbackTarget("", "3.4.0") == null);
+        Check("anterior igual à atual não há volta", TzOrbity.UpdatePlan.RollbackTarget("3.4.0", "3.4.0") == null);
+        Check("depois de voltar, o botão não sobe sozinho", TzOrbity.UpdatePlan.RollbackTarget("3.4.0", "3.3.0") == null);
 
-        Check("a versão de onde voltou fica retida", OrbiTz.UpdatePlan.IsHeld("3.4.0", "3.4.0"));
-        Check("uma versão anterior à retida também fica", OrbiTz.UpdatePlan.IsHeld("3.3.9", "3.4.0"));
-        Check("uma versão mais nova passa pela pausa", !OrbiTz.UpdatePlan.IsHeld("3.4.1", "3.4.0"));
-        Check("sem pausa, nada é retido", !OrbiTz.UpdatePlan.IsHeld("3.4.1", ""));
+        Check("a versão de onde voltou fica retida", TzOrbity.UpdatePlan.IsHeld("3.4.0", "3.4.0"));
+        Check("uma versão anterior à retida também fica", TzOrbity.UpdatePlan.IsHeld("3.3.9", "3.4.0"));
+        Check("uma versão mais nova passa pela pausa", !TzOrbity.UpdatePlan.IsHeld("3.4.1", "3.4.0"));
+        Check("sem pausa, nada é retido", !TzOrbity.UpdatePlan.IsHeld("3.4.1", ""));
 
-        Check("o pacote cheio tem o nome do vpk", OrbiTz.UpdatePlan.PackageName("TzIsland", "3.3.0") == "TzIsland-3.3.0-full.nupkg");
+        Check("o pacote cheio tem o nome do vpk", TzOrbity.UpdatePlan.PackageName("TzIsland", "3.3.0") == "TzIsland-3.3.0-full.nupkg");
         Check("o endereço aponta para o Release daquela versão",
-            OrbiTz.UpdatePlan.PackageUrl("https://github.com/th-alves/OrbiTz", "TzIsland", "3.3.0")
-            == "https://github.com/th-alves/OrbiTz/releases/download/v3.3.0/TzIsland-3.3.0-full.nupkg");
+            TzOrbity.UpdatePlan.PackageUrl("https://github.com/th-alves/TzOrbity", "TzIsland", "3.3.0")
+            == "https://github.com/th-alves/TzOrbity/releases/download/v3.3.0/TzIsland-3.3.0-full.nupkg");
         Check("barra sobrando no repositório não duplica",
-            OrbiTz.UpdatePlan.PackageUrl("https://github.com/th-alves/OrbiTz/", "TzIsland", "3.3.0")
-            == "https://github.com/th-alves/OrbiTz/releases/download/v3.3.0/TzIsland-3.3.0-full.nupkg");
+            TzOrbity.UpdatePlan.PackageUrl("https://github.com/th-alves/TzOrbity/", "TzIsland", "3.3.0")
+            == "https://github.com/th-alves/TzOrbity/releases/download/v3.3.0/TzIsland-3.3.0-full.nupkg");
         Check("o feed fica no Release daquela versão",
-            OrbiTz.UpdatePlan.FeedUrl("https://github.com/th-alves/OrbiTz", "win", "3.3.0")
-            == "https://github.com/th-alves/OrbiTz/releases/download/v3.3.0/releases.win.json");
+            TzOrbity.UpdatePlan.FeedUrl("https://github.com/th-alves/TzOrbity", "win", "3.3.0")
+            == "https://github.com/th-alves/TzOrbity/releases/download/v3.3.0/releases.win.json");
 
         const string feed = """
             {"Assets":[
@@ -6481,57 +6527,57 @@ static class Program
               {"PackageId":"TzIsland","Version":"3.3.0","Type":"Delta","FileName":"TzIsland-3.3.0-delta.nupkg","SHA1":"CC","SHA256":"DD","Size":1743200}]}
             """;
         Check("o feed entrega o pacote cheio, não o delta",
-            OrbiTz.UpdatePlan.TryPickFullAsset(feed, "TzIsland", "3.3.0", out var chosen)
+            TzOrbity.UpdatePlan.TryPickFullAsset(feed, "TzIsland", "3.3.0", out var chosen)
             && chosen.FileName == "TzIsland-3.3.0-full.nupkg" && chosen.Sha256 == "BB" && chosen.Size == 72432144);
-        Check("versão errada não acha pacote", !OrbiTz.UpdatePlan.TryPickFullAsset(feed, "TzIsland", "3.4.0", out _));
-        Check("json quebrado não derruba a leitura", !OrbiTz.UpdatePlan.TryPickFullAsset("{nada", "TzIsland", "3.3.0", out _));
-        Check("checksum bate sem diferenciar maiúsculas", OrbiTz.UpdatePlan.Matches(chosen, "bb", null));
-        Check("checksum diferente reprova", !OrbiTz.UpdatePlan.Matches(chosen, "XX", null));
+        Check("versão errada não acha pacote", !TzOrbity.UpdatePlan.TryPickFullAsset(feed, "TzIsland", "3.4.0", out _));
+        Check("json quebrado não derruba a leitura", !TzOrbity.UpdatePlan.TryPickFullAsset("{nada", "TzIsland", "3.3.0", out _));
+        Check("checksum bate sem diferenciar maiúsculas", TzOrbity.UpdatePlan.Matches(chosen, "bb", null));
+        Check("checksum diferente reprova", !TzOrbity.UpdatePlan.Matches(chosen, "XX", null));
 
         // A linha das Configurações: é o que responde "tenho a correção?" quando a versão não basta.
         var build = new DateTime(2026, 12, 14, 13, 20, 0);
         var check = new DateTime(2026, 12, 14, 14, 2, 0);
-        var line = OrbiTz.UpdatePlan.DescribeLine("3.8.3", build, check, "Você está na versão mais recente (3.8.3).");
+        var line = TzOrbity.UpdatePlan.DescribeLine("3.8.3", build, check, "Você está na versão mais recente (3.8.3).");
         Check("a linha traz versão, data da build e da verificação",
             line == "Versão instalada: 3.8.3 · build de 14/12 às 13:20 · última verificação 14/12 às 14:02 — Você está na versão mais recente (3.8.3).", line);
         Check("sem build e sem verificação a linha não inventa dado",
-            OrbiTz.UpdatePlan.DescribeLine("3.8.3", null, null, "")
+            TzOrbity.UpdatePlan.DescribeLine("3.8.3", null, null, "")
             == "Versão instalada: 3.8.3 · ainda não verificada nesta sessão");
         Check("status vazio não deixa traço solto",
-            !OrbiTz.UpdatePlan.DescribeLine("3.8.3", build, check, "  ").Contains(" — ", StringComparison.Ordinal));
+            !TzOrbity.UpdatePlan.DescribeLine("3.8.3", build, check, "  ").Contains(" — ", StringComparison.Ordinal));
     }
 
     static void RailHugTests()
     {
         Console.WriteLine("barra de seções");
         // A cápsula encolhe até o conteúdo: 20 de margem + 3 × 36 de ícone.
-        Check("poucos módulos encolhem a barra", OrbiTz.IslandWindow.RailHeightFor(3, 356) == 128,
-            $"{OrbiTz.IslandWindow.RailHeightFor(3, 356)}");
-        Check("dez módulos ocupam a barra inteira", OrbiTz.IslandWindow.RailHeightFor(10, 356) == 356);
-        Check("muitos módulos param no tamanho da ilha", OrbiTz.IslandWindow.RailHeightFor(20, 356) == 356);
-        Check("sem módulo nenhum a engrenagem continua na barra", OrbiTz.IslandWindow.RailHeightFor(0, 356) == 60);
-        Check("um módulo ocupa só o próprio ícone", OrbiTz.IslandWindow.RailHeightFor(1, 356) == 56);
-        Check("conta negativa não estoura", OrbiTz.IslandWindow.RailHeightFor(-3, 356) == 60);
-        Check("ilha menor que o conteúdo devolve a altura da ilha", OrbiTz.IslandWindow.RailHeightFor(3, 100) == 100);
+        Check("poucos módulos encolhem a barra", TzOrbity.IslandWindow.RailHeightFor(3, 356) == 128,
+            $"{TzOrbity.IslandWindow.RailHeightFor(3, 356)}");
+        Check("dez módulos ocupam a barra inteira", TzOrbity.IslandWindow.RailHeightFor(10, 356) == 356);
+        Check("muitos módulos param no tamanho da ilha", TzOrbity.IslandWindow.RailHeightFor(20, 356) == 356);
+        Check("sem módulo nenhum a engrenagem continua na barra", TzOrbity.IslandWindow.RailHeightFor(0, 356) == 60);
+        Check("um módulo ocupa só o próprio ícone", TzOrbity.IslandWindow.RailHeightFor(1, 356) == 56);
+        Check("conta negativa não estoura", TzOrbity.IslandWindow.RailHeightFor(-3, 356) == 60);
+        Check("ilha menor que o conteúdo devolve a altura da ilha", TzOrbity.IslandWindow.RailHeightFor(3, 100) == 100);
         // Centrada: a sobra da altura vai metade em cima, metade embaixo. Cheia, não desce nada.
-        Check("barra curta fica centrada na ilha", OrbiTz.IslandWindow.RailOffsetFor(3, 356) == 114,
-            $"{OrbiTz.IslandWindow.RailOffsetFor(3, 356)}");
-        Check("barra cheia não desce", OrbiTz.IslandWindow.RailOffsetFor(10, 356) == 0);
-        Check("barra só com a engrenagem também centra", OrbiTz.IslandWindow.RailOffsetFor(0, 100) == 20);
+        Check("barra curta fica centrada na ilha", TzOrbity.IslandWindow.RailOffsetFor(3, 356) == 114,
+            $"{TzOrbity.IslandWindow.RailOffsetFor(3, 356)}");
+        Check("barra cheia não desce", TzOrbity.IslandWindow.RailOffsetFor(10, 356) == 0);
+        Check("barra só com a engrenagem também centra", TzOrbity.IslandWindow.RailOffsetFor(0, 100) == 20);
     }
 
     static void FocusLogTests()
     {
         Console.WriteLine("histórico do foco");
         var today = new DateOnly(2026, 12, 14);          // segunda-feira
-        var log = new OrbiTz.FocusLog();
+        var log = new TzOrbity.FocusLog();
         log.Add(today, 25);
         log.Add(today, 25);
         Check("duas sessões no mesmo dia somam", log.MinutesOn(today) == 50, $"{log.MinutesOn(today)}");
         Check("dia sem sessão conta zero", log.MinutesOn(today.AddDays(1)) == 0);
         log.Add(today, -5);
         Check("minuto negativo é ignorado", log.MinutesOn(today) == 50, $"{log.MinutesOn(today)}");
-        var big = new OrbiTz.FocusLog();
+        var big = new TzOrbity.FocusLog();
         big.Add(today, 5000);
         Check("um dia não passa de 24 h", big.MinutesOn(today) == 24 * 60, $"{big.MinutesOn(today)}");
 
@@ -6540,19 +6586,19 @@ static class Program
         Check("sequência conta os dias seguidos", log.Streak(today) == 3, $"{log.Streak(today)}");
         Check("amanhã sem sessão ainda conta a de hoje", log.Streak(today.AddDays(1)) == 3, $"{log.Streak(today.AddDays(1))}");
 
-        var empty = new OrbiTz.FocusLog();
+        var empty = new TzOrbity.FocusLog();
         Check("sem histórico a sequência é zero", empty.Streak(today) == 0);
         empty.Add(today.AddDays(-1), 25);
         Check("hoje ainda sem sessão não corta a sequência", empty.Streak(today) == 1, $"{empty.Streak(today)}");
 
         // Semana de segunda a hoje: quarta = segunda + terça + quarta; domingo fica de fora.
         var wed = new DateOnly(2026, 12, 16);
-        var week = new OrbiTz.FocusLog();
+        var week = new TzOrbity.FocusLog();
         week.Add(wed, 30); week.Add(wed.AddDays(-1), 20); week.Add(wed.AddDays(-2), 10); week.Add(wed.AddDays(-3), 99);
         Check("semana soma de segunda até hoje", week.Week(wed) == 60, $"{week.Week(wed)}");
 
         Check("sem histórico a linha diz que não há sessão", empty.Describe(today.AddDays(5)) == "Sem sessões ainda");
-        var one = new OrbiTz.FocusLog();
+        var one = new TzOrbity.FocusLog();
         one.Add(wed, 30);
         Check("um dia só não é sequência", one.Describe(wed) == "Hoje 30 min · semana 30 min", one.Describe(wed));
         Check("quatro dias seguidos aparecem na linha", week.Describe(wed) == "Hoje 30 min · semana 60 min · 4 dias seguidos", week.Describe(wed));
@@ -7107,30 +7153,30 @@ static class Program
     static void RoutineTests()
     {
         Console.WriteLine("rotinas em um comando");
-        var r = OrbiTz.Routine.Parse("dnd on; timer 25m start; page focus");
+        var r = TzOrbity.Routine.Parse("dnd on; timer 25m start; page focus");
         Check("três passos viram três comandos", r.Count == 3, $"{r.Count}");
         Check("passo dnd liga o não perturbar", r[0].Type == "dnd" && r[0].Mode == "on");
         Check("passo timer vira 25 min", r[1].Type == "timer" && r[1].Value == 1500, $"{r[1].Value}");
         Check("passo page abre a página", r[2].Type == "page" && r[2].Mode == "focus");
-        Check("passo desconhecido não derruba os outros", OrbiTz.Routine.Parse("voar alto; dnd on").Count == 1);
-        Check("rotina vazia não tem passo", OrbiTz.Routine.Parse("  ").Count == 0);
-        var q = OrbiTz.Routine.Parse("notify \"Oi; tudo bem\"");
+        Check("passo desconhecido não derruba os outros", TzOrbity.Routine.Parse("voar alto; dnd on").Count == 1);
+        Check("rotina vazia não tem passo", TzOrbity.Routine.Parse("  ").Count == 0);
+        var q = TzOrbity.Routine.Parse("notify \"Oi; tudo bem\"");
         Check("ponto e vírgula dentro de aspas não separa", q.Count == 1 && q[0].Title == "Oi; tudo bem",
             q.Count > 0 ? q[0].Title ?? "" : "vazio");
-        var saved = OrbiTz.Routine.Saved("Trabalho = dnd on; page focus\nlinha sem igual\nX = y");
+        var saved = TzOrbity.Routine.Saved("Trabalho = dnd on; page focus\nlinha sem igual\nX = y");
         Check("rotinas salvas leem nome e passos",
             saved.Count == 2 && saved[0].Name == "Trabalho" && saved[0].Steps == "dnd on; page focus", $"{saved.Count}");
         const string config = "Trabalho = dnd on; page focus";
-        Check("nome salvo roda os passos dele", OrbiTz.Routine.Resolve("trabalho", config).Count == 2);
-        Check("texto livre roda como passos", OrbiTz.Routine.Resolve("mute on", config).Count == 1);
-        Check("nome desconhecido não vira passo", OrbiTz.Routine.Resolve("trabalhar", config).Count == 0);
+        Check("nome salvo roda os passos dele", TzOrbity.Routine.Resolve("trabalho", config).Count == 2);
+        Check("texto livre roda como passos", TzOrbity.Routine.Resolve("mute on", config).Count == 1);
+        Check("nome desconhecido não vira passo", TzOrbity.Routine.Resolve("trabalhar", config).Count == 0);
     }
 
     static void MicDndTests()
     {
         Console.WriteLine("microfone em uso segura os banners");
         static bool D(bool manual, bool focusDnd, bool pomoFocus, bool micDnd, bool micInUse)
-            => OrbiTz.Hub.DndRule(manual, focusDnd, pomoFocus, micDnd, micInUse);
+            => TzOrbity.Hub.DndRule(manual, focusDnd, pomoFocus, micDnd, micInUse);
 
         Check("sem nada ligado, os banners passam", !D(false, false, false, false, false));
         Check("microfone em uso liga o não perturbar", D(false, false, false, true, true));
@@ -7141,72 +7187,72 @@ static class Program
         Check("pausa do Pomodoro não segura", !D(false, true, false, true, false));
         Check("as regras se somam", D(false, true, false, true, true));
 
-        var drawn = new List<OrbiTz.InboxItem> { new() { Source = "Slack" }, new() { Source = "Slack" } };
-        var sum = OrbiTz.Hub.Summary(drawn);
+        var drawn = new List<TzOrbity.InboxItem> { new() { Source = "Slack" }, new() { Source = "Slack" } };
+        var sum = TzOrbity.Hub.Summary(drawn);
         Check("o resumo não culpa o foco", !sum.Title.Contains("foco") && sum.Title.Contains('2'), sum.Title);
     }
 
     static void BootGuardTests()
     {
         Console.WriteLine("proteção de abertura");
-        var dir = Path.Combine(Path.GetTempPath(), "orbitz-boot-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(Path.GetTempPath(), "tzorbity-boot-" + Guid.NewGuid().ToString("N"));
         try
         {
-            Check("sem marca, nenhuma morte contada", OrbiTz.BootGuard.Fails(dir) == 0);
-            Check("primeira abertura conta 1", OrbiTz.BootGuard.RegisterAttempt(dir, "3.4.0") == 1);
-            Check("segunda abertura conta 2", OrbiTz.BootGuard.RegisterAttempt(dir, "3.4.0") == 2);
-            Check("no limite, o modo seguro entra", OrbiTz.BootGuard.Fails(dir) >= OrbiTz.BootGuard.Limit);
-            OrbiTz.BootGuard.Healthy(dir);
-            Check("abertura saudável limpa a marca", OrbiTz.BootGuard.Fails(dir) == 0);
-            File.WriteAllText(OrbiTz.BootGuard.StatePath(dir), "lixo");
-            Check("marca ilegível não bloqueia o app", OrbiTz.BootGuard.Fails(dir) == 0);
+            Check("sem marca, nenhuma morte contada", TzOrbity.BootGuard.Fails(dir) == 0);
+            Check("primeira abertura conta 1", TzOrbity.BootGuard.RegisterAttempt(dir, "3.4.0") == 1);
+            Check("segunda abertura conta 2", TzOrbity.BootGuard.RegisterAttempt(dir, "3.4.0") == 2);
+            Check("no limite, o modo seguro entra", TzOrbity.BootGuard.Fails(dir) >= TzOrbity.BootGuard.Limit);
+            TzOrbity.BootGuard.Healthy(dir);
+            Check("abertura saudável limpa a marca", TzOrbity.BootGuard.Fails(dir) == 0);
+            File.WriteAllText(TzOrbity.BootGuard.StatePath(dir), "lixo");
+            Check("marca ilegível não bloqueia o app", TzOrbity.BootGuard.Fails(dir) == 0);
 
-            Check("sessão nova não acusa fechamento inesperado", !OrbiTz.BootGuard.WasRunning(dir));
-            Check("sem queda, não há aviso", OrbiTz.BootGuard.CrashNotice(false) == null);
-            OrbiTz.BootGuard.MarkRunning(dir);
-            Check("app rodando deixa a marca da sessão", OrbiTz.BootGuard.WasRunning(dir));
+            Check("sessão nova não acusa fechamento inesperado", !TzOrbity.BootGuard.WasRunning(dir));
+            Check("sem queda, não há aviso", TzOrbity.BootGuard.CrashNotice(false) == null);
+            TzOrbity.BootGuard.MarkRunning(dir);
+            Check("app rodando deixa a marca da sessão", TzOrbity.BootGuard.WasRunning(dir));
             Check("marca sobrando sem causa (fim à força) não gera aviso",
-                OrbiTz.BootGuard.CrashNotice(true) == null);
-            OrbiTz.BootGuard.CleanExit(dir);
-            Check("fechamento normal limpa a marca da sessão", !OrbiTz.BootGuard.WasRunning(dir));
-            OrbiTz.BootGuard.CleanExit(dir);
-            Check("limpar sem marca não falha", !OrbiTz.BootGuard.WasRunning(dir));
+                TzOrbity.BootGuard.CrashNotice(true) == null);
+            TzOrbity.BootGuard.CleanExit(dir);
+            Check("fechamento normal limpa a marca da sessão", !TzOrbity.BootGuard.WasRunning(dir));
+            TzOrbity.BootGuard.CleanExit(dir);
+            Check("limpar sem marca não falha", !TzOrbity.BootGuard.WasRunning(dir));
 
-            OrbiTz.BootGuard.MarkRunning(dir);
-            Check("sem causa anotada, a causa é nula", OrbiTz.BootGuard.LastReason(dir) == null);
-            string sig = OrbiTz.BootGuard.Signature(new InvalidOperationException("falhou em C:\\Users\\Fulano\\x.txt\nsegunda linha"));
+            TzOrbity.BootGuard.MarkRunning(dir);
+            Check("sem causa anotada, a causa é nula", TzOrbity.BootGuard.LastReason(dir) == null);
+            string sig = TzOrbity.BootGuard.Signature(new InvalidOperationException("falhou em C:\\Users\\Fulano\\x.txt\nsegunda linha"));
             Check("assinatura traz o tipo e esconde caminho", sig.StartsWith("InvalidOperationException: ") && sig.Contains("<caminho>") && !sig.Contains('\n'), sig);
-            Check("assinatura longa é cortada", OrbiTz.BootGuard.Signature(new Exception(new string('x', 300))).Length <= 120);
-            Check("assinatura de algo que não é exceção é vazia", OrbiTz.BootGuard.Signature("texto") == "");
-            OrbiTz.BootGuard.NoteFail(dir, sig);
-            Check("causa fica guardada e a sessão continua marcada", OrbiTz.BootGuard.WasRunning(dir) && OrbiTz.BootGuard.LastReason(dir) == sig);
-            var withCause = OrbiTz.BootGuard.CrashNotice(true, sig);
+            Check("assinatura longa é cortada", TzOrbity.BootGuard.Signature(new Exception(new string('x', 300))).Length <= 120);
+            Check("assinatura de algo que não é exceção é vazia", TzOrbity.BootGuard.Signature("texto") == "");
+            TzOrbity.BootGuard.NoteFail(dir, sig);
+            Check("causa fica guardada e a sessão continua marcada", TzOrbity.BootGuard.WasRunning(dir) && TzOrbity.BootGuard.LastReason(dir) == sig);
+            var withCause = TzOrbity.BootGuard.CrashNotice(true, sig);
             Check("aviso mostra a causa provável e aponta o relatório",
                 withCause is { } wc && wc.Title.Length > 0 && wc.Text.Contains(sig) && wc.Text.Contains("Diagnóstico"), withCause?.Text);
-            Check("sessão limpa não tem aviso nem com causa", OrbiTz.BootGuard.CrashNotice(false, sig) == null);
-            OrbiTz.BootGuard.CleanExit(dir);
-            Check("limpar apaga também a causa", OrbiTz.BootGuard.LastReason(dir) == null);
+            Check("sessão limpa não tem aviso nem com causa", TzOrbity.BootGuard.CrashNotice(false, sig) == null);
+            TzOrbity.BootGuard.CleanExit(dir);
+            Check("limpar apaga também a causa", TzOrbity.BootGuard.LastReason(dir) == null);
 
             // Gravação atômica: temporário órfão ou parcial não substitui nem corrompe o estado.
-            OrbiTz.BootGuard.Healthy(dir);
-            File.WriteAllText(OrbiTz.BootGuard.StatePath(dir) + ".tmp", "lixo parcial de uma queda");
-            Check("tentativa ignora temporário órfão e grava a marca", OrbiTz.BootGuard.RegisterAttempt(dir, "3.4.0") == 1);
-            string state = File.ReadAllText(OrbiTz.BootGuard.StatePath(dir)).Replace("\r\n", "\n");
+            TzOrbity.BootGuard.Healthy(dir);
+            File.WriteAllText(TzOrbity.BootGuard.StatePath(dir) + ".tmp", "lixo parcial de uma queda");
+            Check("tentativa ignora temporário órfão e grava a marca", TzOrbity.BootGuard.RegisterAttempt(dir, "3.4.0") == 1);
+            string state = File.ReadAllText(TzOrbity.BootGuard.StatePath(dir)).Replace("\r\n", "\n");
             Check("marca grava contagem e versão em duas linhas", state == "1\n3.4.0", state);
-            Check("gravação atômica remove o temporário", !File.Exists(OrbiTz.BootGuard.StatePath(dir) + ".tmp"));
+            Check("gravação atômica remove o temporário", !File.Exists(TzOrbity.BootGuard.StatePath(dir) + ".tmp"));
 
             // Escritas concorrentes não podem deixar estado parcial nem temporário para trás.
-            OrbiTz.BootGuard.Healthy(dir);
+            TzOrbity.BootGuard.Healthy(dir);
             var writers = Enumerable.Range(0, 8).Select(_ => Task.Run(() =>
             {
-                for (int i = 0; i < 5; i++) OrbiTz.BootGuard.RegisterAttempt(dir, "3.4.0");
+                for (int i = 0; i < 5; i++) TzOrbity.BootGuard.RegisterAttempt(dir, "3.4.0");
             })).ToArray();
             Task.WaitAll(writers);
-            var lines = File.ReadAllLines(OrbiTz.BootGuard.StatePath(dir));
+            var lines = File.ReadAllLines(TzOrbity.BootGuard.StatePath(dir));
             Check("escritas concorrentes mantêm o estado íntegro e não perdem incrementos",
                 lines.Length == 2 && int.TryParse(lines[0], out var count) && count == 40 && lines[1] == "3.4.0",
                 string.Join("|", lines));
-            Check("escritas concorrentes não deixam temporário", !File.Exists(OrbiTz.BootGuard.StatePath(dir) + ".tmp"));
+            Check("escritas concorrentes não deixam temporário", !File.Exists(TzOrbity.BootGuard.StatePath(dir) + ".tmp"));
         }
         finally { try { Directory.Delete(dir, true); } catch { } }
     }
@@ -7214,29 +7260,29 @@ static class Program
     static void ErrorAlertTests()
     {
         Console.WriteLine("erro recorrente e relatório");
-        OrbiTz.Diagnostics.Clear();
+        TzOrbity.Diagnostics.Clear();
         int fired = 0; string? last = null; int lastCount = 0;
         Action<string, int> h = (s, n) => { fired++; last = s; lastCount = n; };
-        OrbiTz.Diagnostics.Recurring += h;
+        TzOrbity.Diagnostics.Recurring += h;
         try
         {
-            for (int i = 0; i < OrbiTz.Diagnostics.RecurringThreshold - 1; i++)
-                OrbiTz.Diagnostics.Record(new IOException("disco cheio"));
+            for (int i = 0; i < TzOrbity.Diagnostics.RecurringThreshold - 1; i++)
+                TzOrbity.Diagnostics.Record(new IOException("disco cheio"));
             Check("erro isolado não interrompe o usuário", fired == 0);
-            OrbiTz.Diagnostics.Record(new IOException("disco cheio"));
+            TzOrbity.Diagnostics.Record(new IOException("disco cheio"));
             Check("erro repetido avisa uma vez",
-                fired == 1 && last!.Contains("IOException") && lastCount == OrbiTz.Diagnostics.RecurringThreshold);
-            OrbiTz.Diagnostics.Record(new IOException("disco cheio"));
+                fired == 1 && last!.Contains("IOException") && lastCount == TzOrbity.Diagnostics.RecurringThreshold);
+            TzOrbity.Diagnostics.Record(new IOException("disco cheio"));
             Check("o mesmo problema não avisa de novo", fired == 1);
         }
-        finally { OrbiTz.Diagnostics.Recurring -= h; }
+        finally { TzOrbity.Diagnostics.Recurring -= h; }
 
-        var url = OrbiTz.Diagnostics.OpenIssueUrl(new string('x', 9000));
+        var url = TzOrbity.Diagnostics.OpenIssueUrl(new string('x', 9000));
         Check("link da issue cabe numa URL", url.Length < 12000);
-        Check("link da issue aponta para o formulário", url.StartsWith(OrbiTz.Diagnostics.IssueUrl + "?title="));
-        var caminho = OrbiTz.Diagnostics.Sanitize(@"falhou em C:\Users\Fulano\AppData\log.txt agora");
+        Check("link da issue aponta para o formulário", url.StartsWith(TzOrbity.Diagnostics.IssueUrl + "?title="));
+        var caminho = TzOrbity.Diagnostics.Sanitize(@"falhou em C:\Users\Fulano\AppData\log.txt agora");
         Check("caminho do computador sai do relatório", caminho.Contains("<caminho>") && !caminho.Contains("Fulano"));
-        OrbiTz.Diagnostics.Clear();
+        TzOrbity.Diagnostics.Clear();
     }
 
     static void IslandHealthTests()
@@ -7244,21 +7290,21 @@ static class Program
         Console.WriteLine("a ilha não aparece");
         var tela = new[] { new Int32Rect(0, 0, 1920, 1080) };
         Check("ilha visível não acusa problema",
-            OrbiTz.IslandHealth.Check(860, 20, 200, 36, true, false, tela).Visible);
-        var zero = OrbiTz.IslandHealth.Check(860, 20, 0, 0, true, false, tela);
+            TzOrbity.IslandHealth.Check(860, 20, 200, 36, true, false, tela).Visible);
+        var zero = TzOrbity.IslandHealth.Check(860, 20, 0, 0, true, false, tela);
         Check("tamanho zero é diagnosticado e consertável",
-            zero.Cause == OrbiTz.IslandHealth.Cause.ZeroSize && zero.Fixable);
-        var fora = OrbiTz.IslandHealth.Check(4000, 3000, 200, 36, true, false, tela);
-        Check("fora da tela é diagnosticado", fora.Cause == OrbiTz.IslandHealth.Cause.OffScreen && fora.Fixable);
-        var meio = OrbiTz.IslandHealth.Check(1810, 20, 200, 36, true, false, tela);
+            zero.Cause == TzOrbity.IslandHealth.Cause.ZeroSize && zero.Fixable);
+        var fora = TzOrbity.IslandHealth.Check(4000, 3000, 200, 36, true, false, tela);
+        Check("fora da tela é diagnosticado", fora.Cause == TzOrbity.IslandHealth.Cause.OffScreen && fora.Fixable);
+        var meio = TzOrbity.IslandHealth.Check(1810, 20, 200, 36, true, false, tela);
         Check("meio para fora ainda conta como visível", meio.Visible);
-        var cheia = OrbiTz.IslandHealth.Check(860, 20, 200, 36, false, true, tela);
+        var cheia = TzOrbity.IslandHealth.Check(860, 20, 200, 36, false, true, tela);
         Check("tela cheia explica a ausência sem conserto automático",
-            cheia.Cause == OrbiTz.IslandHealth.Cause.Hidden && !cheia.Fixable);
+            cheia.Cause == TzOrbity.IslandHealth.Cause.Hidden && !cheia.Fixable);
         Check("janela oculta também é diagnosticada",
-            OrbiTz.IslandHealth.Check(860, 20, 200, 36, false, false, tela).Cause == OrbiTz.IslandHealth.Cause.Hidden);
+            TzOrbity.IslandHealth.Check(860, 20, 200, 36, false, false, tela).Cause == TzOrbity.IslandHealth.Cause.Hidden);
         Check("sem lista de monitores não vira alarme falso",
-            OrbiTz.IslandHealth.Check(860, 20, 200, 36, true, false, Array.Empty<Int32Rect>()).Visible);
+            TzOrbity.IslandHealth.Check(860, 20, 200, 36, true, false, Array.Empty<Int32Rect>()).Visible);
     }
 
     static void OrderingTests()
@@ -7266,26 +7312,26 @@ static class Program
         Console.WriteLine("ordem das listas arrastáveis");
         var def = new[] { "a", "b", "c", "d" };
 
-        Check("sem ordem salva, vale a padrão", OrbiTz.Ordering.Resolve(null, def).SequenceEqual(def));
+        Check("sem ordem salva, vale a padrão", TzOrbity.Ordering.Resolve(null, def).SequenceEqual(def));
         Check("id desconhecido e repetido saem sem derrubar o resto",
-            OrbiTz.Ordering.Resolve(new[] { "c", "x", "c" }, def).SequenceEqual(new[] { "c", "a", "b", "d" }));
-        Check("ordem salva vazia cai na padrão", OrbiTz.Ordering.Resolve(Array.Empty<string>(), def).SequenceEqual(def));
+            TzOrbity.Ordering.Resolve(new[] { "c", "x", "c" }, def).SequenceEqual(new[] { "c", "a", "b", "d" }));
+        Check("ordem salva vazia cai na padrão", TzOrbity.Ordering.Resolve(Array.Empty<string>(), def).SequenceEqual(def));
 
-        Check("troca com o vizinho", OrbiTz.Ordering.Swap(def, "b", +1)!.SequenceEqual(new[] { "a", "c", "b", "d" }));
-        Check("o primeiro não sobe", OrbiTz.Ordering.Swap(def, "a", -1) == null);
-        Check("o último não desce", OrbiTz.Ordering.Swap(def, "d", +1) == null);
-        Check("id fora da lista não move", OrbiTz.Ordering.Swap(def, "z", +1) == null);
+        Check("troca com o vizinho", TzOrbity.Ordering.Swap(def, "b", +1)!.SequenceEqual(new[] { "a", "c", "b", "d" }));
+        Check("o primeiro não sobe", TzOrbity.Ordering.Swap(def, "a", -1) == null);
+        Check("o último não desce", TzOrbity.Ordering.Swap(def, "d", +1) == null);
+        Check("id fora da lista não move", TzOrbity.Ordering.Swap(def, "z", +1) == null);
 
-        Check("mover para o mesmo lugar não grava", OrbiTz.Ordering.MoveTo(def, "b", 1) == null);
+        Check("mover para o mesmo lugar não grava", TzOrbity.Ordering.MoveTo(def, "b", 1) == null);
         Check("soltar depois do último leva ao fim",
-            OrbiTz.Ordering.MoveTo(def, "a", 4)!.SequenceEqual(new[] { "b", "c", "d", "a" }));
-        Check("para o começo", OrbiTz.Ordering.MoveTo(def, "d", 0)!.SequenceEqual(new[] { "d", "a", "b", "c" }));
+            TzOrbity.Ordering.MoveTo(def, "a", 4)!.SequenceEqual(new[] { "b", "c", "d", "a" }));
+        Check("para o começo", TzOrbity.Ordering.MoveTo(def, "d", 0)!.SequenceEqual(new[] { "d", "a", "b", "c" }));
         Check("índice além do fim é limitado ao último lugar",
-            OrbiTz.Ordering.MoveTo(def, "b", 99)!.SequenceEqual(new[] { "a", "c", "d", "b" }));
+            TzOrbity.Ordering.MoveTo(def, "b", 99)!.SequenceEqual(new[] { "a", "c", "d", "b" }));
         Check("índice negativo vai para o começo",
-            OrbiTz.Ordering.MoveTo(def, "c", -3)!.SequenceEqual(new[] { "c", "a", "b", "d" }));
+            TzOrbity.Ordering.MoveTo(def, "c", -3)!.SequenceEqual(new[] { "c", "a", "b", "d" }));
         Check("ir e voltar restaura a ordem",
-            OrbiTz.Ordering.MoveTo(OrbiTz.Ordering.MoveTo(def, "a", 3)!, "a", 0)!.SequenceEqual(def));
+            TzOrbity.Ordering.MoveTo(TzOrbity.Ordering.MoveTo(def, "a", 3)!, "a", 0)!.SequenceEqual(def));
     }
 
     /// <summary>
@@ -7316,25 +7362,25 @@ static class Program
 
         // Arquivo sem grade nenhuma: a grade nasce igual à lista (antes a lista dizia 7 cartões e a grade ficava ausente).
         var order = new Dictionary<string, List<string>>();
-        OrbiTz.CardCatalog.ReconcileHome(order, nat);
+        TzOrbity.CardCatalog.ReconcileHome(order, nat);
         Check("sem CardOrder, a grade nasce na ordem da lista",
             Show(order["home"]) == "home.clock,home.sound,home.battery", Show(order["home"]));
 
         // Visitante mantém a posição; os nativos se ordenam nos vãos em volta dele.
         order = new() { ["home"] = new() { "home.sound", "system.controls", "home.clock", "home.battery" } };
-        OrbiTz.CardCatalog.ReconcileHome(order, nat);
+        TzOrbity.CardCatalog.ReconcileHome(order, nat);
         Check("visitante fica na posição, nativos na ordem da lista",
             Show(order["home"]) == "home.clock,system.controls,home.sound,home.battery", Show(order["home"]));
 
         // O bug: o cartão deixado em outra seção era copiado de volta para a grade.
         order = new() { ["home"] = new() { "home.clock", "home.sound" }, ["system"] = new() { "home.battery" } };
-        OrbiTz.CardCatalog.ReconcileHome(order, nat);
+        TzOrbity.CardCatalog.ReconcileHome(order, nat);
         Check("cartão que mora em outra seção não é puxado de volta",
             Show(order["home"]) == "home.clock,home.sound" && Show(order["system"]) == "home.battery",
             Show(order["home"]) + " | " + Show(order["system"]));
 
         var again = order.ToDictionary(kv => kv.Key, v => v.Value.ToList());
-        OrbiTz.CardCatalog.ReconcileHome(again, nat);
+        TzOrbity.CardCatalog.ReconcileHome(again, nat);
         Check("reconciliar é idempotente", again.All(kv => kv.Value.SequenceEqual(order[kv.Key])));
     }
 
@@ -7347,47 +7393,47 @@ static class Program
     {
         Console.WriteLine("clima: blip de rede x defeito");
         Check("sem resposta (DNS, conexão) é blip",
-            OrbiTz.WeatherService.Transient(new HttpRequestException("Este host não é conhecido")));
+            TzOrbity.WeatherService.Transient(new HttpRequestException("Este host não é conhecido")));
         Check("tempo estourado é blip",
-            OrbiTz.WeatherService.Transient(new TaskCanceledException("estourou o tempo")));
+            TzOrbity.WeatherService.Transient(new TaskCanceledException("estourou o tempo")));
         Check("400 tem resposta: não é blip",
-            !OrbiTz.WeatherService.Transient(new HttpRequestException("requisição inválida", null, System.Net.HttpStatusCode.BadRequest)));
+            !TzOrbity.WeatherService.Transient(new HttpRequestException("requisição inválida", null, System.Net.HttpStatusCode.BadRequest)));
         Check("429 tem resposta: não é blip",
-            !OrbiTz.WeatherService.Transient(new HttpRequestException("limite de uso", null, System.Net.HttpStatusCode.TooManyRequests)));
+            !TzOrbity.WeatherService.Transient(new HttpRequestException("limite de uso", null, System.Net.HttpStatusCode.TooManyRequests)));
         Check("defeito de leitura não é blip",
-            !OrbiTz.WeatherService.Transient(new JsonException("campo faltando")));
+            !TzOrbity.WeatherService.Transient(new JsonException("campo faltando")));
     }
 
     static void PlacementTests()
     {
         Console.WriteLine("posição da ilha");
         var main = new System.Windows.Int32Rect(0, 0, 1920, 1080);
-        var inside = OrbiTz.Placement.Clamp(main, 100, 20, 150, 36);
+        var inside = TzOrbity.Placement.Clamp(main, 100, 20, 150, 36);
         Check("posição válida não se move", inside.X == 100 && inside.Y == 20);
-        var right = OrbiTz.Placement.Clamp(main, 1900, 20, 150, 36);
+        var right = TzOrbity.Placement.Clamp(main, 1900, 20, 150, 36);
         Check("borda direita encosta na área", right.X == 1920 - 150);
-        var bottom = OrbiTz.Placement.Clamp(main, 100, 1070, 150, 36);
+        var bottom = TzOrbity.Placement.Clamp(main, 100, 1070, 150, 36);
         Check("borda de baixo encosta na área", bottom.Y == 1080 - 36);
-        var off = OrbiTz.Placement.Clamp(main, -400, -90, 150, 36);
+        var off = TzOrbity.Placement.Clamp(main, -400, -90, 150, 36);
         Check("fora de cima/esquerda volta para o canto", off.X == 0 && off.Y == 0);
-        var huge = OrbiTz.Placement.Clamp(new System.Windows.Int32Rect(0, 0, 100, 50), 40, 40, 200, 120);
+        var huge = TzOrbity.Placement.Clamp(new System.Windows.Int32Rect(0, 0, 100, 50), 40, 40, 200, 120);
         Check("ilha maior que a tela encosta no canto", huge.X == 0 && huge.Y == 0);
         var left = new System.Windows.Int32Rect(-1920, 0, 1920, 1080);
-        var second = OrbiTz.Placement.Clamp(left, -1900, 10, 150, 36);
+        var second = TzOrbity.Placement.Clamp(left, -1900, 10, 150, 36);
         Check("monitor à esquerda aceita coordenada negativa", second.X == -1900);
 
         var screens = new[] { main, left };
-        Check("ponto no monitor secundário conta como visível", OrbiTz.Placement.OnAnyScreen(screens, -100, 40));
-        Check("monitor desconectado não conta", !OrbiTz.Placement.OnAnyScreen(screens, 5000, 40));
-        Check("borda direita já está fora", !OrbiTz.Placement.OnAnyScreen(screens, 1920, 40));
-        Check("sem monitores, nada está visível", !OrbiTz.Placement.OnAnyScreen(Array.Empty<System.Windows.Int32Rect>(), 10, 10));
+        Check("ponto no monitor secundário conta como visível", TzOrbity.Placement.OnAnyScreen(screens, -100, 40));
+        Check("monitor desconectado não conta", !TzOrbity.Placement.OnAnyScreen(screens, 5000, 40));
+        Check("borda direita já está fora", !TzOrbity.Placement.OnAnyScreen(screens, 1920, 40));
+        Check("sem monitores, nada está visível", !TzOrbity.Placement.OnAnyScreen(Array.Empty<System.Windows.Int32Rect>(), 10, 10));
 
-        Check("notch a 3 px do topo cola no topo", OrbiTz.Placement.NotchTopSnap(0, 3, 12) == -3);
-        Check("notch já encostado não anda", OrbiTz.Placement.NotchTopSnap(0, 0, 12) == 0);
-        Check("notch longe do topo fica onde está", OrbiTz.Placement.NotchTopSnap(0, 40, 12) == 0);
-        Check("notch acima do topo não desce", OrbiTz.Placement.NotchTopSnap(0, -5, 12) == 0);
-        Check("segundo monitor usa o topo dele", OrbiTz.Placement.NotchTopSnap(-1080, -1078, 12) == -2);
-        Check("sem folga, nada cola", OrbiTz.Placement.NotchTopSnap(0, 1, 0) == 0);
+        Check("notch a 3 px do topo cola no topo", TzOrbity.Placement.NotchTopSnap(0, 3, 12) == -3);
+        Check("notch já encostado não anda", TzOrbity.Placement.NotchTopSnap(0, 0, 12) == 0);
+        Check("notch longe do topo fica onde está", TzOrbity.Placement.NotchTopSnap(0, 40, 12) == 0);
+        Check("notch acima do topo não desce", TzOrbity.Placement.NotchTopSnap(0, -5, 12) == 0);
+        Check("segundo monitor usa o topo dele", TzOrbity.Placement.NotchTopSnap(-1080, -1078, 12) == -2);
+        Check("sem folga, nada cola", TzOrbity.Placement.NotchTopSnap(0, 1, 0) == 0);
     }
 
     static void PrepareGlassTests()
@@ -7525,7 +7571,7 @@ static class Program
         var src = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, px, stride);
         src.Freeze();
 
-        var outBmp = OrbiTz.GlassBlur.BoxBlur(src, 12, h);
+        var outBmp = TzOrbity.GlassBlur.BoxBlur(src, 12, h);
         Check("tamanho preservado", outBmp.PixelWidth == w && outBmp.PixelHeight == h, $"{outBmp.PixelWidth}x{outBmp.PixelHeight}");
         var o = new byte[stride * h];
         outBmp.CopyPixels(o, stride, 0);
@@ -7544,19 +7590,19 @@ static class Program
         for (int i = 0; i < col.Length; i += 4) { col[i] = 60; col[i + 1] = 120; col[i + 2] = 200; col[i + 3] = 255; }
         var colSrc = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, col, stride);
         colSrc.Freeze();
-        var satBmp = OrbiTz.GlassBlur.BoxBlur(colSrc, 0, h, 1.35);
+        var satBmp = TzOrbity.GlassBlur.BoxBlur(colSrc, 0, h, 1.35);
         var sp = new byte[stride * h];
         satBmp.CopyPixels(sp, stride, 0);
         int satBlue = sp[(h / 2) * stride], satRed = sp[(h / 2) * stride + 2];
         Check("saturação afasta azul e vermelho", satRed >= 215 && satBlue <= 40, $"azul {satBlue}, vermelho {satRed}");
 
         // Luminância média para o tom adaptativo (Fase 9.2): metade preta/metade branca dá ~0,5; preto dá 0.
-        OrbiTz.GlassBlur.BoxBlur(src, 0, h, 1.0, out double lumHalf);
+        TzOrbity.GlassBlur.BoxBlur(src, 0, h, 1.0, out double lumHalf);
         Check("luminância média de metade preta e metade branca", Math.Abs(lumHalf - 0.5) < 0.01, $"{lumHalf:0.000}");
         var black = new byte[stride * h];
         var blackSrc = BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, black, stride);
         blackSrc.Freeze();
-        OrbiTz.GlassBlur.BoxBlur(blackSrc, 0, h, 1.0, out double lumBlack);
+        TzOrbity.GlassBlur.BoxBlur(blackSrc, 0, h, 1.0, out double lumBlack);
         Check("luminância de imagem preta é zero", lumBlack == 0, $"{lumBlack:0.000}");
 
         // Custo real do fundo (900x560, o tamanho de uma captura em meia resolução): só informativo.
@@ -7565,9 +7611,9 @@ static class Program
         for (int i = 0; i < big.Length; i++) big[i] = (byte)(i % 251);
         var bigSrc = BitmapSource.Create(bw, bh, 96, 96, PixelFormats.Bgr32, null, big, bstride);
         bigSrc.Freeze();
-        OrbiTz.GlassBlur.BoxBlur(bigSrc, 60, bh);
+        TzOrbity.GlassBlur.BoxBlur(bigSrc, 60, bh);
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        OrbiTz.GlassBlur.BoxBlur(bigSrc, 60, bh);
+        TzOrbity.GlassBlur.BoxBlur(bigSrc, 60, bh);
         sw.Stop();
         Console.WriteLine($"  info desfoque 900x560: {sw.Elapsed.TotalMilliseconds:0.0} ms");
     }
@@ -7582,14 +7628,14 @@ static class Program
         var dpis = new[] { 100, 125, 150, 200 };
 
         // Capa: 16:9 encolhe a altura para 99 (preenche sem corte); quadrada fica 176; retrato/ultrawide batem no teto.
-        Check("capa 16:9 usa a altura de 99", Math.Abs(OrbiTz.MediaFit.CoverHeight(176, 1600, 900, 99, 176) - 99) < 0.6);
-        Check("capa quadrada usa 176", OrbiTz.MediaFit.CoverHeight(176, 500, 500, 99, 176) == 176);
-        Check("capa retrato não cresce além de 176", OrbiTz.MediaFit.CoverHeight(176, 600, 1000, 99, 176) == 176);
-        Check("capa ultrawide não desce abaixo de 99", OrbiTz.MediaFit.CoverHeight(176, 2100, 900, 99, 176) == 99);
-        Check("capa sem bitmap vale o quadrado", OrbiTz.MediaFit.CoverHeight(176, 0, 0, 99, 176) == 176);
+        Check("capa 16:9 usa a altura de 99", Math.Abs(TzOrbity.MediaFit.CoverHeight(176, 1600, 900, 99, 176) - 99) < 0.6);
+        Check("capa quadrada usa 176", TzOrbity.MediaFit.CoverHeight(176, 500, 500, 99, 176) == 176);
+        Check("capa retrato não cresce além de 176", TzOrbity.MediaFit.CoverHeight(176, 600, 1000, 99, 176) == 176);
+        Check("capa ultrawide não desce abaixo de 99", TzOrbity.MediaFit.CoverHeight(176, 2100, 900, 99, 176) == 99);
+        Check("capa sem bitmap vale o quadrado", TzOrbity.MediaFit.CoverHeight(176, 0, 0, 99, 176) == 176);
         // Início: a coluna de 168 mantém 16:9 e nunca passa do quadrado (o card do player não dita a altura da linha).
-        Check("capa 16:9 do Início usa 94–95", OrbiTz.MediaFit.CoverHeight(168, 1600, 900, 168 * 9 / 16.0, 168) is >= 94 and <= 95);
-        Check("respiro hora→data e grau→clima = 9 px a 125%", Math.Abs(OrbiTz.HomePage.InkGap * 1.25 - 9) < 1e-9);
+        Check("capa 16:9 do Início usa 94–95", TzOrbity.MediaFit.CoverHeight(168, 1600, 900, 168 * 9 / 16.0, 168) is >= 94 and <= 95);
+        Check("respiro hora→data e grau→clima = 9 px a 125%", Math.Abs(TzOrbity.HomePage.InkGap * 1.25 - 9) < 1e-9);
 
         // A caixa não depende da densidade (ela é em DIP); o que a densidade muda é o PNG, não a proporção.
         foreach (var dpi in dpis)
@@ -7599,69 +7645,69 @@ static class Program
         }
 
         // Espelho: a moldura tem exatamente a proporção do quadro, encostada no lado que limita.
-        Check("quadro 4:3 em área larga", OrbiTz.MediaFit.FrameIn(500, 300, 4.0 / 3) == (400, 300));
-        Check("quadro 16:9 em área alta", OrbiTz.MediaFit.FrameIn(500, 400, 16.0 / 9) == (500, 281.25));
-        Check("quadro quadrado", OrbiTz.MediaFit.FrameIn(300, 500, 1) == (300, 300));
-        Check("área degenerada não lança", OrbiTz.MediaFit.FrameIn(0, 0, 4.0 / 3) == (0, 0));
-        Check("proporção inválida mantém a área", OrbiTz.MediaFit.FrameIn(200, 100, 0) == (200, 100));
+        Check("quadro 4:3 em área larga", TzOrbity.MediaFit.FrameIn(500, 300, 4.0 / 3) == (400, 300));
+        Check("quadro 16:9 em área alta", TzOrbity.MediaFit.FrameIn(500, 400, 16.0 / 9) == (500, 281.25));
+        Check("quadro quadrado", TzOrbity.MediaFit.FrameIn(300, 500, 1) == (300, 300));
+        Check("área degenerada não lança", TzOrbity.MediaFit.FrameIn(0, 0, 4.0 / 3) == (0, 0));
+        Check("proporção inválida mantém a área", TzOrbity.MediaFit.FrameIn(200, 100, 0) == (200, 100));
 
         foreach (var (name, w, h, ar) in new[] { ("4:3", 1024, 768, 4.0 / 3), ("16:9", 1600, 900, 16.0 / 9), ("retrato", 720, 1280, 720.0 / 1280) })
             foreach (var dpi in dpis)
             {
                 double sw = 600 * dpi / 100.0, sh = 340 * dpi / 100.0;
-                var (fw, fh) = OrbiTz.MediaFit.FrameIn(sw, sh, ar);
+                var (fw, fh) = TzOrbity.MediaFit.FrameIn(sw, sh, ar);
                 Check($"moldura {name} a {dpi}% sem corte", Math.Abs(fw / fh - ar) < 1e-9 && fw <= sw + 1e-9 && fh <= sh + 1e-9, $"{fw:0.##}x{fh:0.##}");
             }
-        Check("aspecto de quadro degenerado cai em 16:9", Math.Abs(OrbiTz.MediaFit.Aspect(0, 0) - 16.0 / 9) < 1e-9);
+        Check("aspecto de quadro degenerado cai em 16:9", Math.Abs(TzOrbity.MediaFit.Aspect(0, 0) - 16.0 / 9) < 1e-9);
     }
 
     static void YouTubeTests()
     {
         Console.WriteLine("miniatura do YouTube no Chrome");
         const string id = "dQw4w9WgXcQ";
-        Check("watch v=...", OrbiTz.YouTubeArt.ParseVideoId($"https://www.youtube.com/watch?v={id}&t=10s") == id);
-        Check("youtu.be", OrbiTz.YouTubeArt.ParseVideoId($"https://youtu.be/{id}?t=42") == id);
-        Check("shorts", OrbiTz.YouTubeArt.ParseVideoId($"https://www.youtube.com/shorts/{id}") == id);
-        Check("live", OrbiTz.YouTubeArt.ParseVideoId($"https://www.youtube.com/live/{id}") == id);
-        Check("móvel m.youtube.com", OrbiTz.YouTubeArt.ParseVideoId($"https://m.youtube.com/watch?v={id}") == id);
-        Check("YouTube Music fica no SMTC", OrbiTz.YouTubeArt.ParseVideoId($"https://music.youtube.com/watch?v={id}") == null);
-        Check("outro site não conta", OrbiTz.YouTubeArt.ParseVideoId($"https://example.com/watch?v={id}") == null);
-        Check("id curto é rejeitado", OrbiTz.YouTubeArt.ParseVideoId("https://www.youtube.com/watch?v=abc") == null);
-        Check("endereço do Chrome não conta", OrbiTz.YouTubeArt.ParseVideoId("chrome://newtab") == null);
+        Check("watch v=...", TzOrbity.YouTubeArt.ParseVideoId($"https://www.youtube.com/watch?v={id}&t=10s") == id);
+        Check("youtu.be", TzOrbity.YouTubeArt.ParseVideoId($"https://youtu.be/{id}?t=42") == id);
+        Check("shorts", TzOrbity.YouTubeArt.ParseVideoId($"https://www.youtube.com/shorts/{id}") == id);
+        Check("live", TzOrbity.YouTubeArt.ParseVideoId($"https://www.youtube.com/live/{id}") == id);
+        Check("móvel m.youtube.com", TzOrbity.YouTubeArt.ParseVideoId($"https://m.youtube.com/watch?v={id}") == id);
+        Check("YouTube Music fica no SMTC", TzOrbity.YouTubeArt.ParseVideoId($"https://music.youtube.com/watch?v={id}") == null);
+        Check("outro site não conta", TzOrbity.YouTubeArt.ParseVideoId($"https://example.com/watch?v={id}") == null);
+        Check("id curto é rejeitado", TzOrbity.YouTubeArt.ParseVideoId("https://www.youtube.com/watch?v=abc") == null);
+        Check("endereço do Chrome não conta", TzOrbity.YouTubeArt.ParseVideoId("chrome://newtab") == null);
         Check("só navegador usa o fallback",
-            OrbiTz.YouTubeArt.IsBrowser("Chrome")
-            && OrbiTz.YouTubeArt.IsBrowser("OperaSoftware.OperaGXWebBrowser.1797032842")
-            && OrbiTz.YouTubeArt.IsBrowser("MSEdge")
-            && OrbiTz.YouTubeArt.IsBrowser("Mozilla.Firefox")
-            && !OrbiTz.YouTubeArt.IsBrowser("Spotify.exe")
-            && !OrbiTz.YouTubeArt.IsBrowser("Microsoft.Windows.MediaPlayer32"));
+            TzOrbity.YouTubeArt.IsBrowser("Chrome")
+            && TzOrbity.YouTubeArt.IsBrowser("OperaSoftware.OperaGXWebBrowser.1797032842")
+            && TzOrbity.YouTubeArt.IsBrowser("MSEdge")
+            && TzOrbity.YouTubeArt.IsBrowser("Mozilla.Firefox")
+            && !TzOrbity.YouTubeArt.IsBrowser("Spotify.exe")
+            && !TzOrbity.YouTubeArt.IsBrowser("Microsoft.Windows.MediaPlayer32"));
         const string html = "{\"videoRenderer\":{\"videoId\":\"Whh7DgCbfKk\",\"title\":{\"runs\":[{\"text\":\"AFONSO PADILHA - COMPILADO MELHORES 2025 - PARTE 2 (stand up comedy)\"}]}},\"videoRenderer\":{\"videoId\":\"dQw4w9WgXcQ\",\"title\":{\"runs\":[{\"text\":\"Outro v\\u00eddeo\"}]}}}";
         Check("busca casa o título exato",
-            OrbiTz.YouTubeArt.ParseSearchVideoId(html, "AFONSO PADILHA - COMPILADO MELHORES 2025 - PARTE 2 (stand up comedy)") == "Whh7DgCbfKk");
+            TzOrbity.YouTubeArt.ParseSearchVideoId(html, "AFONSO PADILHA - COMPILADO MELHORES 2025 - PARTE 2 (stand up comedy)") == "Whh7DgCbfKk");
         Check("busca ignora título diferente",
-            OrbiTz.YouTubeArt.ParseSearchVideoId(html, "Outro assunto qualquer") == null);
+            TzOrbity.YouTubeArt.ParseSearchVideoId(html, "Outro assunto qualquer") == null);
         Check("normaliza acento e sufixo do YouTube",
-            OrbiTz.YouTubeArt.NormalizeTitle("Vídeo - YouTube") == "video");
-        Check("plataforma Netflix pela URL", OrbiTz.YouTubeArt.PlatformFromUrl("https://www.netflix.com/watch/80100172") == OrbiTz.VideoPlatform.Netflix);
-        Check("plataforma Prime Video pela URL", OrbiTz.YouTubeArt.PlatformFromUrl("https://www.primevideo.com/detail/0ABC") == OrbiTz.VideoPlatform.PrimeVideo);
-        Check("plataforma Prime Video na Amazon", OrbiTz.YouTubeArt.PlatformFromUrl("https://www.amazon.com.br/gp/video/detail/0ABC") == OrbiTz.VideoPlatform.PrimeVideo);
-        Check("plataforma Crunchyroll pela URL", OrbiTz.YouTubeArt.PlatformFromUrl("https://www.crunchyroll.com/pt-br/watch/G6VQ2X1") == OrbiTz.VideoPlatform.Crunchyroll);
-        Check("plataforma Disney+ e Max pela URL", OrbiTz.YouTubeArt.PlatformFromUrl("https://www.disneyplus.com/pt-br/video/abc") == OrbiTz.VideoPlatform.DisneyPlus
-            && OrbiTz.YouTubeArt.PlatformFromUrl("https://play.max.com/show/abc") == OrbiTz.VideoPlatform.Max);
-        Check("YouTube Music não é plataforma de vídeo", OrbiTz.YouTubeArt.PlatformFromUrl("https://music.youtube.com/watch?v=dQw4w9WgXcQ") == OrbiTz.VideoPlatform.None);
-        Check("URL desconhecida ou inválida não vira plataforma", OrbiTz.YouTubeArt.PlatformFromUrl("https://example.com/video") == OrbiTz.VideoPlatform.None
-            && OrbiTz.YouTubeArt.PlatformFromUrl("chrome://newtab") == OrbiTz.VideoPlatform.None);
+            TzOrbity.YouTubeArt.NormalizeTitle("Vídeo - YouTube") == "video");
+        Check("plataforma Netflix pela URL", TzOrbity.YouTubeArt.PlatformFromUrl("https://www.netflix.com/watch/80100172") == TzOrbity.VideoPlatform.Netflix);
+        Check("plataforma Prime Video pela URL", TzOrbity.YouTubeArt.PlatformFromUrl("https://www.primevideo.com/detail/0ABC") == TzOrbity.VideoPlatform.PrimeVideo);
+        Check("plataforma Prime Video na Amazon", TzOrbity.YouTubeArt.PlatformFromUrl("https://www.amazon.com.br/gp/video/detail/0ABC") == TzOrbity.VideoPlatform.PrimeVideo);
+        Check("plataforma Crunchyroll pela URL", TzOrbity.YouTubeArt.PlatformFromUrl("https://www.crunchyroll.com/pt-br/watch/G6VQ2X1") == TzOrbity.VideoPlatform.Crunchyroll);
+        Check("plataforma Disney+ e Max pela URL", TzOrbity.YouTubeArt.PlatformFromUrl("https://www.disneyplus.com/pt-br/video/abc") == TzOrbity.VideoPlatform.DisneyPlus
+            && TzOrbity.YouTubeArt.PlatformFromUrl("https://play.max.com/show/abc") == TzOrbity.VideoPlatform.Max);
+        Check("YouTube Music não é plataforma de vídeo", TzOrbity.YouTubeArt.PlatformFromUrl("https://music.youtube.com/watch?v=dQw4w9WgXcQ") == TzOrbity.VideoPlatform.None);
+        Check("URL desconhecida ou inválida não vira plataforma", TzOrbity.YouTubeArt.PlatformFromUrl("https://example.com/video") == TzOrbity.VideoPlatform.None
+            && TzOrbity.YouTubeArt.PlatformFromUrl("chrome://newtab") == TzOrbity.VideoPlatform.None);
         Check("aplicativo nativo de streaming reconhecido",
-            OrbiTz.YouTubeArt.PlatformFromApp("Netflix.exe") == OrbiTz.VideoPlatform.Netflix
-            && OrbiTz.YouTubeArt.PlatformFromApp("PrimeVideo") == OrbiTz.VideoPlatform.PrimeVideo
-            && OrbiTz.YouTubeArt.PlatformFromApp("Spotify.exe") == OrbiTz.VideoPlatform.None);
+            TzOrbity.YouTubeArt.PlatformFromApp("Netflix.exe") == TzOrbity.VideoPlatform.Netflix
+            && TzOrbity.YouTubeArt.PlatformFromApp("PrimeVideo") == TzOrbity.VideoPlatform.PrimeVideo
+            && TzOrbity.YouTubeArt.PlatformFromApp("Spotify.exe") == TzOrbity.VideoPlatform.None);
         Check("cada plataforma tem ícone e nome de fallback",
-            Enum.GetValues<OrbiTz.VideoPlatform>().All(p => p == OrbiTz.VideoPlatform.None
-                || (OrbiTz.Ico.PlatformIcon(p).Length > 0 && OrbiTz.Ico.PlatformName(p).Length > 0))
-            && OrbiTz.Ico.PlatformIcon(OrbiTz.VideoPlatform.Netflix) == "netflix"
-            && OrbiTz.Ico.PlatformName(OrbiTz.VideoPlatform.PrimeVideo) == "Prime Video");
+            Enum.GetValues<TzOrbity.VideoPlatform>().All(p => p == TzOrbity.VideoPlatform.None
+                || (TzOrbity.Ico.PlatformIcon(p).Length > 0 && TzOrbity.Ico.PlatformName(p).Length > 0))
+            && TzOrbity.Ico.PlatformIcon(TzOrbity.VideoPlatform.Netflix) == "netflix"
+            && TzOrbity.Ico.PlatformName(TzOrbity.VideoPlatform.PrimeVideo) == "Prime Video");
         const string meta = "<html><head><meta property=\"og:image\" content=\"/img/capa.jpg\"><meta name=\"twitter:image\" content=\"https://img.example/fallback.jpg\"></head></html>";
-        Check("miniatura oficial da plataforma prefere og:image", OrbiTz.YouTubeArt.FindMetaImage(meta, "https://www.netflix.com/watch/1") == "https://www.netflix.com/img/capa.jpg");
+        Check("miniatura oficial da plataforma prefere og:image", TzOrbity.YouTubeArt.FindMetaImage(meta, "https://www.netflix.com/watch/1") == "https://www.netflix.com/img/capa.jpg");
         string sess = Path.GetTempFileName();
         try
         {
@@ -7669,17 +7715,17 @@ static class Program
             sb.Append('x').Append('\0').Append("AFONSO PADILHA - COMPILADO MELHORES 2025 - YouTube").Append('\0')
               .Append("https://www.youtube.com/watch?v=Whh7DgCbfKk").Append('\0');
             File.WriteAllBytes(sess, System.Text.Encoding.Unicode.GetBytes(sb.ToString()));
-            var okYt = OrbiTz.YouTubeArt.ScanSessionFile(sess, "AFONSO PADILHA - COMPILADO MELHORES 2025");
+            var okYt = TzOrbity.YouTubeArt.ScanSessionFile(sess, "AFONSO PADILHA - COMPILADO MELHORES 2025");
             Check("sessão do navegador dá o id do YouTube", okYt.Found && okYt.Id == "Whh7DgCbfKk");
             File.WriteAllBytes(sess, System.Text.Encoding.Unicode.GetBytes(
                 "Assistir filme - YouTube\0https://www.netcine.tv/filme/123\0"));
-            var other = OrbiTz.YouTubeArt.ScanSessionFile(sess, "Assistir filme");
+            var other = TzOrbity.YouTubeArt.ScanSessionFile(sess, "Assistir filme");
             Check("sessão de outro site não vira YouTube", other.Found && other.Id == null);
             File.WriteAllBytes(sess, System.Text.Encoding.Unicode.GetBytes(
                 "Filme de teste - Netflix\0https://www.netflix.com/watch/80100172\0"));
-            var streamed = OrbiTz.YouTubeArt.ScanSessionFileUrl(sess, "Filme de teste - Netflix");
+            var streamed = TzOrbity.YouTubeArt.ScanSessionFileUrl(sess, "Filme de teste - Netflix");
             Check("sessão de streaming devolve a URL da plataforma",
-                streamed.Found && OrbiTz.YouTubeArt.PlatformFromUrl(streamed.Url) == OrbiTz.VideoPlatform.Netflix);
+                streamed.Found && TzOrbity.YouTubeArt.PlatformFromUrl(streamed.Url) == TzOrbity.VideoPlatform.Netflix);
         }
         finally { File.Delete(sess); }
     }

@@ -1,7 +1,7 @@
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Balão de notificação: ícone na cor de quem avisou, origem, título e texto. A entrada segue <see cref="BannerIntro"/>

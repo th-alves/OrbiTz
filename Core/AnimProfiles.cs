@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Estilo da animação de abrir/fechar a ilha (escolhido em Configurações → Efeitos e Fluidez).</summary>
 public enum IslandAnim { Fluid, Elastic, Crystal, Precise, Bubble }

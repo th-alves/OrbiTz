@@ -1,6 +1,6 @@
 using Windows.Media.SpeechRecognition;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Um pedido e a resposta, na conversa da ilha. Só na memória.</summary>
 public sealed class OrbTurn(string you)

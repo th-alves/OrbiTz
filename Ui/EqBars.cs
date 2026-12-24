@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Barrinhas de espectro de áudio (equalizador). Só consome o espectro e só redesenha enquanto Running = true;

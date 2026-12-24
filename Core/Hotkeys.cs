@@ -1,6 +1,6 @@
 using System.Windows.Input;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Off = vazio; Busy = outro programa; Repeated = outro atalho da ilha; Unknown = ilha não está rodando.</summary>
 public enum HotkeyState { Active, Off, Invalid, Busy, Repeated, ModuleOff, Unknown }

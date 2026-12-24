@@ -1,12 +1,12 @@
 using System.Windows.Automation;
 using System.Windows.Shapes;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Peças do layout de páginas inspirado no app de referência (Aya Notch): barra superior com anel, data, relógio
 /// e botão de fixar; cartões escuros; abas com sublinhado; botões em pílula e em círculo. Usa só os tokens K.*
-/// (o acento de cada página sai de K.Orange/K.Sky/K.Accent/K.Red) e mantém a barra lateral do OrbiTz.
+/// (o acento de cada página sai de K.Orange/K.Sky/K.Accent/K.Red) e mantém a barra lateral do TzOrbity.
 /// </summary>
 public static class AyaKit
 {
@@ -160,7 +160,7 @@ public sealed class AyaHeader : Grid
         ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         _title = K.T(title, K.CompactTitleSize, K.Fg, true);
-        // Engrenagem, e não a marca do OrbiTz: um logotipo ali não dizia que abre as Configurações. O alvo tem 26 e a margem
+        // Engrenagem, e não a marca do TzOrbity: um logotipo ali não dizia que abre as Configurações. O alvo tem 26 e a margem
         // devolve o desenho ao lugar que ele tinha sozinho.
         var brand = new Button
         {

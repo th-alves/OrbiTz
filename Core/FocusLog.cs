@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Histórico do Foco: minutos de foco por dia, guardados como "yyyy-MM-dd" → minutos.

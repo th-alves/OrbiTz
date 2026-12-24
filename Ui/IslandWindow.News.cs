@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>O aviso de novidades: depois de uma atualização, assim que a ilha estiver livre.</summary>
 public partial class IslandWindow

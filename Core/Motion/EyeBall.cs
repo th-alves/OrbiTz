@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Os olhos malvados da ilha, pintados NA esfera e não na frente dela. Cada olho é uma lâmina fechada de três Béziers:

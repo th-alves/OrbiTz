@@ -1,6 +1,6 @@
 using System.Windows.Automation;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Uma linha da tabela de páginas da barra lateral.</summary>
 sealed record PageDef(string Id, string Group, string Title, string Subtitle, string Glyph, Action<SettingsPage> Build);
@@ -290,5 +290,5 @@ sealed partial class SettingsPage
     }
 
     static bool Confirm(string message, MessageBoxImage icon)
-        => MessageBox.Show(message, "OrbiTz", MessageBoxButton.YesNo, icon) == MessageBoxResult.Yes;
+        => MessageBox.Show(message, "TzOrbity", MessageBoxButton.YesNo, icon) == MessageBoxResult.Yes;
 }

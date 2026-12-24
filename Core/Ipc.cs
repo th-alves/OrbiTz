@@ -2,7 +2,7 @@ using System.IO.Pipes;
 using System.Text;
 using Microsoft.Win32;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 public class IpcMessage
 {
@@ -22,14 +22,14 @@ public class IpcMessage
 
 /// <summary>
 /// Linha de comando (usada por scripts, AutoHotkey, Stream Deck e hooks):
-///   OrbiTz.exe --notify "Título" "Texto"
-///   OrbiTz.exe --agent claude --state working|needs_input|done|idle [--message "..."] [--progress 40]
-///   OrbiTz.exe --timer 25m [--start|--pause|--stop]
-///   OrbiTz.exe --dnd on|off|toggle
-///   OrbiTz.exe --volume 40|+5|-5   ·   --mute on|off|toggle
-///   OrbiTz.exe --page media|focus|system|...
-///   OrbiTz.exe --media play|pause|next|prev|toggle
-///   OrbiTz.exe --routine "dnd on; timer 25m start; page focus"   (ou o nome de uma rotina salva)
+///   TzOrbity.exe --notify "Título" "Texto"
+///   TzOrbity.exe --agent claude --state working|needs_input|done|idle [--message "..."] [--progress 40]
+///   TzOrbity.exe --timer 25m [--start|--pause|--stop]
+///   TzOrbity.exe --dnd on|off|toggle
+///   TzOrbity.exe --volume 40|+5|-5   ·   --mute on|off|toggle
+///   TzOrbity.exe --page media|focus|system|...
+///   TzOrbity.exe --media play|pause|next|prev|toggle
+///   TzOrbity.exe --routine "dnd on; timer 25m start; page focus"   (ou o nome de uma rotina salva)
 /// </summary>
 public static class Cli
 {
@@ -106,8 +106,8 @@ public static class Cli
 
 public static class Ipc
 {
-    // Nome antigo de propósito: hooks e atalhos já instalados falam com este pipe.
-    const string PipeName = "TzIsland.ipc.v2";
+    // Parte do id da instalação, que não muda: hooks e atalhos já instalados falam com este pipe.
+    const string PipeName = Rebrand.InstallId + ".ipc.v2";
     /// <summary>Aceitadores em paralelo. Com um só (max 1 instância, recriada a cada leitura), quem
     /// conectava na janela entre a leitura e a recriação do pipe ficava sem atendimento.</summary>
     const int Workers = 4;
@@ -213,7 +213,7 @@ public static class Autostart
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     // Onde o Gerenciador de Tarefas guarda o "desativado" de cada item de inicialização.
     const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-    const string ValueName = "OrbiTz";
+    const string ValueName = Rebrand.Name;
 
     public static void Set(bool on)
     {
@@ -231,21 +231,22 @@ public static class Autostart
         try
         {
             var value = $"\"{exe}\"";
-            bool dropOld;
+            string[] stale;
             if (on && OtherInstallOn(runKey, exe)) return;
             // Chamado a cada ajuste: sem diferença, não escreve no registro.
             using (var read = Registry.CurrentUser.OpenSubKey(runKey))
             {
                 if (read == null) return;
                 var current = read.GetValue(ValueName);
-                dropOld = !on && read.GetValue(Rebrand.OldName) is { } old && IsThisInstall(old, exe);
-                if (!dropOld && (on ? Equals(current, value) : current == null)) return;
+                stale = on ? Array.Empty<string>()
+                    : Rebrand.OldNames.Where(name => read.GetValue(name) is { } old && IsThisInstall(old, exe)).ToArray();
+                if (stale.Length == 0 && (on ? Equals(current, value) : current == null)) return;
             }
             using var k = Registry.CurrentUser.OpenSubKey(runKey, true);
             if (k == null) return;
             if (on) k.SetValue(ValueName, value);
             else k.DeleteValue(ValueName, false);
-            if (dropOld) DeleteOld(k, approvedKey);
+            foreach (string name in stale) DeleteOld(k, approvedKey, name);
         }
         catch (Exception e) { Log.Write(e); }
     }
@@ -255,22 +256,31 @@ public static class Autostart
         try
         {
             using var run = Registry.CurrentUser.OpenSubKey(runKey, true);
-            if (run?.GetValue(Rebrand.OldName) is not { } old || !IsThisInstall(old, exe)) return;
-            // Primeiro o "desativado": se algo falhar no meio, a troca de nome não reativa o app.
-            using (var approved = Registry.CurrentUser.OpenSubKey(approvedKey, true))
-                if (approved?.GetValue(Rebrand.OldName) is byte[] state)
-                    approved.SetValue(ValueName, state, RegistryValueKind.Binary);
-            run.SetValue(ValueName, $"\"{exe}\"");
-            DeleteOld(run, approvedKey);
+            bool moved = false;
+            foreach (string name in Rebrand.OldNames)
+            {
+                if (run?.GetValue(name) is not { } old || !IsThisInstall(old, exe)) continue;
+                // Com dois nomes antigos no registro vale o mais novo; o outro só sai.
+                if (!moved)
+                {
+                    // Primeiro o "desativado": se algo falhar no meio, a troca de nome não reativa o app.
+                    using (var approved = Registry.CurrentUser.OpenSubKey(approvedKey, true))
+                        if (approved?.GetValue(name) is byte[] state)
+                            approved.SetValue(ValueName, state, RegistryValueKind.Binary);
+                    run.SetValue(ValueName, $"\"{exe}\"");
+                    moved = true;
+                }
+                DeleteOld(run, approvedKey, name);
+            }
         }
         catch (Exception e) { Log.Write(e); }
     }
 
-    static void DeleteOld(RegistryKey run, string approvedKey)
+    static void DeleteOld(RegistryKey run, string approvedKey, string name)
     {
-        run.DeleteValue(Rebrand.OldName, false);
+        run.DeleteValue(name, false);
         using var approved = Registry.CurrentUser.OpenSubKey(approvedKey, true);
-        approved?.DeleteValue(Rebrand.OldName, false);
+        approved?.DeleteValue(name, false);
     }
 
     // O valor antigo é desta instalação se aponta para a pasta deste executável ou para um que sumiu. Um que
@@ -291,7 +301,7 @@ public static class Autostart
     static bool OtherInstallOn(string runKey, string? exe)
     {
         using var k = Registry.CurrentUser.OpenSubKey(runKey);
-        return k?.GetValue(Rebrand.OldName) is { } old && !IsThisInstall(old, exe);
+        return Rebrand.OldNames.Any(name => k?.GetValue(name) is { } old && !IsThisInstall(old, exe));
     }
 
     public static bool IsOn() => IsOn(RunKey, Environment.ProcessPath);

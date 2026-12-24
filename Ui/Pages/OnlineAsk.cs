@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Primeira abertura: pergunta se a ilha pode buscar clima, letras e capas de vídeo, dizendo o que vai e para quem.

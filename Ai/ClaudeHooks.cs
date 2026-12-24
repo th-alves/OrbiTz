@@ -1,7 +1,7 @@
 using System.Text.Encodings.Web;
 using System.Text.Json.Nodes;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Conexão com o Claude Code: grava em ~/.claude/settings.json os hooks que avisam a ilha quando ele pede permissão e
@@ -25,7 +25,7 @@ public static class ClaudeHooks
     /// <summary>O atalho da instalação sobrevive às atualizações; sem instalação, o próprio executável.</summary>
     public static string Executable()
     {
-        string installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TzIsland", "OrbiTz.exe");
+        string installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Rebrand.InstallId, Rebrand.Name + ".exe");
         return File.Exists(installed) ? installed : Environment.ProcessPath ?? installed;
     }
 
@@ -56,7 +56,7 @@ public static class ClaudeHooks
             try
             {
                 File.WriteAllText(temp, next);
-                if (exists) File.Replace(temp, path, path + ".orbitz.bak");
+                if (exists) File.Replace(temp, path, path + ".tzorbity.bak");
                 else File.Move(temp, path);
             }
             finally { File.Delete(temp); }
@@ -148,11 +148,13 @@ public static class ClaudeHooks
     {
         if (hook is not JsonObject h || Text(h["command"]) is not { } command) return false;
         if (h["args"] is not JsonArray args) return ByHand.IsMatch(command);
-        return Path.GetFileName(command) is { } file && (file.Equals("OrbiTz.exe", StringComparison.OrdinalIgnoreCase) || file.Equals("TzIsland.exe", StringComparison.OrdinalIgnoreCase))
+        return Path.GetFileName(command) is { } file && Names.Any(name => file.Equals(name + ".exe", StringComparison.OrdinalIgnoreCase))
             && args.Count > 1 && Text(args[0]) == "--agent" && Text(args[1]) == "claude";
     }
 
+    // O nome atual e os anteriores: um hook gravado por uma versão antiga ainda é da ilha.
+    static readonly string[] Names = Rebrand.OldNames.Prepend(Rebrand.Name).ToArray();
     static readonly System.Text.RegularExpressions.Regex ByHand = new(
-        """^\s*(?:"[^"&;|<>]*(?:OrbiTz|TzIsland)\.exe"|[^\s"&;|<>]*(?:OrbiTz|TzIsland)\.exe)\s+--agent\s+claude(?:\s[^&;|<>\r\n]*)?$""",
+        $"""^\s*(?:"[^"&;|<>]*(?:{string.Join('|', Names)})\.exe"|[^\s"&;|<>]*(?:{string.Join('|', Names)})\.exe)\s+--agent\s+claude(?:\s[^&;|<>\r\n]*)?$""",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 }

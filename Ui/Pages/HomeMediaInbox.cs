@@ -1,7 +1,7 @@
 using System.Windows.Automation;
 using Windows.Media;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 internal static class TrackTransition
 {

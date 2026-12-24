@@ -1,6 +1,6 @@
 using System.Windows.Interop;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// O Orb em cena, do chamado à resposta: a aura em volta da ilha (<see cref="Aura"/>, fora do contorno), o fio de luz

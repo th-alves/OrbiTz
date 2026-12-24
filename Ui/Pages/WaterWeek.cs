@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Histórico de hidratação. O bit zero representa hoje, na última coluna.</summary>
 internal sealed class WaterWeek : Grid

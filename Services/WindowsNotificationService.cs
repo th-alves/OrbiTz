@@ -1,7 +1,7 @@
 using Windows.UI.Notifications;
 using Windows.UI.Notifications.Management;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Lê as notificações do Windows via UserNotificationListener. Esta API exige "identidade de pacote" (MSIX)

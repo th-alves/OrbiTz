@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Acompanha downloads em andamento na pasta configurada (Chrome/Edge/Brave: .crdownload · Firefox: .part · Opera: .opdownload).

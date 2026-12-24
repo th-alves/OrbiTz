@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 public enum IslandStyle { Classic, Floating }
 public enum IslandLook { LiquidGlass, DarkGlass, SolidBlack }
@@ -55,7 +55,7 @@ public class EndpointItem
     public string Url { get; set; } = "";
 }
 
-/// <summary>Todas as preferências do usuário. Persistidas em %AppData%\OrbiTz\settings.json.</summary>
+/// <summary>Todas as preferências do usuário. Persistidas em %AppData%\TzOrbity\settings.json.</summary>
 public class AppSettings
 {
     // Aparência
@@ -172,7 +172,7 @@ public class AppSettings
     // Energia e dados
     /// <summary>Em bateria fraca (menos de 20%) ou com a economia do Windows, espaça o tique e suspende clima/calendário.</summary>
     public bool AutoEco { get; set; } = true;
-    /// <summary>Um backup automático por dia em %AppData%\OrbiTz\backups (mantém os 7 últimos).</summary>
+    /// <summary>Um backup automático por dia em %AppData%\TzOrbity\backups (mantém os 7 últimos).</summary>
     public bool AutoBackup { get; set; } = true;
 
     // Atualizações (GitHub Releases)
@@ -642,19 +642,19 @@ public static class Settings
             // Executado no encerramento, após parar os serviços e o backup automático.
             Ephemeral = true;
             Log.SuppressFileWrites(true);
-            DeleteAllUserData(DataDir, Rebrand.OldDir, Rebrand.NewDir);
+            DeleteAllUserData(DataDir, Rebrand.AllDirs);
         }
     }
 
     /// <summary>
-    /// A migração do nome antigo deixa uma cópia na outra pasta padrão: excluir os dados alcança as duas.
+    /// A migração dos nomes antigos deixa uma cópia nas outras pastas padrão: excluir os dados alcança todas.
     /// settings.json e o marcador ficam, então nada é migrado de volta.
     /// </summary>
-    internal static void DeleteAllUserData(string dataDir, string oldDir, string newDir)
+    internal static void DeleteAllUserData(string dataDir, params string[] standard)
     {
-        var dirs = new List<string> { dataDir };
-        if (dataDir.Equals(newDir, StringComparison.OrdinalIgnoreCase)) dirs.Add(oldDir);
-        else if (dataDir.Equals(oldDir, StringComparison.OrdinalIgnoreCase)) dirs.Add(newDir);   // migração que falhou no meio
+        // Uma pasta fora do padrão (portátil, teste) é só dela.
+        var dirs = standard.Contains(dataDir, StringComparer.OrdinalIgnoreCase)
+            ? standard.Distinct(StringComparer.OrdinalIgnoreCase).ToArray() : new[] { dataDir };
         var errors = new List<Exception>();
         foreach (string dir in dirs)
         {
@@ -670,7 +670,7 @@ public static class Settings
         catch (FileNotFoundException) { return; }
         catch (DirectoryNotFoundException) { return; }
         var stores = new[] { "notes.json", "tasks.json", "events.json", "tray.json", "water.json",
-            "focus-history.json", "clipboard.json", "clipboard.bin", ContactsStore.FileName, OrbiTz.OrbAi.FileName, CallEar.FileName };
+            "focus-history.json", "clipboard.json", "clipboard.bin", ContactsStore.FileName, TzOrbity.OrbAi.FileName, CallEar.FileName };
         var names = stores.Concat(new[] { "restore.pending.zip", "restore.journal", "restore.journal.tmp",
             "log.txt", "log.txt.1", "log.txt.2", "log.1.txt", "log.2.txt", "doctor.txt" }).ToArray();
         var errors = new List<Exception>();

@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// O Orb em pessoa, na página dele: uma esfera de luz com os olhos da ilha dentro. As cores correm com o que ele está

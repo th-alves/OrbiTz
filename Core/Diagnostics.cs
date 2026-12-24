@@ -2,7 +2,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Observabilidade local: as exceções do app viravam só um txt que ninguém lê, e um erro engolido pelo
@@ -97,7 +97,7 @@ public static class Diagnostics
     {
         var sb = new StringBuilder();
         var s = Settings.Current;
-        sb.AppendLine($"OrbiTz {Version()} · Windows {Environment.OSVersion.Version} · .NET {Environment.Version}");
+        sb.AppendLine($"TzOrbity {Version()} · Windows {Environment.OSVersion.Version} · .NET {Environment.Version}");
         sb.AppendLine($"sessão há {Uptime:h\\:mm\\:ss} · erros {Errors}");
         sb.AppendLine($"estilo {s.Style}/{s.Look} · animação {s.IslandAnim}/{s.MotionIntensity} · sombra {s.WindowShadow}");
         sb.AppendLine($"tamanhos {s.ExpandedWidth:0}x{s.ExpandedHeight:0} / {s.CollapsedWidth:0}x{s.CollapsedHeight:0} · módulos {Modules.All.Count(m => s.IsOn(m.Id))}/{Modules.All.Length}");
@@ -139,7 +139,7 @@ public static class Diagnostics
     /// Onde o relatório pode ser entregue ao autor. **Um só lugar** para trocar quando o projeto deixar de
     /// ser público (a issue some junto com o repositório público).
     /// </summary>
-    public const string IssueUrl = "https://github.com/th-alves/OrbiTz/issues/new";
+    public const string IssueUrl = "https://github.com/th-alves/TzOrbity/issues/new";
 
     /// <summary>
     /// Caminho mais curto entre o erro e o autor sem telemetria: uma issue já preenchida. Nada é enviado
@@ -149,7 +149,7 @@ public static class Diagnostics
     {
         const int Max = 5000;   // acima disso a URL vira recusada pelo navegador/servidor
         var body = report.Length > Max ? report[..Max] + "\n…" : report;
-        return $"{IssueUrl}?title={Uri.EscapeDataString($"Erro no OrbiTz {Version()}")}&body={Uri.EscapeDataString(body)}";
+        return $"{IssueUrl}?title={Uri.EscapeDataString($"Erro no TzOrbity {Version()}")}&body={Uri.EscapeDataString(body)}";
     }
 
     /// <summary>Tira caminhos do computador do relatório: stack trace com `C:\Users\nome\...` não vira link público.</summary>

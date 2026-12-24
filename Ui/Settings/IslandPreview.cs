@@ -1,7 +1,7 @@
 using System.Windows.Automation;
 using System.Windows.Media.Effects;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Palco da Aparência: a ilha recolhida no tamanho real sobre um fundo colorido, com o formato, o material, a cor

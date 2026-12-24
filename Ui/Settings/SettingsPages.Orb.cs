@@ -1,6 +1,6 @@
 using System.Windows.Automation;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>"E aí, Orb": o que é, como chamar, o que pedir e, embaixo, os ajustes dele.</summary>
 sealed partial class SettingsPage

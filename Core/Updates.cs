@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Regras puras do "caminho de volta": qual versão é a anterior, quando uma oferta deve ser ignorada e

@@ -1,7 +1,7 @@
 using System.Windows.Automation;
 using Shapes = System.Windows.Shapes;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// "E aí, Orb": ele em pessoa à esquerda (<see cref="OrbSphere"/>, que também é o botão do microfone); à direita, a conversa

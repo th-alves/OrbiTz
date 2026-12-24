@@ -1,6 +1,6 @@
 using System.Windows.Interop;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 public partial class App : Application
 {
@@ -67,7 +67,7 @@ public partial class App : Application
         if (tool)
         {
             _reportDir = Settings.DataDir;
-            _toolData = Path.Combine(Path.GetTempPath(), "orbitz-tool-" + Guid.NewGuid().ToString("N"));
+            _toolData = Path.Combine(Path.GetTempPath(), "tzorbity-tool-" + Guid.NewGuid().ToString("N"));
             Settings.LoadToolSession(_toolData, e.Args.Contains("--defaults"));
         }
 
@@ -118,8 +118,8 @@ public partial class App : Application
 
         if (_bench == 0 && !_doctor)
         {
-            // Nome antigo de propósito: a 4.3.0 e o OrbiTz não podem rodar ao mesmo tempo sobre os mesmos dados.
-            _mutex = new Mutex(true, "TzIsland.SingleInstance", out bool first);
+            // Parte do id da instalação, que não muda: uma versão anterior e esta não podem rodar juntas sobre os mesmos dados.
+            _mutex = new Mutex(true, Rebrand.InstallId + ".SingleInstance", out bool first);
             if (!first)
             {
                 if (cli != null) Ipc.Send(cli);   // repassa --notify/--agent para a instância principal
@@ -153,7 +153,7 @@ public partial class App : Application
             catch (Exception error)
             {
                 Log.Write(error);
-                MessageBox.Show("Restauração interrompida. Feche programas usando os arquivos e tente novamente.\n" + error.Message, "OrbiTz");
+                MessageBox.Show("Restauração interrompida. Feche programas usando os arquivos e tente novamente.\n" + error.Message, "TzOrbity");
                 Shutdown(1);
                 return;
             }
@@ -177,7 +177,7 @@ public partial class App : Application
             _primary = false;
             BootGuard.Healthy(Settings.DataDir);
             BootGuard.CleanExit(Settings.DataDir);
-            MessageBox.Show("Não foi possível ler os dados locais. Feche outros programas que estejam usando os arquivos e abra novamente.", "OrbiTz");
+            MessageBox.Show("Não foi possível ler os dados locais. Feche outros programas que estejam usando os arquivos e abra novamente.", "TzOrbity");
             Shutdown(1);
             return;
         }
@@ -218,7 +218,7 @@ public partial class App : Application
             Log.Write("abertura: " + win.Describe() + " · " + ilha.Text);
             if (ilha.Visible || !ilha.Fixable) return;
             if (win.Fix(ilha))
-                Hub.Notify("OrbiTz", "A ilha estava escondida", $"Ela estava {ilha.Text} — já corrigi.",
+                Hub.Notify("TzOrbity", "A ilha estava escondida", $"Ela estava {ilha.Text} — já corrigi.",
                     important: true, bypassDnd: true);
         }, System.Windows.Threading.DispatcherPriority.Loaded);
         if (_runningMark) Ipc.StartServer(m => Dispatcher.InvokeAsync(() => Hub.HandleIpc(m)));
@@ -234,17 +234,17 @@ public partial class App : Application
             {
                 if (_exiting || errorAlerts >= 3) return;
                 errorAlerts++;
-                Hub.Notify("OrbiTz", "Algo está falhando em segundo plano",
+                Hub.Notify("TzOrbity", "Algo está falhando em segundo plano",
                     $"{n}× {sig}. Configurações → Diagnóstico → Copiar relatório.", important: true, bypassDnd: true);
             });
         };
         Diagnostics.Recurring += _diagnosticsRecurring;
         if (safeMode)
-            Hub.Notify("OrbiTz", "Aberto em modo seguro",
+            Hub.Notify("TzOrbity", "Aberto em modo seguro",
                 "O app fechou sozinho duas vezes seguidas. Abri com ajustes padrão; os anteriores estão em settings.bad.json.",
                 true, bypassDnd: true);
         else if (BootGuard.CrashNotice(crashedLast, crashReason) is { } crash)
-            Hub.Notify("OrbiTz", crash.Title, crash.Text, important: true, bypassDnd: true);
+            Hub.Notify("TzOrbity", crash.Title, crash.Text, important: true, bypassDnd: true);
         // Depois de 15 s de vida a abertura conta como boa: o marcador deixa de acusar esta sessão.
         _bootTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         _bootTimer.Tick += (_, _) => { _bootTimer?.Stop(); BootGuard.Healthy(Settings.DataDir); };
@@ -254,8 +254,8 @@ public partial class App : Application
         if (_runningMark && !Packaged.Is && Settings.Current.StartWithWindows != Autostart.IsOn()) Autostart.Set(Settings.Current.StartWithWindows);
         if (cli != null && !Settings.Ephemeral) Hub.HandleIpc(cli);
         // Proteção contra esquecimento: um zip por dia, sem bloquear a abertura.
-        if (restored > 0) Hub.Notify("OrbiTz", "Restauração concluída", $"{restored} arquivos restaurados.");
-        if (restored < 0) Hub.Notify("OrbiTz", "Restauração cancelada", "Os dados anteriores foram mantidos. Confira o backup e tente novamente.", important: true);
+        if (restored > 0) Hub.Notify("TzOrbity", "Restauração concluída", $"{restored} arquivos restaurados.");
+        if (restored < 0) Hub.Notify("TzOrbity", "Restauração cancelada", "Os dados anteriores foram mantidos. Confira o backup e tente novamente.", important: true);
         if (_runningMark && Settings.Current.AutoBackup)
         {
             try
@@ -856,8 +856,8 @@ public partial class App : Application
         {
             var m = Svc.Media;
             m.HasSession = m.Playing = true;
-            m.Title = "Faixa de teste"; m.Artist = "OrbiTz";
-            m.Cover = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/OrbiTz;component/Assets/icon-256.png"));
+            m.Title = "Faixa de teste"; m.Artist = "TzOrbity";
+            m.Cover = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/TzOrbity;component/Assets/icon-256.png"));
         }
         // --elapsed N: o relógio de --live-* já nasce com N minutos corridos.
         int el = Array.IndexOf(args, "--elapsed");
@@ -1909,13 +1909,13 @@ public partial class App : Application
                     Hub.ClearInbox();
                     Hub.EvaluateDnd();
                     var batch = Enumerable.Range(0, 80)
-                        .Select(i => Task.Run(() => Hub.Notify("OrbiTz", "Estresse 11.2", $"Aviso {i} do teste de estresse", important: i % 10 == 0, banner: true)))
+                        .Select(i => Task.Run(() => Hub.Notify("TzOrbity", "Estresse 11.2", $"Aviso {i} do teste de estresse", important: i % 10 == 0, banner: true)))
                         .ToArray();
                     await Task.WhenAll(batch);
                     if (Hub.Inbox.Count != 80) throw new InvalidOperationException($"Caixa de entrada: esperado 80 itens, veio {Hub.Inbox.Count}.");
                     Settings.Current.ManualDnd = true;
                     Hub.EvaluateDnd();
-                    for (int i = 0; i < 20; i++) Hub.Notify("OrbiTz", "Estresse 11.2 (retido)", $"Retido {i}");
+                    for (int i = 0; i < 20; i++) Hub.Notify("TzOrbity", "Estresse 11.2 (retido)", $"Retido {i}");
                     if (Hub.HeldCount != 20) throw new InvalidOperationException($"Avisos retidos: esperado 20, veio {Hub.HeldCount}.");
                 }
                 finally
@@ -2366,7 +2366,7 @@ public partial class App : Application
 
             var notice = Hub.Inbox.FirstOrDefault();
             bool noticeOk = Hub.Inbox.Count == 1 && notice != null
-                && notice.Source == "OrbiTz" && notice.Title == "Módulo indisponível"
+                && notice.Source == "TzOrbity" && notice.Title == "Módulo indisponível"
                 && notice.Text.Contains(Modules.Title(faulty));
             Check("aviso único no Inbox com o nome do módulo", noticeOk,
                 $"Itens {Hub.Inbox.Count} · {notice?.Title} · {notice?.Text}");
@@ -2725,7 +2725,7 @@ public partial class App : Application
         _tray = new System.Windows.Forms.NotifyIcon
         {
             Icon = AppIcon.Tray(),
-            Text = "OrbiTz",
+            Text = "TzOrbity",
             ContextMenuStrip = menu,
             Visible = Settings.Current.ShowTrayIcon
         };
@@ -2796,14 +2796,14 @@ public partial class App : Application
                     {
                         if (!stopped) throw new IOException("Os serviços ainda estão em execução. Tente novamente.");
                         Settings.WipeData();
-                        MessageBox.Show(saved ? "Dados locais removidos. Abra o OrbiTz novamente."
-                            : "Dados locais removidos, mas não foi possível salvar os ajustes mais recentes. Abra o OrbiTz novamente.", "OrbiTz");
+                        MessageBox.Show(saved ? "Dados locais removidos. Abra o TzOrbity novamente."
+                            : "Dados locais removidos, mas não foi possível salvar os ajustes mais recentes. Abra o TzOrbity novamente.", "TzOrbity");
                         if (!saved) e.ApplicationExitCode = 1;
                     }
                     catch (Exception error)
                     {
                         Log.Write(error);
-                        MessageBox.Show("Não foi possível excluir todos os dados. " + error.Message, "OrbiTz");
+                        MessageBox.Show("Não foi possível excluir todos os dados. " + error.Message, "TzOrbity");
                         e.ApplicationExitCode = 1;
                     }
                 }
@@ -2812,10 +2812,10 @@ public partial class App : Application
                     if (_runningMark)
                     {
                         string message = !saved
-                            ? "Não foi possível salvar todos os dados. Confira os arquivos e o diagnóstico ao reabrir o OrbiTz."
-                            : "Não foi possível encerrar todos os serviços. Confira o diagnóstico ao reabrir o OrbiTz.";
+                            ? "Não foi possível salvar todos os dados. Confira os arquivos e o diagnóstico ao reabrir o TzOrbity."
+                            : "Não foi possível encerrar todos os serviços. Confira o diagnóstico ao reabrir o TzOrbity.";
                         if (RestartForUpdate) message += " A atualização será retomada em outra abertura.";
-                        MessageBox.Show(message, "OrbiTz");
+                        MessageBox.Show(message, "TzOrbity");
                     }
                     e.ApplicationExitCode = 1;
                 }

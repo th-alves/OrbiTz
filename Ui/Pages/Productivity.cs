@@ -1,9 +1,9 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Produtividade no layout do app de referência: abas Notas / Tarefas / Calendário / Atalhos com sublinhado,
 /// barra superior comum (data, relógio, alfinete, marca). Tarefas e Calendário seguem o desenho da referência;
-/// Notas e Atalhos mantêm as telas do OrbiTz.
+/// Notas e Atalhos mantêm as telas do TzOrbity.
 /// </summary>
 public sealed class ProductivityPage : PageBase
 {

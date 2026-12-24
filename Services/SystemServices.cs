@@ -6,7 +6,7 @@ using Windows.Devices.Bluetooth.GenericAttributeProfile;
 using Windows.Devices.Enumeration;
 using Windows.Devices.Radios;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 public sealed class BatteryService
 {
@@ -234,7 +234,7 @@ public sealed class AudioService
                 return set.ToList();
             });
             // O Orb ouve pelo serviço de fala do Windows: contar isso como chamada ligaria o Não perturbar para sempre.
-            if (Svc.OrbListening) apps.RemoveAll(a => a is "SpeechRuntime" or "OrbiTz");
+            if (Svc.OrbListening) apps.RemoveAll(a => a is "SpeechRuntime" or "TzOrbity");
             if (!_stopped && !apps.SequenceEqual(MicApps)) { MicApps = apps; MicChanged?.Invoke(); }
         }
         finally { _busy = false; }

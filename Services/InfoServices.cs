@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 public enum CityResult { Ok, NotFound, Offline }
 

@@ -1,6 +1,6 @@
 using Shapes = System.Windows.Shapes;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Painel dos widgets: abre embaixo da ilha enquanto o Início está em edição e mostra a prévia de cada um. É uma

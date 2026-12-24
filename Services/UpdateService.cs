@@ -3,7 +3,7 @@ using Velopack;
 using Velopack.Locators;
 using Velopack.Sources;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Atualizações via Velopack (pacotes gerados por `vpk pack` e publicados como Releases no GitHub).
@@ -12,15 +12,12 @@ namespace OrbiTz;
 /// </summary>
 public sealed class UpdateService
 {
-    // Repositório de onde saem os Releases (público; privado funciona com token em ORBITZ_GH_TOKEN)
-    // O repositório se chamava TzIsland: a 4.3.0 e anteriores chegam aqui pelo redirecionamento do GitHub.
-    public const string RepoUrl = "https://github.com/th-alves/OrbiTz";
-    // A variável antiga continua valendo para quem já a configurou.
-    static string? Token() => Environment.GetEnvironmentVariable("ORBITZ_GH_TOKEN") is { Length: > 0 } token
-        ? token : Environment.GetEnvironmentVariable("TZISLAND_GH_TOKEN");
-    // Id do `vpk pack -u`: é o prefixo dos pacotes (TzIsland-3.4.0-full.nupkg). Nome antigo de propósito: a
-    // instalação existente só aceita pacotes com este id.
-    const string PackId = "TzIsland";
+    // Repositório de onde saem os Releases (público; privado funciona com token em TZORBITY_GH_TOKEN)
+    // O repositório já mudou de nome: as versões antigas chegam aqui pelo redirecionamento do GitHub.
+    public const string RepoUrl = "https://github.com/th-alves/TzOrbity";
+    static string? Token() => Environment.GetEnvironmentVariable("TZORBITY_GH_TOKEN") is { Length: > 0 } token ? token : null;
+    // Id do `vpk pack -u`: é o prefixo dos pacotes (<id>-3.4.0-full.nupkg).
+    const string PackId = Rebrand.InstallId;
     const string Channel = "win";
 
     readonly DispatcherTimer _t = new();
@@ -192,7 +189,7 @@ public sealed class UpdateService
             {
                 Settings.Current.UpdateNotifiedTag = tag; Settings.Save();
                 Hub.Notify("Atualização", info.IsDowngrade ? $"Voltando para a versão {tag}" : $"Nova versão {tag} disponível",
-                    info.IsDowngrade ? "Toque para voltar agora" : "Toque para atualizar o OrbiTz agora", true, bypassDnd: true);
+                    info.IsDowngrade ? "Toque para voltar agora" : "Toque para atualizar o TzOrbity agora", true, bypassDnd: true);
             }
         }
         catch (Exception e)
@@ -218,7 +215,7 @@ public sealed class UpdateService
             while (_busy && !_stopped) await Task.Delay(300);
             if (_pending == null && !_stopped) await CheckAsync(true);
             if (_pending == null || _stopped) return;
-            Hub.Notify("Atualização", $"Aplicando {LatestTag}…", "O OrbiTz vai reiniciar sozinho.", false, bypassDnd: true);
+            Hub.Notify("Atualização", $"Aplicando {LatestTag}…", "O TzOrbity vai reiniciar sozinho.", false, bypassDnd: true);
             if (Application.Current is App app) app.RestartForUpdate = true;
             Application.Current.Shutdown();
         }
@@ -255,7 +252,7 @@ public sealed class UpdateService
             // download acontece na pasta temporária já com o nome definitivo: um .nupkg pela metade nunca
             // aparece na pasta de pacotes, onde a próxima abertura poderia tentar aplicá-lo.
             var name = UpdatePlan.PackageName(PackId, target);
-            partial = Path.Combine(Path.GetTempPath(), "OrbiTz-rollback", name);
+            partial = Path.Combine(Path.GetTempPath(), "TzOrbity-rollback", name);
             Directory.CreateDirectory(Path.GetDirectoryName(partial)!);
             var url = UpdatePlan.PackageUrl(RepoUrl, PackId, target);
             SetStatus($"Baixando a versão {target}…");
@@ -309,13 +306,13 @@ public sealed class UpdateService
 
             Settings.Current.UpdateHoldVersion = CurrentText;
             Settings.Save();
-            // Até a 4.3.0 o app se chamava TzIsland e lia os ajustes de outra pasta.
-            if (wanted <= new Version(4, 3, 0) && !Settings.DataDir.Equals(Rebrand.OldDir, StringComparison.OrdinalIgnoreCase))
-                Rebrand.HoldUpdates(Rebrand.OldDir, CurrentText);
+            // Com um nome anterior, aquela versão lê os ajustes de outra pasta.
+            if (Rebrand.DirFor(wanted) is var dataDir && !Settings.DataDir.Equals(dataDir, StringComparison.OrdinalIgnoreCase))
+                Rebrand.HoldUpdates(dataDir, CurrentText);
 
             _apply = asset;
             _pending = null;
-            Hub.Notify("Atualização", $"Voltando para a versão {target}", "O OrbiTz vai reiniciar sozinho.", false, bypassDnd: true);
+            Hub.Notify("Atualização", $"Voltando para a versão {target}", "O TzOrbity vai reiniciar sozinho.", false, bypassDnd: true);
             if (Application.Current is App app) app.RestartForUpdate = true;
             Application.Current.Shutdown();
         }

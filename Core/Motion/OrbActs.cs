@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Os gestos do Orb: cada um conta uma coisa só.</summary>
 public enum OrbAct { None, Glance, Curious, Wink, Hop, Stretch, Scan, Perk, Nod, Proud, Cheer, Confused, Refuse }

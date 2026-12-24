@@ -1,21 +1,46 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
-/// Troca de nome TzIsland -> OrbiTz: leva os dados de quem já usava o app para a pasta nova. Só COPIA; a pasta
-/// antiga fica intacta, como reserva e para uma volta de versão. <see cref="Resolve"/> não pode usar Settings:
-/// roda dentro do inicializador estático de lá.
+/// Leva para a pasta atual os dados de quem usava o app com um nome anterior. Só COPIA; a pasta antiga fica intacta,
+/// como reserva e para uma volta de versão. <see cref="Resolve"/> não pode usar Settings: roda dentro do
+/// inicializador estático de lá. É o único lugar do app que conhece os nomes anteriores.
 /// </summary>
 static class Rebrand
 {
-    /// <summary>Nome anterior do app: pasta de dados, valor do registro e App dos backups antigos.</summary>
-    internal const string OldName = "TzIsland";
+    internal const string Name = "TzOrbity";
+    /// <summary>Nomes anteriores, do mais novo ao mais antigo: pasta de dados, valor do registro, executável e App dos backups.</summary>
+    internal static readonly string[] OldNames = { "OrbiTz", "TzIsland" };
+    /// <summary>
+    /// Id da instalação no Velopack (`vpk pack -u`), igual desde a primeira versão. NÃO MUDA: a instalação existente só
+    /// aceita pacotes com este id. O mutex e o pipe também partem dele, para a versão anterior e esta não rodarem juntas.
+    /// </summary>
+    internal const string InstallId = "TzIsland";
     /// <summary>Temporário da cópia. Uma sobra de tentativa interrompida nunca é dado.</summary>
     internal const string TempSuffix = ".migrando.tmp";
-    const string Marker = "migrado-de-tzisland.txt";
+    const string Marker = "migrado.txt";
+    // Marcador que a troca de nome anterior deixava: confirma aquela pasta e não vem na cópia.
+    const string OldMarker = "migrado-de-tzisland.txt";
 
     static string AppData => Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-    internal static string OldDir => Path.Combine(AppData, OldName);
-    internal static string NewDir => Path.Combine(AppData, "OrbiTz");
+    internal static string OldDir => PickOld(AppData);
+    internal static string NewDir => Path.Combine(AppData, Name);
+    /// <summary>Todas as pastas de dados que o app já usou, a atual primeiro.</summary>
+    internal static string[] AllDirs => OldNames.Prepend(Name).Select(name => Path.Combine(AppData, name)).ToArray();
+
+    /// <summary>
+    /// A pasta antiga em uso. Quem passou por duas trocas de nome tem duas: vale a mais nova que chegou a receber os
+    /// dados. Sem nenhuma confirmada, a migração anterior não terminou e os dados seguem na mais antiga.
+    /// </summary>
+    internal static string PickOld(string appData)
+    {
+        var dirs = OldNames.Select(name => Path.Combine(appData, name)).ToArray();
+        return dirs.FirstOrDefault(dir => File.Exists(Path.Combine(dir, "settings.json")) || File.Exists(Path.Combine(dir, OldMarker)))
+            ?? dirs.LastOrDefault(Directory.Exists) ?? dirs[0];
+    }
+
+    /// <summary>Pasta de dados que a versão <paramref name="version"/> lê: cada troca de nome mudou a pasta.</summary>
+    internal static string DirFor(Version version)
+        => Path.Combine(AppData, version < new Version(4, 4, 0) ? OldNames[1] : version < new Version(4, 8, 0) ? OldNames[0] : Name);
 
     // A pasta nova existir não basta: o log ou o harness podem tê-la criado antes da migração.
     internal static bool NeedsMigration(string oldDir, string newDir)
@@ -29,7 +54,7 @@ static class Rebrand
     /// segue gravando na pasta antiga, e a atualização de verdade não copiaria de novo.
     /// </summary>
     internal static bool OldInstallActive(string localAppData)
-        => File.Exists(Path.Combine(localAppData, OldName, "current", OldName + ".exe"));
+        => OldNames.Any(name => File.Exists(Path.Combine(localAppData, InstallId, "current", name + ".exe")));
 
     internal static bool ShouldMigrate()
         => NeedsMigration(OldDir, NewDir)
@@ -72,7 +97,7 @@ static class Rebrand
             File.Delete(Path.Combine(newDir, "settings.json.bak"));
 
             string[] last = { "settings.json.bak", "settings.json" };
-            CopyTree(new DirectoryInfo(oldDir), newDir, last);
+            CopyTree(new DirectoryInfo(oldDir), newDir, last.Append(OldMarker).ToArray());
             foreach (string name in last)
             {
                 var source = new FileInfo(Path.Combine(oldDir, name));
@@ -83,7 +108,7 @@ static class Rebrand
             }
 
             string marker = Path.Combine(newDir, Marker);
-            File.WriteAllText(marker + TempSuffix, $"Dados copiados de {OldName} em {DateTime.Now:s}.");
+            File.WriteAllText(marker + TempSuffix, $"Dados copiados da pasta anterior em {DateTime.Now:s}.");
             File.Move(marker + TempSuffix, marker, true);
             return true;
         }

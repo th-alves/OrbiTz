@@ -1,4 +1,4 @@
-release: TzIsland 2.4.2 — letras, timer com segundos, barra e Início organizáveis, Velopack
+release: TzOrbity 2.4.2 — letras, timer com segundos, barra e Início organizáveis, Velopack
 
 Sincroniza o repositório com a versão local (v2.3 → v2.4.2): traz tudo que
 estava só na máquina de desenvolvimento e as correções desta rodada.
@@ -38,7 +38,7 @@ Recursos da v2.3/v2.4 que ainda não estavam no repositório
 
 Instalação e atualização
 - Velopack substitui o Inno Setup: VelopackApp na inicialização, UpdateService
-  lendo os Releases de th-alves/TzIsland, docs/VELOPACK.md
+  lendo os Releases de th-alves/TzOrbity, docs/VELOPACK.md
 - release.ps1 / release.cmd: versão no .csproj, publish, vpk pack e upload do
   Release no GitHub
 - README: .NET 8 e instruções de empacotamento com Velopack

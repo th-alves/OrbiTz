@@ -1,7 +1,7 @@
 using System.Windows.Automation;
 using System.Windows.Markup;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Cartões em colunas iguais, quantas couberem. A última linha se estica: não sobra buraco.</summary>
 sealed class TilePanel : Panel

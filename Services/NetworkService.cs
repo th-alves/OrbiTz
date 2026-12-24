@@ -1,7 +1,7 @@
 using Windows.Devices.Radios;
 using Windows.Networking.Connectivity;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Wi-Fi: estado do rádio (ligar/desligar), rede conectada e intensidade do sinal.</summary>
 public sealed class NetworkService

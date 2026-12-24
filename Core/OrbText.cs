@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>O texto que passa pelo Orb: o próprio nome bem escrito e as mensagens do jeito que o usuário escreve. Pura.</summary>
 public static class OrbText
@@ -13,7 +13,7 @@ public static class OrbText
     public static string Own(string text) => Name.Replace(text, "Orb");
 
     /// <summary>A dica de grafia para quem transcreve. Com silêncio na gravação ela pode voltar como se fosse a fala.</summary>
-    internal const string Hint = "Orb, OrbiTz, WhatsApp.";
+    internal const string Hint = "Orb, TzOrbity, WhatsApp.";
     internal static bool Echo(string text) => OrbGrammar.Plain(text) == OrbGrammar.Plain(Hint);
 
     // ---------------- Listas e tom ----------------

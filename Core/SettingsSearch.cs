@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Uma linha dos Ajustes no índice da busca.</summary>
 public sealed record SettingEntry(string Page, string PageTitle, string Section, string Title, string Help = "", string Keywords = "");

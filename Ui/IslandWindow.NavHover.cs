@@ -1,6 +1,6 @@
 using System.Windows.Input;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 public sealed partial class IslandWindow
 {

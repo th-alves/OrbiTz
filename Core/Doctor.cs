@@ -1,9 +1,9 @@
 using System.Text;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
-/// Relato único de diagnóstico (<c>OrbiTz.exe --doctor</c>): DPI e monitores, região da janela, afinidade de
+/// Relato único de diagnóstico (<c>TzOrbity.exe --doctor</c>): DPI e monitores, região da janela, afinidade de
 /// captura, sessão SMTC, câmeras, saúde dos serviços e quem está pedindo quadros. Reúne, num comando, o que antes
 /// exigia log TZFRAME, script de captura e bench.txt — o texto padrão para todo relato de bug.
 /// </summary>
@@ -12,7 +12,7 @@ public static class Doctor
     public static async Task<string> ReportAsync(IslandWindow? win)
     {
         var b = new StringBuilder();
-        b.AppendLine($"OrbiTz {UpdateService.CurrentText} · doctor · {DateTime.Now:s}");
+        b.AppendLine($"TzOrbity {UpdateService.CurrentText} · doctor · {DateTime.Now:s}");
         b.AppendLine();
 
         // Monitores e DPI

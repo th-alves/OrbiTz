@@ -1,6 +1,4 @@
-# Registro de funcionalidades — OrbiTz
-
-> O app se chamava **TzIsland** até a 4.3.0. As etapas antigas guardam os nomes de arquivo e comandos da época.
+# Registro de funcionalidades — TzOrbity
 
 Legenda: ✅ implementado · 🟡 implementado com limitação · ⛔ bloqueado por limitação técnica · ⏳ pendente
 **Estado:** o app é compilado e executado em **Windows 10/11 x64** (o aviso antigo de "escrito no Linux, nada executado
@@ -86,7 +84,7 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Ambientação (nova):** 8 sons em camadas (chuva, floresta, cafeteria, escritório, lo-fi, fogueira, riacho, ondas), volume por som, volume geral, desligar sozinho em 15/30/60 min (fade de ~12 s) e "Parar tudo"
 - ✅ **Início** no layout "Minimal": Sistema (CPU/RAM/disco), Relógio, Tocando agora, Bateria, Som e luz, Clima e Agenda (sem o widget de iniciar apps); role para ver a 3ª linha
 - ✅ Barra de seções: lente em mola mais macia, ícones que acendem/crescem conforme a lente passa, página nova entra pela direção certa
-- ℹ️ Os sons da Ambientação são **sintetizados** (sem arquivos nem direitos autorais). Para usar gravações reais, coloque `rain.mp3`, `forest.mp3`, `cafe.mp3`, `office.mp3`, `lofi.mp3`, `fire.mp3`, `stream.mp3` ou `waves.mp3` em `Sounds\` ao lado do app (ou em `%AppData%\TzIsland\Sounds`)
+- ℹ️ Os sons da Ambientação são **sintetizados** (sem arquivos nem direitos autorais). Para usar gravações reais, coloque `rain.mp3`, `forest.mp3`, `cafe.mp3`, `office.mp3`, `lofi.mp3`, `fire.mp3`, `stream.mp3` ou `waves.mp3` em `Sounds\` ao lado do app (ou em `%AppData%\TzOrbity\Sounds`)
 - 🟡 Validado com compilação de tipos fora do Windows e teste numérico do motor de áudio; **não** foi executado em Windows: confira visualmente e me diga o que ajustar
 ## Etapa 11 — Ajustes após o primeiro teste (v2.2)
 - ✅ **Ilha recolhida com atividade ao vivo:** timers em andamento (Pomodoro, Temporizador, Cronômetro) aparecem com ícone + tempo; mídia continua com ícone + espectro; os dois juntos alargam a ilha (timer à esquerda, mídia à direita). Cada troca de combinação é registrada em `log.txt`
@@ -109,7 +107,7 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Histórico da área de transferência** (nova seção, ícone de prancheta): texto, imagens e arquivos; fixar/desafixar, remover, filtro Tudo/Fixados; clique copia, duplo clique cola (Ctrl+V na janela ativa). Só os **fixados** vão para disco; conteúdo marcado como privado por gerenciadores de senha é ignorado
 - ✅ **Não perturbar no Pomodoro:** durante o foco os banners ficam retidos (as notificações seguem para o Inbox). No fim, um único aviso com o resumo. Alarme do Timer, fim do foco e bateria crítica não são retidos
 - ✅ **Sons de abrir/fechar:** opcionais (desligados por padrão), sintetizados em código, volume ajustável e botão "Testar som"
-- ✅ **Atualização pelo GitHub:** verifica os Releases de th-alves/TzIsland (a cada N horas), avisa na ilha e, ao tocar no banner, baixa o `TzIsland-Setup.exe` do Release e atualiza sozinho. Configurações → Comportamento → Atualizações
+- ✅ **Atualização pelo GitHub:** verifica os Releases de th-alves/TzOrbity (a cada N horas), avisa na ilha e, ao tocar no banner, baixa o `TzOrbity-Setup.exe` do Release e atualiza sozinho. Configurações → Comportamento → Atualizações
 - ⚠️ Validação: sintaxe de todos os arquivos conferida com Roslyn; **compilação WPF e execução não foram feitas** (sem Windows aqui). Rode `dotnet build` e me mande qualquer erro
 ## Pendente (decisões tomadas em 19/12/2026)
 - 🔁 *(revisto na Etapa 103)* Distribuição: **ficar no Velopack**. MSIX só entra se as notificações do Windows (Inbox/WhatsApp) virarem prioridade de produto; a migração é única, sem manter os dois (docs/DISTRIBUICAO.md).
@@ -130,7 +128,7 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ Só atualiza enquanto a página está aberta. Módulo "Mixer de volume" em Configurações → Módulos
 
 ## Etapa 16 — Ícone oficial (v2.5.1)
-- ✅ **Novo ícone "Tz" neon:** no exe, na barra de tarefas, na janela de Configurações, na bandeja do sistema e no instalador (Assets/TzIsland.ico, 16–256 px)
+- ✅ **Novo ícone "Tz" neon:** no exe, na barra de tarefas, na janela de Configurações, na bandeja do sistema e no instalador (Assets/TzOrbity.ico, 16–256 px)
 
 ## Etapa 17 — Barra lateral e nova página de Notas (v2.6.0)
 - ✅ **Barra de seções na lateral direita:** ícones em coluna, lente deslizando na vertical, engrenagem fixa embaixo, rolagem com bordas esmaecidas quando há muitas seções; troca de páginas na vertical
@@ -170,9 +168,9 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 ## Etapa 21 — Observabilidade, energia, backup, testes e verificação visual (v2.10.0)
 - ✅ **Diagnóstico embutido:** `Core/Diagnostics.cs` guarda as exceções agrupadas por assinatura (as do `Log.Write` agora contam) e monta um relatório copiável. Configurações → **Diagnóstico**: contadores (sessão, erros, quadros longos), assinaturas mais frequentes, "Copiar relatório", "Abrir pasta de dados", "Limpar registro". Antes um erro engolido pelo handler global degradava a ilha em silêncio (foi assim que um `Math.Clamp` abortava o quadro).
 - ✅ **Orçamento de energia:** `MotionHost.Paused` agora **para** o laço de render (não só impede novos quadros); a ilha pausa em `PowerModeChanged` (suspender) e `SessionSwitch` (bloquear/desconectar), ao ficar invisível e ao entrar em tela cheia. Espectro roda a **30 fps** (metade dos quadros) e só com a pílula visível; relógio e checagem de tela cheia param junto.
-- ✅ **Backup dos dados:** `Core/Backup.cs` exporta/importa um `.zip` de `%AppData%\TzIsland` (ajustes, notas, tarefas, água, fixados) sem o log, e **recusa** entradas com subpasta ou `..` (zip é entrada não confiável). Botões em Configurações → Diagnóstico → Dados.
+- ✅ **Backup dos dados:** `Core/Backup.cs` exporta/importa um `.zip` de `%AppData%\TzOrbity` (ajustes, notas, tarefas, água, fixados) sem o log, e **recusa** entradas com subpasta ou `..` (zip é entrada não confiável). Botões em Configurações → Diagnóstico → Dados.
 - ✅ **Testes do núcleo:** `Tests/` (runner próprio, sem dependências externas): molas (assentamento, overshoot, atraso, cancelamento), perfis de intensidade, geometria do notch em tamanhos degenerados, cascata radial, backup (round-trip e zip malicioso) e agrupamento do diagnóstico. **26/26 passam** com `dotnet run --project Tests`.
-- ✅ **Verificação visual por PNG:** `TzIsland.exe --shot pasta\ [--state collapsed|banner|expanded] [--page media] [--scale 2] [--style classic|floating]` renderiza a ilha sem animar e sem passar pelo mutex/bandeja/serviços. Primeira validação real feita com ele: silhueta do notch (ombros côncavos), halo da sombra no Flutuante, borda fina, lente da barra e as três páginas conferidas.
+- ✅ **Verificação visual por PNG:** `TzOrbity.exe --shot pasta\ [--state collapsed|banner|expanded] [--page media] [--scale 2] [--style classic|floating]` renderiza a ilha sem animar e sem passar pelo mutex/bandeja/serviços. Primeira validação real feita com ele: silhueta do notch (ombros côncavos), halo da sombra no Flutuante, borda fina, lente da barra e as três páginas conferidas.
 - ✅ **Esc fecha a ilha expandida** (antes só o mouse).
 - ⏳ Fora desta etapa: paleta de comandos (Ctrl+K), MSIX, assinatura de código, OSD nativo de volume/brilho, i18n, API local para scripts e acessibilidade completa por teclado.
 
@@ -293,7 +291,7 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 ## Etapa 35 — Caminho de volta (rollback) e teste da atualização
 - ✅ **Aceita versão menor:** o `UpdateManager` passou a usar `UpdateOptions { AllowVersionDowngrade = true }`. Um release ruim pode ser retirado publicando a versão boa como a mais recente, e quem já atualizou aceita voltar; antes o app respondia "você está na versão mais recente" e ninguém saía da versão quebrada.
 - ✅ **Sabe de onde veio:** `LastRunVersion` e `PreviousVersion` no `settings.json`, gravados na abertura. É o que dá ao botão um destino que existe de verdade e permite dizer de qual versão se está voltando.
-- ✅ **"Voltar para a versão X"** (Configurações → Atualizações): baixa o pacote cheio daquela versão direto do Release (`TzIsland-3.3.0-full.nupkg`, 72 MB), confere id e versão antes de mover o arquivo, apaga o pacote mais novo que estivesse baixado (senão o `SetAutoApplyOnStartup` desfaria a volta na abertura seguinte), fixa a versão de origem e aplica no fechamento pelo mesmo `ApplyAndRestart` da atualização normal.
+- ✅ **"Voltar para a versão X"** (Configurações → Atualizações): baixa o pacote cheio daquela versão direto do Release (`<packId>-3.3.0-full.nupkg`, 72 MB), confere id e versão antes de mover o arquivo, apaga o pacote mais novo que estivesse baixado (senão o `SetAutoApplyOnStartup` desfaria a volta na abertura seguinte), fixa a versão de origem e aplica no fechamento pelo mesmo `ApplyAndRestart` da atualização normal.
 - ✅ **A volta não é desfeita:** `UpdateHoldVersion` esconde a versão de onde se voltou; uma versão mais nova passa sozinha e limpa a pausa. "Retomar atualizações" libera na mão.
 - ✅ **Regras puras em `Core/Updates.cs`:** leitura de versão, destino da volta, pausa e endereço do pacote — 16 casos novos em `Tests`, sem depender de instalação Velopack.
 - ✅ **Documentação:** `docs/VELOPACK.md` ganhou o roteiro do teste de atualização (verificação, aplicação, delta, dados intactos, sem laço) e os dois caminhos de rollback (um usuário × release inteiro).
@@ -355,7 +353,7 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Nível medido, não estimado** (`Services/AmbienceEngine.cs`): as gravações variavam de -21 a -42 dBFS RMS e o `Norm` era **um único** dicionário, calibrado para o sintetizador. Agora são duas tabelas medidas com NAudio (RMS e pico em mono, como o mixer vê): `FileGain` para os arquivos e `SynthGain` para o fallback, as duas levando cada camada a ~-32 dBFS na saída do mixer. O sintetizador estava de **-67 dBFS (chuva, praticamente inaudível) a -27 dBFS** (lo-fi) — parte da queixa "os sons são ruins" era desequilíbrio, não só timbre.
 - ✅ **Escolha por medição, não por título:** um candidato de floresta tinha dois estouros nas pontas e ~-49 dB no miolo (30 s de quase silêncio) e foi trocado antes de entrar. A busca passou a filtrar `license:"Creative Commons 0" duration:[15 TO 100]` na própria API — a consulta longa anterior era E lógico e devolvia **zero** resultados para chuva e cafeteria.
 - ✅ **`tools/fetch-sons.py`:** `--check` (valida a chave com uma busca mínima), `--detail` (descrição dos candidatos), `--pick rain=869851` (fixa o arquivo por som), `--out` (pasta de destino) e a chave lida de `FREESOUND_TOKEN` **ou** de `.freesound-token(.txt)`. O arquivo é necessário na prática: variável exportada em outro terminal não chega aos processos do projeto. Ambos os nomes ficam no `.gitignore`.
-- ✅ **Instalador:** o `installer.iss` levava só `publish\TzIsland.exe` — os `.mp3` ficariam de fora da instalação. Agora leva `publish\Sounds\*.mp3`; o `dotnet publish` já copia a pasta (conferido na saída) e o Velopack empacota o `publish` inteiro.
+- ✅ **Instalador:** o `installer.iss` levava só `publish\TzOrbity.exe` — os `.mp3` ficariam de fora da instalação. Agora leva `publish\Sounds\*.mp3`; o `dotnet publish` já copia a pasta (conferido na saída) e o Velopack empacota o `publish` inteiro.
 - ⚠️ **Não ouvido por mim:** a escolha saiu de título, descrição, autor, licença, duração, nível e uniformidade **medidos** com NAudio — não de escuta. Emenda de loop: o salto entre o último e o primeiro sample ficou entre 0,0000 e 0,002 (abaixo de -54 dBFS) nos oito, o que descarta clique; não garante, porém, que o trecho emende musicalmente (o lo-fi tem 32 s e reinicia).
 - ✅ **Verificado:** build 0 erros, **181/181** testes, `--bench 3` (CPU 1,8%, 235 quadros, 0 longos), `dotnet publish` com `Sounds/` completo (8 arquivos, 9 MB).
 
@@ -384,7 +382,7 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Menos alocação por quadro:** o pincel do anel de foco é único e congelado (era um `Pen` novo a cada redesenho) e a fase do Pomodoro é comparada como enum, não por `ToString()`.
 - ✅ **`--bench` mede o que faltava:** pico de RAM, alocação por segundo, handles GDI/USER e estado do espectro — além de **três rodadas com a mediana** na linha principal e uma linha por rodada abaixo (uma leitura isolada varia ~10 ms, então valor único não compara versões).
 - ✅ **`--settings --tab N --scroll PX`:** as abas longas passaram da altura da janela e não havia como fotografar a metade de baixo.
-- ✅ **Verificado:** build 0 erros, **181/181** testes, e `docs/PERF.md` registra o perfil de memória (heap gerenciado 9,5 MB contra 118 MB privados) e as duas capturas de `powercfg -energy` que não citam o TzIsland.
+- ✅ **Verificado:** build 0 erros, **181/181** testes, e `docs/PERF.md` registra o perfil de memória (heap gerenciado 9,5 MB contra 118 MB privados) e as duas capturas de `powercfg -energy` que não citam o TzOrbity.
 
 ## Etapa 46 — O gesto inteiro: lista como alvo, auto-rolagem, desfazer e teclado
 - ✅ **O alvo é a lista, não o cartão:** `DragList` põe o `AllowDrop` no painel e calcula o índice pela posição do ponteiro — soltar no vão entre dois cartões ou na faixa vazia do fim passou a valer. Antes só o cartão aceitava, então o gesto mais natural (soltar no espaço entre dois) devolvia o cursor de proibido. O cartão não carrega mais a propriedade: esquecê-la deixou de ser possível.
@@ -470,7 +468,7 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 ## Etapa 55 — A versão que não se repete e a build que se identifica
 
 - ✅ **Republicar o mesmo número é recusado:** o `release.ps1` lê a versão atual do `.csproj` e, antes de qualquer passo, recusa uma versão menor. Recusa também uma tag que já existe no GitHub — e, quando a tag existe **e** o csproj está na mesma versão, a mensagem diz o porquê (o app instalado não troca de build sem uma versão maior). Era exatamente o caminho da 3.8.2: Release publicado, csproj igual, nada chegando a quem já tinha instalado.
-- ✅ **A build publicada é testada antes de empacotar:** depois do `dotnet publish`, o script roda `publish\TzIsland.exe --shot <temp> --fixture` e aborta se o fixture do Início reprovar. Antes, um pacote com a tela errada saía e o erro só aparecia no monitor do usuário.
+- ✅ **A build publicada é testada antes de empacotar:** depois do `dotnet publish`, o script roda `publish\TzOrbity.exe --shot <temp> --fixture` e aborta se o fixture do Início reprovar. Antes, um pacote com a tela errada saía e o erro só aparecia no monitor do usuário.
 - ✅ **O feed é conferido pela versão, não só pelo 200:** o passo final da conferência lia o feed com `HEAD` (qualquer resposta era "feed OK"). Agora lê o JSON e reprova se o feed não serve a versão publicada. A publicação já aconteceu nesse ponto, então a saída é vermelha e o script sai com 1: quem publicou precisa abrir o Release.
 - ✅ **A tela de atualizações diz de quando é a build:** a linha única virou "Versão instalada: 3.8.3 · build de 14/12 às 13:20 · última verificação 14/12 às 14:02 — <estado>". A data do executável em execução é o que distingue duas builds com o mesmo número; o estado continua explicando o motivo (já é a mais recente, pausada, baixada, sem conexão). A frase é montada por `UpdatePlan.DescribeLine` (puro, testável), não no código da janela.
 - ✅ **Acentos do `release.ps1`:** o arquivo era UTF-8 sem BOM e o PowerShell 5.1 o lia como ANSI — "versão inválida" saía como "versǜo invǭlida". Agora tem BOM e as mensagens saem legíveis.
@@ -502,7 +500,7 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 
 ## Etapa 70 — Versão 3.9.2 (capa do YouTube no Chrome, barra lateral animada e contraste)
 
-- ✅ **Versão 3.9.2 no `TzIsland.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
+- ✅ **Versão 3.9.2 no `TzOrbity.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
 - ✅ **Capa do vídeo do YouTube no Chrome:** quando o site não publica arte, o Chrome manda o próprio logotipo; o fallback lê a URL da aba ativa (UI Automation) e baixa a miniatura `mqdefault` de `i.ytimg.com` (`Services/YouTubeArt.cs`). Só aceita janela do Chrome cujo título contém o título da sessão de mídia — outra janela do YouTube não troca a capa. 10 testes novos (`YouTubeTests`).
 - ✅ **Barra lateral da ilha com as mesmas molas:** a cápsula acompanha o conteúdo aberto em fade, escala e subida (`_railScale`, `_railShift`), replicando perfil, intensidade, `Animations` e Reduzir Movimento.
 - ✅ **Tela cheia sem troca de janela:** a varredura de 2 s fica ligada enquanto a ilha está acordada e para no sono; F11/jogo exclusivo esconde a ilha sem esperar o próximo Alt+Tab. Mudar o modo em Configurações reavalia na hora.
@@ -513,9 +511,9 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 
 ## Etapa 69 — Versão 3.9.1 (mídia de volta, ajustes efêmeros e espectro por app)
 
-- ✅ **Versão 3.9.1 no `TzIsland.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
+- ✅ **Versão 3.9.1 no `TzOrbity.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
 - ✅ Entram nesta versão as Etapas 67–68: as ferramentas (`--bench`, `--doctor`, `--shot`, `--smoke`) não gravam ajustes no `settings.json` — o `--no-media` da medição tinha desligado o módulo Mídia da máquina do usuário — e o espectro captura só o áudio do app da sessão de mídia (loopback por processo), sem a voz do Discord, com queda para o loopback do dispositivo.
-- ⚠️ Segue sem prova em execução: o espectro no app aberto com vídeo e Discord ao vivo e o loopback de processo em outra máquina; a captura isolada com a `TzIsland.dll` foi conferida (AUMID → PID e bytes recebidos).
+- ⚠️ Segue sem prova em execução: o espectro no app aberto com vídeo e Discord ao vivo e o loopback de processo em outra máquina; a captura isolada com a `TzOrbity.dll` foi conferida (AUMID → PID e bytes recebidos).
 
 ## Etapa 68 — Espectro segue o app da mídia, sem a voz do Discord
 
@@ -524,26 +522,26 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Integração:** o `MediaService` expõe `AppId` (AUMID da sessão escolhida). O `SpectrumService` escolhe o loopback de processo quando há alvo, cai no loopback do dispositivo quando não acha o PID ou o Windows não suporta, e troca de captura quando o app da sessão muda (`Svc.Media.Changed`).
 - ⚠️ **Limites:** o loopback de processo exige Windows 10 build 20348+ ou Windows 11; sem alvo (app sem janela com AUMID), volta ao som misturado do sistema.
 - ✅ **Revisão (olhos novos):** o alvo passou a ser comparado pelo `AppId` (AUMID) e não por uma chave `app:pid`: trocar de faixa no mesmo app não enumera janelas nem reinicia captura. Saíram o retorno sempre verdadeiro de `StartProcLocked` e o `TargetKey` (o PID é resolvido só quando o app muda). Depois de falhar o loopback do processo e cair no dispositivo, `_appId` fica como está, para não refazer a tentativa falha a cada evento de mídia. O restart do dispositivo (`OnStopped`) volta direto ao dispositivo, e o loopback de processo não anuncia `Ready` depois de um pedido de parada.
-- ⚠️ **Verificado:** `dotnet build` 0 erros, **308/308** testes. Num teste isolado com a `TzIsland.dll` compilada: AUMID do Zen → PID 8204, captura do próprio processo com `ready=1`, 0 falhas e 276.480 bytes em 1,5 s. O espectro dentro do app aberto (vídeo + Discord ao vivo) **não** foi visto.
+- ⚠️ **Verificado:** `dotnet build` 0 erros, **308/308** testes. Num teste isolado com a `TzOrbity.dll` compilada: AUMID do Zen → PID 8204, captura do próprio processo com `ready=1`, 0 falhas e 276.480 bytes em 1,5 s. O espectro dentro do app aberto (vídeo + Discord ao vivo) **não** foi visto.
 
 ## Etapa 67 — Mídia sumiu: ferramentas de medição gravavam `--no-media` nos ajustes
 
 - ✅ **Causa:** o `--bench` aplica `--no-media` em `Settings.Current.Modules["media"] = false`. O comentário dizia que valia só em memória, mas o app gravava os ajustes no disco ao sair (`Settings.Flush`) e os serviços chamavam `Settings.Save`. O `settings.json` da máquina ficou com `"media": false`; o módulo Mídia ficou desligado e, por isso, nem a pílula recolhida nem o cartão agregavam o player.
 - ✅ **Correção:** `Settings.Ephemeral` novo. Quando verdadeiro, `Settings.Save` e `Settings.Flush` não escrevem no disco. O `App` liga a flag em `--bench`, `--doctor` (antes de `Settings.Load`), `--shot` e `--smoke` (no início de `RunShot`/`RunSmoke`). Assim os flags de ferramenta (`--no-media`, `--size`, `--look`, `--nav`, `--welcome`) não mexem mais no arquivo do usuário.
 - ✅ **Revisão (olhos novos):** faltava `--smoke`, que também carrega os ajustes; e a flag do `--shot` estava solta num `if` de uma linha só do `OnStartup`. Cada ferramenta agora marca a sessão efêmera no próprio início, antes de `Settings.Load`.
-- ✅ **Máquina do usuário:** `Modules.media` voltou a `true` (backup em `%AppData%\TzIsland\settings.json.bak-media`).
+- ✅ **Máquina do usuário:** `Modules.media` voltou a `true` (backup em `%AppData%\TzOrbity\settings.json.bak-media`).
 - ⚠️ **Verificado:** `dotnet build` 0 erros, **308/308** testes. Não rodei `--bench` de novo nem abri o app na tela para ver a mídia voltar; o arquivo de ajustes foi conferido e é JSON válido.
 
 ## Etapa 66 — Versão 3.9.0 (rotinas, Não perturbar por microfone, avisos e memória)
 
-- ✅ **Versão 3.9.0 no `TzIsland.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
+- ✅ **Versão 3.9.0 no `TzOrbity.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
 - ✅ Entram nesta versão as Etapas 55–65: rotinas, Não perturbar pelo microfone, histórico do Foco, "reduzir movimento" do Windows, aviso de fechamento inesperado com causa provável, páginas escondidas soltas ao recolher, barra lateral sem recolher com o mouse em cima e rótulo "Numerada" sem corte.
 - ⚠️ Segue sem prova em execução: chamada real no microfone, recolhimento com o mouse na barra, redutor ligado no Windows, aviso de queda com causa e execução de rotina pela paleta.
 
 ## Etapa 65 — Aviso de fechamento inesperado com a causa provável
 
 - ✅ **Causa anotada na queda:** o tratador global de exceção não tratada (`AppDomain.UnhandledException`) grava a assinatura da exceção (tipo + mensagem curta, até 100 caracteres, com caminhos trocados por `<caminho>`) na marca `running.state` antes de o processo morrer. `BootGuard.Signature`, `NoteFail` e `LastReason`.
-- ✅ **Aviso com a causa:** na abertura seguinte o banner diz "O app fechou inesperadamente — Na última vez o TzIsland não encerrou direito (InvalidOperationException: …)" e continua apontando Configurações → Diagnóstico. Sem causa gravada (fim à força, StackOverflow), o texto continua genérico.
+- ✅ **Aviso com a causa:** na abertura seguinte o banner diz "O app fechou inesperadamente — Na última vez o TzOrbity não encerrou direito (InvalidOperationException: …)" e continua apontando Configurações → Diagnóstico. Sem causa gravada (fim à força, StackOverflow), o texto continua genérico.
 - ✅ **Testes:** 9 casos novos no `BootGuard` (causa nula sem anotação, assinatura com tipo e caminho escondido, corte de 100, não-exceção, persistência, aviso com e sem causa, sessão limpa, limpeza da causa no fechamento normal).
 - ⚠️ **Limites:** só a exceção não tratada deixa causa. Erro no dispatcher da interface é capturado e o app continua (`Handled = true`), então não gera aviso. Não mexi no item 2 da lista (prova em execução) porque precisa abrir o app na sua tela.
 - ⚠️ **Verificado:** `dotnet build` 0 erros, **308/308** testes. O aviso com causa **não** foi visto em execução: não provoquei uma queda de propósito.
@@ -560,7 +558,7 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 
 ## Etapa 63 — Aviso de fechamento inesperado
 
-- ✅ **Marca da sessão:** na abertura, a instância principal grava `running.state` em `%AppData%\TzIsland` e só apaga no fechamento normal (`OnExit`). O `boot.state` do modo seguro é apagado aos 15 s de vida, então uma queda depois disso passava calada; esta marca fica enquanto o app roda.
+- ✅ **Marca da sessão:** na abertura, a instância principal grava `running.state` em `%AppData%\TzOrbity` e só apaga no fechamento normal (`OnExit`). O `boot.state` do modo seguro é apagado aos 15 s de vida, então uma queda depois disso passava calada; esta marca fica enquanto o app roda.
 - ✅ **Aviso na abertura seguinte:** se a marca sobrou (erro, fim à força, sem `OnExit`), a ilha mostra o banner "O app fechou inesperadamente" com o caminho do relatório (Configurações → Diagnóstico → Copiar relatório). O aviso não passa pelo Não perturbar. Quando o modo seguro já dispara, fica só o aviso dele, sem dois banners.
 - ✅ **Ferramentas fora da conta:** `--doctor` e `--bench` não gravam nem apagam a marca, para não mexer na sessão de um app aberto. O harness `--shot` e o `--smoke` já retornam antes do `BootGuard`.
 - ✅ **Testes:** 6 casos novos do `BootGuard` (sessão limpa, marca gravada, marca sobrando gera aviso com "Diagnóstico", limpeza no fechamento normal, limpar sem marca). `Core/BootGuard.cs`, `App.xaml.cs` e `docs/SEGURANCA.md` atualizados.
@@ -587,16 +585,16 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 
 ## Etapa 60 — Rotinas: vários comandos numa ordem só
 
-- ✅ **Um vocabulário só:** cada passo de uma rotina é o comando de linha de comando sem o `TzIsland.exe` — `dnd on`, `timer 25m start`, `page focus`, `volume 40`, `mute on`, `media play` — separados por `;`. `Routine.Parse` monta os passos e usa o `Cli` que já existia, então não há dois formatos para manter. Passo errado é ignorado e não derruba os outros.
+- ✅ **Um vocabulário só:** cada passo de uma rotina é o comando de linha de comando sem o `TzOrbity.exe` — `dnd on`, `timer 25m start`, `page focus`, `volume 40`, `mute on`, `media play` — separados por `;`. `Routine.Parse` monta os passos e usa o `Cli` que já existia, então não há dois formatos para manter. Passo errado é ignorado e não derruba os outros.
 - ✅ **Rotinas salvas:** Configurações → Atalhos tem o campo "Rotinas salvas", uma por linha (`Trabalho = dnd on; page focus`). Cada uma vira um comando na paleta (`Ctrl+K` → "Rotina: Trabalho"). Vem uma de exemplo, "Foco".
-- ✅ **Linha de comando:** `TzIsland.exe --routine "dnd on; page focus"` roda os passos na hora; `--routine Trabalho` roda a rotina salva pelo nome. Sem passo reconhecido, a ilha avisa "Nada para executar" a aponta o formato.
+- ✅ **Linha de comando:** `TzOrbity.exe --routine "dnd on; page focus"` roda os passos na hora; `--routine Trabalho` roda a rotina salva pelo nome. Sem passo reconhecido, a ilha avisa "Nada para executar" a aponta o formato.
 - ✅ **Aspas:** `notify "Oi; tudo bem"` é um passo só — o `;` dentro das aspas não separa.
 - ✅ **Revisão (olhos novos):** os dois divisores (passos e palavras) eram o mesmo laço de aspas duas vezes; agora é um `Split` só, e as aspas ficam no texto (as palavras tiram depois). O `Resolve` lia `Settings.Current`, contra o próprio comentário de "conta pura": agora recebe as rotinas salvas por parâmetro, e o teste não mexe mais nos ajustes.
 - ⚠️ **Verificado:** `dotnet build` 0 erros, **274/274** testes (11 das rotinas); render das Configurações → Atalhos com a seção nova e o exemplo. A execução de uma rotina de verdade (paleta ou `--routine`) **não** foi vista: não abri o app na sua tela.
 
 ## Etapa 59 — Histórico do Foco: minutos por dia e sequência
 
-- ✅ **Minutos por dia:** cada sessão de foco concluída soma os minutos do dia em `%AppData%\TzIsland\focus-history.json` (chave `yyyy-MM-dd`). Pular a fase não grava; a pausa longa não conta.
+- ✅ **Minutos por dia:** cada sessão de foco concluída soma os minutos do dia em `%AppData%\TzOrbity\focus-history.json` (chave `yyyy-MM-dd`). Pular a fase não grava; a pausa longa não conta.
 - ✅ **Sequência e semana:** `FocusLog` calcula os dias seguidos com foco (um dia ainda sem sessão não corta a marca de ontem) e os minutos da semana, de segunda até hoje. A conta é pura e o arquivo guarda só um ano de dias.
 - ✅ **Linha no cartão do Pomodoro:** "Hoje 50 min · semana 60 min · 3 dias seguidos"; sem nada ainda, "Sem sessões ainda".
 - ✅ **Revisão (olhos novos):** a classe `FocusHistory` era um embrulho do `JsonStore` com um evento que ninguém ouvia; saiu, e o `FocusService` usa `JsonStore<FocusLog>` direto. Também saiu o `Math.Max(1, …)` (o `Add` já ignora valor não positivo) e o comentário do `Prune` que dizia 400 chaves.
@@ -604,7 +602,7 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 
 ## Etapa 71 — 4.0.0: consolidação visual, estabilidade e identidade
 
-- ✅ **Identidade:** `<Version>` do csproj em **4.0.0**, com metadados do executável (`Product`/`AssemblyTitle` "TzIsland", `Description` "Dynamic Island para Windows", `Company` "Thigas", `Copyright`). A sidebar das Configurações mostra "Configurações · 4.0.0" e o Diagnóstico ganhou a seção **Sobre** (versão + data da build, nome do app, "Abrir página do projeto"). O título da janela e o ícone (`Assets/TzIsland.ico` e `icon-256.png`) já eram os definitivos e não mudaram.
+- ✅ **Identidade:** `<Version>` do csproj em **4.0.0**, com metadados do executável (`Product`/`AssemblyTitle` "TzOrbity", `Description` "Dynamic Island para Windows", `Company` "Thigas", `Copyright`). A sidebar das Configurações mostra "Configurações · 4.0.0" e o Diagnóstico ganhou a seção **Sobre** (versão + data da build, nome do app, "Abrir página do projeto"). O título da janela e o ícone (`Assets/TzOrbity.ico` e `icon-256.png`) já eram os definitivos e não mudaram.
 - ✅ **Cabeçalho de página padrão no Espelho e no Ditado:** as duas únicas páginas fora do `K.PageHead` das demais agora abrem com ícone + título ("Espelho", "Ditado"), no mesmo tamanho, peso e margem de Sistema/Arquivos/Inbox. No Espelho o cabeçalho em caixa alta dentro da coluna direita saiu; no Ditado a linha do microfone + status desceu para a segunda linha.
 - ✅ **Lente da barra no harness:** o `--shot` (que não usa `RenderOnly`) fotografava com o destaque na página anterior ou em nenhum ícone — a animação da lente não tinha quadro para assentar antes do PNG. `ShotPage` agora chama `MoveDot(true)` (salto direto + pintura dos ícones) e, em `RenderOnly`, o `MoveDot` também assenta. Conferido por PNG a 125%: Foco → ícone do timer, Prateleira → prancheta, Espelho → câmera, Ditado → microfone.
 - ✅ **Estabilidade (`--soak [N]`):** novo harness offscreen que repete a volta completa pela ilha — 13 páginas, recolhido/expandido/banner, 2 estilos e 3 temas por rodada, 3 rodadas por padrão — e compara handles GDI/USER, heap gerenciado depois do GC e erros contra a amostra depois do aquecimento. Régua pura `Core/Soak.cs` (folga de 8 handles e 8 MB) com 7 testes. Roda no CI depois do smoke. Medido nesta máquina: aquecimento GDI 20 / USER 27 / heap 5,3 MB; rodadas 1–3: GDI 0 · USER +1 · heap 0,0 / +0,1 / −0,2 MB · erros +0.
@@ -623,7 +621,7 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 
 ## Etapa 73 — Versão 4.1.0 (Prateleira, Início, páginas e isolamento)
 
-- ✅ **Versão 4.1.0 no `TzIsland.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
+- ✅ **Versão 4.1.0 no `TzOrbity.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
 - ✅ Entram nesta versão o novo visual da Prateleira e do Início, os serviços secundários após o primeiro quadro, o harness `--pages`, o isolamento de falhas por módulo (Etapa 72) e ajustes de vidro, animação e cartões.
 
 ## Etapa 74 — Fase 11.1: corrida longa (`--endurance`)
@@ -663,7 +661,7 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 
 ## Etapa 78 — Versão 4.2.0 (corrida longa, estresse e resiliência)
 
-- ✅ **Versão 4.2.0 no `TzIsland.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
+- ✅ **Versão 4.2.0 no `TzOrbity.csproj`** e Release publicado com o `release.ps1` (fixture do Início conferido antes de empacotar, feed conferido pela versão).
 - ✅ Entram nesta versão as Fases 11.1 a 11.4 (Etapas 74–77): `--endurance`, `--soak --stress` com priming do Mixer e bloco de avisos hermético, `--fault`, isolamento de falhas em notificações/ajustes/encerramento, remoção da fonte Manrope morta e auditoria de documentação e dependências.
 - ✅ `AGENTS.md` local passou para o `.gitignore`.
 
@@ -799,24 +797,20 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 
 ## Etapa 92 — Versão 4.3.0 (cometa, olhos, ajustes e avisos)
 
-- ✅ **Versão 4.3.0 no `TzIsland.csproj`**, com as Etapas 81 a 91.
+- ✅ **Versão 4.3.0 no `TzOrbity.csproj`**, com as Etapas 81 a 91.
 - ⚠️ **Falta antes de publicar:** atualizar uma instalação 4.2.0 de verdade e conferir se os ajustes continuam. Release ainda não gerado.
 
-## Etapa 93 — TzIsland vira OrbiTz
+## Etapa 93 — Primeira troca de nome
 
-- ✅ **Nome novo em tudo que se vê e no código:** namespace, projetos, `OrbiTz.exe`, ícone, textos, scripts e CI. O nome combina com o cometa que orbita a ilha na abertura e com o logo, que já tinha a órbita.
-- ✅ **Dados (`Core/Rebrand.cs`):** a primeira abertura copia `%AppData%\TzIsland` para `%AppData%\OrbiTz`; se falhar, o app segue na pasta antiga e tenta de novo na próxima. Excluir dados limpa as duas pastas. Backups antigos continuam sendo aceitos.
+- ✅ **Dados (`Core/Rebrand.cs`):** a primeira abertura copia a pasta de dados do nome anterior para a nova; se falhar, o app segue na antiga e tenta de novo na próxima. Excluir dados limpa todas. Backups antigos continuam sendo aceitos.
 - ✅ **Início com o Windows:** o valor passa para o nome novo e respeita quem o desativou no Gerenciador de Tarefas.
-- ✅ **Ficam com o nome antigo de propósito:** `packId`, mutex e pipe (ver `docs/VELOPACK.md`).
-- ✅ **Verificado:** troca de `TzIsland.exe` por `OrbiTz.exe` com o `Update.exe` numa cópia portátil da 4.3.0.
-- ✅ **Repositório renomeado para `th-alves/OrbiTz`:** links trocados; a 4.3.0 chega pelo redirecionamento do GitHub.
+- ✅ **Não mudam de propósito:** `packId`, mutex e pipe (ver `docs/VELOPACK.md`).
 - ✅ **Instalação real da 4.3.0 atualizada com um pacote local:** atalho, item em Aplicativos, início com o Windows e dados conferidos.
-- ⚠️ **Não verificado:** download pelo feed do GitHub e volta para a 4.3.0.
 
-## Etapa 94 — Versão 4.4.0 (OrbiTz)
+## Etapa 94 — Versão 4.4.0
 
-- ✅ **Versão 4.4.0 no `OrbiTz.csproj`**, com a Etapa 93: é a primeira com o nome novo.
-- ✅ **`release.ps1` esvazia `publish\` antes de gerar:** sobras de builds antigas iam no pacote (253 arquivos na 4.3.0), e um `TzIsland.exe` ali impediria a migração dos dados. O pacote cheio cai de 181 MB para 106 MB.
+- ✅ **Versão 4.4.0 no `TzOrbity.csproj`**, com a Etapa 93.
+- ✅ **`release.ps1` esvazia `publish\` antes de gerar:** sobras de builds antigas iam no pacote (253 arquivos na 4.3.0), e um executável antigo ali impediria a migração dos dados. O pacote cheio cai de 181 MB para 106 MB.
 - ⚠️ **Falta depois de publicar:** atualizar uma 4.3.0 pelo feed do GitHub.
 
 ## Etapa 95 — Início editável, chiclete na troca de formato e vidro sem fantasma
@@ -826,7 +820,7 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Recolhida menor:** de 60% (90×22) para cima no controle único e até 90×20 nos campos separados; o conteúdo ao vivo encolhe junto.
 - ✅ **Barra superior:** ícone, alfinete e lápis à esquerda; data, hora e bateria à direita. O lápis só existe no Início.
 - ✅ **Início editável (`HomeBoard`, `HomeTiles`):** até 4 widgets por aba, com remover, vaga e galeria. Novos: Relógio mundial, Sistema, Timer rápido, Notas, Atalhos, Som, Ambientação e Bateria.
-- ✅ **Configurações pela marca:** o ícone do OrbiTz no topo de cada página abre as Configurações, com dica. A engrenagem saiu da barra lateral e só volta se todos os módulos estiverem desligados.
+- ✅ **Configurações pela marca:** o ícone do TzOrbity no topo de cada página abre as Configurações, com dica. A engrenagem saiu da barra lateral e só volta se todos os módulos estiverem desligados.
 - ✅ **Ctrl+Alt+E edita o Início:** abre a ilha já na edição dos widgets e, de novo, conclui. Era Ctrl+Alt+Espaço, que outros programas ocupam; quem estava no padrão antigo muda sozinho (ajustes v8). Dá para trocar em Ajustes → Atalhos. Harness `--home-edit`.
 - ✅ **Ctrl+Alt+Home traz a ilha de volta:** o app registrava Ctrl+Shift+Home, então o atalho prometido não respondia e o de seleção de texto parava em todos os programas. A combinação agora mora só em `Hotkeys.Rescue`.
 - ✅ **Chiclete na troca Clássico/Flutuante (`StyleHop`):** a ilha descola ou gruda de verdade. Harness `--hop [--open]`.
@@ -834,7 +828,7 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 
 ## Etapa 96 — Versão 4.5.0
 
-- ✅ **Versão 4.5.0 no `OrbiTz.csproj`**, com a Etapa 95.
+- ✅ **Versão 4.5.0 no `TzOrbity.csproj`**, com a Etapa 95.
 - ⚠️ **Falta depois de publicar:** instalar em outro computador e atualizar uma 4.4.0 pelo feed do GitHub.
 
 ## Etapa 97 — Painel de widgets, seções compactas e Ditado que explica o erro
@@ -868,7 +862,7 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Ditado:** o primeiro `SpeechRecognizer` do processo leva uns 10 s para nascer, e nascia na thread da ilha: ela congelava e os eventos da sessão não chegavam. Agora tudo nasce no pool, a página carrega o reconhecimento ao abrir (sem ouvir) e mostra "Preparando". Medido: a maior pausa caiu de 10,8 s para 46 ms. Harness `--voice`.
 - ✅ **Última frase:** parar logo depois de falar jogava fora a frase em andamento; agora ela é esperada, e sem resposta fica o texto provisório.
 - ✅ **Widget Monitores:** brilho e contraste, com um botão por tela; começa na secundária e lembra a escolha (`HomeMonitor`). As telas passam a ter o nome de fábrica. São 19 widgets.
-- ✅ **Engrenagem no topo:** substitui a marca do OrbiTz na entrada das Configurações.
+- ✅ **Engrenagem no topo:** substitui a marca do TzOrbity na entrada das Configurações.
 - ✅ **Barra lateral:** o `OpacityMask` do fim da lista reamostrava a barra inteira e duplicava os traços no pixel vizinho; o esmaecimento agora é na tinta de cada ícone (`NavFade`). Também: luz do item em degradê contínuo (eram 5 faixas), granulado reduzido, fio da borda por dentro do contorno e ícones de 18 com traço em meio pixel.
 - ⚠️ **Não verificado:** ditado com fala de verdade (o áudio vai para o serviço da Microsoft, então o teste não abre o microfone); a mudança real de brilho e contraste pelo widget.
 
@@ -908,7 +902,7 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 
 - ✅ **Aceite (`OnlineAsk`):** na primeira abertura, o Início pergunta se a ilha pode buscar clima, letras e capas de vídeo, dizendo o que vai e para quem. Nada disso sai do PC antes da resposta. Quem já usava o app responde uma vez, e o que estava desligado continua desligado.
 - ✅ **Botões:** clima e capas de vídeo não tinham como ser desligados. Agora os três ficam em Privacidade e dados, e também em Integrações (clima) e em Mídia e som (letras e capas).
-- ✅ **Política (`docs/privacidade.html`):** conferida com o código; vai para `th-alves.github.io/OrbiTz/privacidade.html`.
+- ✅ **Política (`docs/privacidade.html`):** conferida com o código; vai para `th-alves.github.io/TzOrbity/privacidade.html`.
 - ✅ **`WelcomeDone` saiu:** o cartão de boas-vindas já não existia.
 - ⚠️ **Não verificado:** as buscas reais depois do aceite no app aberto; os testes conferem que nada sai antes dele.
 
@@ -1004,7 +998,7 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 
 ## Etapa 114 — Versão 4.6.0
 
-- ✅ **Versão 4.6.0 no `OrbiTz.csproj`** e em `Core/Changelog.cs`, com as Etapas 97 a 113.
+- ✅ **Versão 4.6.0 no `TzOrbity.csproj`** e em `Core/Changelog.cs`, com as Etapas 97 a 113.
 - ⚠️ **Não verificado:** a atualização de uma 4.5.0 instalada para a 4.6.0.
 
 ## Etapa 115 — Novidades, página "E aí, Orb" e desempenho da escuta
@@ -1039,7 +1033,7 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 
 ## Etapa 117 — Versão 4.7.0
 
-- ✅ **Versão 4.7.0 no `OrbiTz.csproj`** e em `Core/Changelog.cs`, com as Etapas 115 e 116.
+- ✅ **Versão 4.7.0 no `TzOrbity.csproj`** e em `Core/Changelog.cs`, com as Etapas 115 e 116.
 - ⚠️ **Não verificado:** a atualização de uma 4.6.0 instalada para a 4.7.0.
 
 ## Etapa 118 — Revisão geral do código
@@ -1058,5 +1052,14 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 
 ## Etapa 119 — Versão 4.7.1
 
-- ✅ **Versão 4.7.1 no `OrbiTz.csproj`** e em `Core/Changelog.cs`, com a Etapa 118.
+- ✅ **Versão 4.7.1 no `TzOrbity.csproj`** e em `Core/Changelog.cs`, com a Etapa 118.
 - ⚠️ **Não verificado:** a atualização de uma 4.7.0 instalada para a 4.7.1.
+
+## Etapa 120 — O app se chama TzOrbity
+
+- ✅ **Um nome só, em tudo que se vê e no código:** namespace, projetos, `TzOrbity.exe`, ícone, textos, scripts, CI, documentos e novidades. O instalador e o portátil também saem com o nome novo (`release.ps1`).
+- ✅ **Compatibilidade num lugar só (`Core/Rebrand.cs`):** a lista de nomes anteriores e o id da instalação. Serve para trazer dados, backups, início com o Windows e hooks do Claude Code de quem vem de qualquer versão anterior.
+- ✅ **Quem passou por duas trocas de nome** tem duas pastas antigas: vale a que estava em uso. "Voltar para a versão X" pausa as atualizações na pasta que aquela versão lê.
+- ✅ **Versão 4.8.0 no `TzOrbity.csproj`** e em `Core/Changelog.cs`. Na Store o nome já está reservado, e o pacote usa a identidade nova.
+- ✅ **Verificado:** release montado sem envio, pacote MSIX montado e troca da 4.7.1 portátil pela 4.8.0 com o `Update.exe`.
+- ⚠️ **Não verificado:** a primeira abertura numa instalação real (cópia dos dados e início com o Windows, cobertos só pelos testes), o download pelo GitHub e o envio dos arquivos renomeados pelo `vpk upload`.

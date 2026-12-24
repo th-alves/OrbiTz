@@ -1,6 +1,6 @@
 using NAudio.Wave;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Sons do app: o arquivo <c>Sounds/notification.mp3</c> toca em toda notificação da ilha.

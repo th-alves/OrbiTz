@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 public enum AgentState { Offline, Idle, Working, NeedsInput, Done, Unavailable }
 

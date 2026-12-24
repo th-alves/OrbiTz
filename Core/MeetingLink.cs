@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Link de videochamada de um compromisso. O texto vem de calendários externos, então só vale endereço https de

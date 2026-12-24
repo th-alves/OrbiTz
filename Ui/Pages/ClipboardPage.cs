@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Painel Prateleira (área de transferência) do ambiente unificado Prateleira/Arquivos: caixa tracejada

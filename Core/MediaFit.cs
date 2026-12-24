@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Geometria pura das duas telas que dependem da proporção de um bitmap (capa de mídia e moldura do espelho).

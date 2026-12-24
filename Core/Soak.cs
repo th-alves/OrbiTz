@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Régua do <c>--soak</c> (estabilidade): compara a amostra depois do aquecimento com a do fim das rodadas.

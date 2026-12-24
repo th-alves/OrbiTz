@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Windows.Interop;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Provas que só existem na tela de verdade: outra janela por trás do vidro e a troca de formato ao vivo.
@@ -16,7 +16,7 @@ public partial class App
     {
         var prop = new Window
         {
-            Title = "OrbiTz: janela de teste do vidro", Background = new SolidColorBrush(Color.FromRgb(230, 20, 20)),
+            Title = "TzOrbity: janela de teste do vidro", Background = new SolidColorBrush(Color.FromRgb(230, 20, 20)),
             // Quase a tela toda, mas não ela inteira: cobrindo o monitor contaria como tela cheia e a ilha se esconderia.
             WindowStartupLocation = WindowStartupLocation.Manual, Left = 0, Top = 0,
             Width = SystemParameters.PrimaryScreenWidth, Height = SystemParameters.PrimaryScreenHeight - 120,
@@ -1062,7 +1062,7 @@ public partial class App
             Directory.CreateDirectory(dir);
             var s = Settings.Current;
             s.PinIsland = false; s.CollapseDelayMs = 300; s.HomeDaily = null; s.HomeWork = null;
-            var other = new Window { Width = 420, Height = 240, Left = 40, Top = SystemParameters.PrimaryScreenHeight - 320, Title = "OrbiTz: outra janela", ShowInTaskbar = false };
+            var other = new Window { Width = 420, Height = 240, Left = 40, Top = SystemParameters.PrimaryScreenHeight - 320, Title = "TzOrbity: outra janela", ShowInTaskbar = false };
             other.Show();
             var win = new IslandWindow();
             win.Show();

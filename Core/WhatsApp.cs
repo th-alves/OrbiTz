@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Alguém para quem o usuário já escreveu. O número é opcional e fica como ele digitou.</summary>
 public sealed class Contact

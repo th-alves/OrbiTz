@@ -3,7 +3,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Automation.Provider;
 using System.Windows.Media.Animation;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Controles desenhados à mão para a página Foco. Cada um tem seu próprio laço de molas (zero custo em repouso).</summary>
 public static class FK

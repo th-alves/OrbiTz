@@ -1,15 +1,15 @@
 using System.Runtime.InteropServices;
 using Windows.ApplicationModel;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
-/// O app instalado pela Microsoft Store (MSIX) e o instalado pelo OrbiTz-win-Setup.exe são o mesmo executável. Com a
+/// O app instalado pela Microsoft Store (MSIX) e o instalado pelo TzOrbity-win-Setup.exe são o mesmo executável. Com a
 /// identidade de pacote quem atualiza é a Store e quem inicia com o Windows é a tarefa declarada em Package/AppxManifest.xml.
 /// </summary>
 public static class Packaged
 {
-    const string StartupId = "OrbiTzStartup";      // o mesmo do manifesto
+    const string StartupId = "TzOrbityStartup";      // o mesmo do manifesto
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     static extern int GetCurrentPackageFullName(ref int length, char[]? name);

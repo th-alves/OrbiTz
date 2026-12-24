@@ -1,11 +1,11 @@
 ﻿<#
-  msix.ps1 — monta o pacote MSIX do OrbiTz para a Microsoft Store.
+  msix.ps1 — monta o pacote MSIX do TzOrbity para a Microsoft Store.
 
   Uso (na pasta do projeto):
       powershell -NoProfile -ExecutionPolicy Bypass -File msix.ps1
 
-  O que faz: publica o app em msix\layout, gera as imagens, põe a versão do OrbiTz.csproj no manifesto e empacota em
-  msix\OrbiTz_<versão>.0_x64.msix. Não assina, não instala e não envia nada: a Store assina o pacote enviado no
+  O que faz: publica o app em msix\layout, gera as imagens, põe a versão do TzOrbity.csproj no manifesto e empacota em
+  msix\TzOrbity_<versão>.0_x64.msix. Não assina, não instala e não envia nada: a Store assina o pacote enviado no
   Partner Center. Ver docs/MSIX.md.
 
   Requisitos: .NET SDK e Windows SDK (makeappx.exe e makepri.exe).
@@ -17,8 +17,8 @@ $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
 function Fail($msg) { Write-Host "ERRO: $msg" -ForegroundColor Red; exit 1 }
 
-$csproj = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "OrbiTz.csproj"), [System.Text.Encoding]::UTF8)
-if ($csproj -notmatch '<Version>(\d+\.\d+\.\d+)</Version>') { Fail "versão não encontrada no OrbiTz.csproj" }
+$csproj = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "TzOrbity.csproj"), [System.Text.Encoding]::UTF8)
+if ($csproj -notmatch '<Version>(\d+\.\d+\.\d+)</Version>') { Fail "versão não encontrada no TzOrbity.csproj" }
 $version = $Matches[1] + ".0"        # a Store exige 0 na quarta parte
 
 $kits = "${env:ProgramFiles(x86)}\Windows Kits\10\bin"
@@ -32,15 +32,15 @@ $layout = Join-Path $out "layout"
 if (-not $NoPublish) {
     if (Test-Path $layout) { Remove-Item $layout -Recurse -Force }
     # Em arquivos soltos: dentro do pacote o executável único teria de se extrair numa pasta temporária.
-    dotnet publish OrbiTz.csproj -c Release -r win-x64 -o $layout -p:PublishSingleFile=false -p:DebugType=none --nologo -v q
+    dotnet publish TzOrbity.csproj -c Release -r win-x64 -o $layout -p:PublishSingleFile=false -p:DebugType=none --nologo -v q
     if ($LASTEXITCODE -ne 0) { Fail "dotnet publish falhou" }
 }
-if (-not (Test-Path (Join-Path $layout "OrbiTz.exe"))) { Fail "msix\layout sem OrbiTz.exe" }
+if (-not (Test-Path (Join-Path $layout "TzOrbity.exe"))) { Fail "msix\layout sem TzOrbity.exe" }
 
 Add-Type -AssemblyName System.Drawing
 $assets = Join-Path $layout "Assets"
 New-Item -ItemType Directory -Force $assets | Out-Null
-$art = [System.Drawing.Image]::FromFile((Join-Path $PSScriptRoot "Assets\OrbiTz.png"))
+$art = [System.Drawing.Image]::FromFile((Join-Path $PSScriptRoot "Assets\TzOrbity.png"))
 function Save-Logo([string]$name, [int]$size, [double]$fill) {
     $bmp = New-Object System.Drawing.Bitmap $size, $size
     $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -74,7 +74,7 @@ if ($LASTEXITCODE -ne 0) { Fail "makepri createconfig falhou" }
 & "$sdk\makepri.exe" new /pr $layout /cf $pri /mn (Join-Path $layout "AppxManifest.xml") /of (Join-Path $layout "resources.pri") /o | Out-Null
 if ($LASTEXITCODE -ne 0) { Fail "makepri new falhou" }
 
-$package = Join-Path $out "OrbiTz_${version}_x64.msix"
+$package = Join-Path $out "TzOrbity_${version}_x64.msix"
 & "$sdk\makeappx.exe" pack /d $layout /p $package /o | Select-Object -Last 3
 if ($LASTEXITCODE -ne 0) { Fail "makeappx falhou" }
 Write-Host ("Pronto: {0} ({1:0} MB)" -f $package, ((Get-Item $package).Length / 1MB)) -ForegroundColor Green

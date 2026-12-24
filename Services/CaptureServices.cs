@@ -7,7 +7,7 @@ using Windows.Media.SpeechRecognition;
 using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Storage.Streams;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Serializa operações nativas e cancela a intenção anterior antes de esperar pelo dispositivo.</summary>
 internal sealed class CaptureRequests
@@ -210,7 +210,7 @@ public sealed class CameraService
 
     /// <summary>
     /// Abre a câmera. No modo compartilhado o Windows recusa trocar a resolução, então só um formato escolhido a reserva
-    /// para o OrbiTz; se outro programa já a usa, ela abre compartilhada no formato em que estiver e o aviso explica.
+    /// para o TzOrbity; se outro programa já a usa, ela abre compartilhada no formato em que estiver e o aviso explica.
     /// </summary>
     static async Task<(MediaCapture Cap, MediaFrameSource Source, CameraFormat? Applied, string? Notice)> OpenAsync(
         string? deviceId, CameraFormat? want, CancellationToken token)

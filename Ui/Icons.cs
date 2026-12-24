@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>Ícones de linha 24×24 (traço fino, pontas arredondadas) para combinar com o estilo das referências.</summary>
 public sealed class IconHost : Viewbox
@@ -180,7 +180,7 @@ public static class Ico
         ["Timer"] = "timer", ["Foco"] = "hourglass", ["Tarefas"] = "pen",
         ["Água"] = "drop", ["Downloads"] = "download", ["Capturas"] = "image", ["Bateria"] = "battery",
         ["Atualização"] = "download", ["Novidades"] = "sparkle", ["Atalhos"] = "zap", ["Área de transferência"] = "clipboard",
-        ["Captura rápida"] = "pen", ["Agenda"] = "calendar", ["OrbiTz"] = "info", ["Orb"] = "orb"
+        ["Captura rápida"] = "pen", ["Agenda"] = "calendar", ["TzOrbity"] = "info", ["Orb"] = "orb"
     };
 
     public static string Path(string id) => D.TryGetValue(id, out var d) ? d : D["music"];

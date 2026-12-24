@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Quais páginas da ilha podem ser soltas quando ela recolhe. Cada página guarda a própria árvore visual (a Mídia

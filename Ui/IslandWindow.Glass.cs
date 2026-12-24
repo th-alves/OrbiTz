@@ -1,7 +1,7 @@
 using System.Buffers;
 using System.Runtime.InteropServices;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 public sealed partial class IslandWindow
 {

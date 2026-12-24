@@ -2,7 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Descolar e grudar ao arrastar (modo Clássico). O arraste continua sendo do Windows (DragMove); aqui um consumidor

@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Borda laranja da pílula recolhida: a luz nasce no meio da base, embaixo da hora, e cresce igual para os dois lados

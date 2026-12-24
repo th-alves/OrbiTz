@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows.Automation;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 public enum WhatsAppPick
 {

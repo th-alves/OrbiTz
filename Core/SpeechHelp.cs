@@ -1,6 +1,6 @@
 using Windows.Media.SpeechRecognition;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>O que o usuário pode fazer para o Orb voltar a ouvir.</summary>
 public enum SpeechFix { None, InstallLanguage, SpeechPrivacy, Microphone }

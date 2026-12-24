@@ -1,4 +1,4 @@
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Proteção de abertura: se o app morrer sem fechar (trava, exceção fora do dispatcher, encerramento à força),
@@ -138,6 +138,6 @@ public static class BootGuard
     {
         if (!wasRunning || string.IsNullOrWhiteSpace(reason)) return null;
         return ("O app fechou inesperadamente",
-                $"Na última vez o OrbiTz não encerrou direito ({reason}). Se repetir, abra Configurações → Diagnóstico e copie o relatório.");
+                $"Na última vez o TzOrbity não encerrou direito ({reason}). Se repetir, abra Configurações → Diagnóstico e copie o relatório.");
     }
 }

@@ -1,6 +1,6 @@
 using System.Windows.Threading;
 
-namespace OrbiTz;
+namespace TzOrbity;
 
 /// <summary>
 /// Registro dos serviços (singletons). Cada módulo só inicia se estiver habilitado.
