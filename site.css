@@ -56,8 +56,8 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
   .marca .logo{animation:m-revela .9s .15s var(--sai) backwards}.marca .estrela{animation:m-acende .8s .75s var(--mola) backwards}
 }
 @media (hover:hover) and (prefers-reduced-motion:no-preference){.marca:hover .estrela{animation:m-pisca .7s var(--mola)}}
-/* Em tela estreita a ilha ocupa o meio do topo: sobra lugar só para o Tz. */
-@media (max-width:560px){.marca .estrela{display:none}}
+/* A ilha aberta ocupa o meio do topo: até esta largura só sobra lugar para o Tz. */
+@media (max-width:1140px){.marca .estrela{display:none}}
 @keyframes m-revela{from{clip-path:inset(-10% 100% -10% 0);opacity:.2}to{clip-path:inset(-10% 0 -10% 0)}}
 @keyframes m-acende{from{transform:scale(0) rotate(-180deg)}}
 @keyframes m-pisca{from{transform:scale(.3) rotate(-90deg)}}
