@@ -12,7 +12,7 @@ GitHub Releases e atualização automática (Velopack): **docs/VELOPACK.md**. O 
 ## Arquitetura
     Core/       configurações (JSON), barramento de eventos (Hub), motor de mola (Motion), P/Invoke, IPC
     Services/   integrações com o Windows: mídia (SMTC), bateria, volume/microfone (Core Audio),
-                brilho (WMI + DDC/CI), Bluetooth, arquivos, notificações, câmera, ditado, clima, agenda, foco
+                brilho (WMI + DDC/CI), Bluetooth, arquivos, notificações, câmera, voz (Orb), clima, agenda, foco
     Ai/         monitor de agentes: um adaptador independente por provedor (IAgentAdapter)
     Ui/         janela da ilha, kit de estilos, páginas (uma por módulo) e janela de configurações
 Os módulos são configurados em Configurações > Módulos. O serviço de mídia também atende à pílula e ao Início, mesmo com a página desligada.
@@ -66,8 +66,11 @@ Codex (`~/.codex/config.toml`):
     notify = ["C:\\...\\OrbiTz.exe", "--agent", "codex", "--state", "done"]
 
 ## Privacidade
-Tudo local em `%AppData%\OrbiTz`. Internet apenas para clima (Open-Meteo) e links ICS que você configurar.
-Câmera só enquanto o Mirror está ligado; microfone só no ditado; nada é gravado ou enviado.
+Tudo local em `%AppData%\OrbiTz`. Internet para clima (Open-Meteo), links ICS que você configurar e, se você ligar uma, a IA do Orb (ver `docs/SEGURANCA.md`).
+Câmera só enquanto o Mirror está ligado; microfone só enquanto você fala com o Orb, ou sempre, se
+ligar "Escutar sempre"; a voz é reconhecida no próprio PC.
+Depois de uma resposta falada, ele ouve mais uns 8 s sem o chamado (dá para desligar).
+Com a IA ligada, vai para ela uma fala por chamado (e por essa escuta) ou o que foi escrito para o Orb, só quando a lista não entende; nada é gravado em disco.
 
 ## Verificação visual (`--shot`)
 
@@ -79,11 +82,12 @@ OrbiTz.exe --shot shots --state collapsed
 OrbiTz.exe --shot shots --state expanded --page media --scale 1.5
 OrbiTz.exe --shot shots --state expanded --page home --style classic
 OrbiTz.exe --shot shots --state expanded --page home --look liquid   # tema sem mexer nas preferências
-OrbiTz.exe --shot shots --state expanded --page home --welcome      # primeira execução, sem mexer no WelcomeDone
+OrbiTz.exe --shot shots --state expanded --page home --welcome      # primeira execução: a pergunta sobre a internet
 OrbiTz.exe --shot shots --settings --tab diagnostico --scale 1.5      # janela de Configurações, uma página
 OrbiTz.exe --shot shots --settings --tab all --scale 1.25             # todas as páginas; repouso.txt diz se algo segue animando
 OrbiTz.exe --shot shots --settings --tab aparencia --scroll 620       # página já rolada até a seção de baixo
 OrbiTz.exe --shot shots --settings --tab geral --search som           # resultados da busca
+OrbiTz.exe --shot shots --settings --tab integracoes --orb-ai groq --scroll 900   # ajustes da IA do Orb: groq, gemini ou custom (sem chave)
 OrbiTz.exe --shot shots --settings --tab all --win 940x560            # janela no tamanho mínimo
 OrbiTz.exe --shot shots --state collapsed --live-media --live-pomo    # ilha recolhida com faixa de mentira e timer
 ```
@@ -98,6 +102,7 @@ Limitação: os serviços não sobem nesse modo, então widgets de sistema apare
 
 ```bash
 OrbiTz.exe --shot shots --state expanded --page mixer --demo          # seção cheia, com dados de mentira (nada real é lido)
+OrbiTz.exe --shot shots --orb [--live]      # olhos e aura do Orb quadro a quadro; --live mede e fotografa na tela, com voz de mentira e sem microfone
 OrbiTz.exe --shot shots --banner [--live]   # balão de notificação quadro a quadro; --live mede e fotografa na tela
 OrbiTz.exe --shot shots --state expanded --page ai --live-agents      # agentes de IA reais deste PC
 OrbiTz.exe --bench 10 --expanded --animate --gate                     # com animações, mesmo desligadas no Windows
@@ -105,7 +110,18 @@ OrbiTz.exe --shot shots --state expanded --page media --battery 15    # anel da 
 OrbiTz.exe --shot shots --cycle shots --offscreen --cover --anim elastic --motion expressive --collapse smooth   # abrir, trocar de página e recolher, quadro a quadro
 OrbiTz.exe --shot shots --state expanded --page home --tiles diario:timer,sound   # widgets do Início escolhidos (ou trabalho:…), sem gravar
 OrbiTz.exe --shot shots --state expanded --page home --edit [galeria]  # Início em edição com o painel de widgets; galeria = com uma vaga
-OrbiTz.exe --shot shots --state expanded --page dictation --dictation-error idioma    # avisos do Ditado: idioma, fala, microfone ou outro
+OrbiTz.exe --shot shots --state expanded --page home --edit --kind focus   # o painel já filtrado: media, plan, focus, day ou system
+OrbiTz.exe --shot shots --tray                                        # tela real: o painel muda de altura com o filtro (não usa mouse, teclado nem foco)
+OrbiTz.exe --shot shots --state expanded --page orb --orb-error idioma    # avisos do Orb: idioma, fala, microfone, preparando ou outro
+OrbiTz.exe --shot shots --voice    # carga do reconhecimento de voz sem segurar a ilha, programas instalados na lista de frases e leitura das telas (não abre o microfone)
+OrbiTz.exe --shot shots --voice ouvir     # ABRE o microfone por cerca de um minuto: escuta constante, a lição da voz (abre e desiste), renovação (também no meio de um pedido) e fechamento. Não executa nem mostra o que ouvir
+OrbiTz.exe --shot shots --voice chamado   # mede o chamado ensinado com as vozes do Windows, em silêncio e sem microfone: acertos, com ruído, e enganos com outras frases
+OrbiTz.exe --shot shots --voice leitura   # VOCÊ lê 7 frases que aparecem na tela, com a sua voz e o seu microfone, e sai o placar. Não executa nada. No PowerShell, termine com | Out-Host
+OrbiTz.exe --shot shots --voice whatsapp "Nome"   # no WhatsApp de verdade, faz tudo menos apertar Enviar e mostra quem ficou na frente. Com "enviar" no fim, ENVIA "Teste do Orb às …"
+OrbiTz.exe --shot shots --voice whatsapp-ilha "Nome"   # ENVIA quatro mensagens de teste a essa pessoa pelo caminho da ilha (texto, listas, parágrafos) e confere as linhas no campo
+OrbiTz.exe --shot shots --voice troca     # ABRE o microfone por uns 45 s, em silêncio: a sessão que substitui outra recebe som como a aberta do zero?
+OrbiTz.exe --shot shots --state expanded --page orb --orb-topic 1         # cartão de comandos em outro assunto (0 a 6; com --demo, 7 é a pergunta "Qual Marina?")
+OrbiTz.exe --shot shots --voice brilho    # MUDA o brilho das telas por uns 10 s (valor, contínuo e "mais"), lê de volta do aparelho e devolve o original
 OrbiTz.exe --shot shots --state expanded --look liquid --behind claro --opacity 85   # vidro sobre fundo claro, escuro ou foto
 OrbiTz.exe --shot shots --glass-live                                  # tela real: minimizar a janela de trás não a deixa no vidro
 OrbiTz.exe --shot shots --camera                                      # webcam: confere a troca de cada resolução, sem iniciar o vídeo

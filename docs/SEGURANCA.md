@@ -60,12 +60,49 @@ baixa da internet. Este documento diz o que está coberto hoje e o que ainda nã
 | Destino | Quando | Dá para desligar |
 |---|---|---|
 | GitHub Releases | verificação de atualização (a cada N horas) e rollback | sim, desativando a verificação automática |
-| Open-Meteo | clima nos widgets | sim, desligando o widget |
-| LRCLIB | letra sincronizada | sim, em Privacidade |
-| i.ytimg.com | miniatura do vídeo quando a sessão do Chrome não fornece capa | somente na sessão de mídia compatível |
+| Open-Meteo | clima, depois do aceite | sim, em Privacidade |
+| LRCLIB | letra sincronizada, depois do aceite | sim, em Privacidade |
+| YouTube (busca e i.ytimg.com) e a página do vídeo em outros sites | miniatura do que toca no navegador: vai o título, ou o pedido da página, sem cookies; depois do aceite | sim, em Privacidade |
 | URLs ICS configuradas | consulta de calendário externo | sim, removendo os links |
+| IA do Orb (Groq, Gemini ou o endereço do usuário) | um pedido escrito para o Orb, ou falado depois do chamado ou de uma resposta do Orb, que a lista não entendeu; a pergunta, quando é pesquisa | sim: vem desligada e exige a chave do usuário |
 | Endpoints locais/configurados | consulta de estado dos agentes | sim, desligando o módulo IA |
-| Serviço de reconhecimento do Windows | ditado online durante uso explícito | sim, desligando o ditado |
+
+**Aceite:** clima, letras e capas de vídeo só usam a rede depois da resposta no Início (`OnlineAsked`). O código consulta
+`WeatherOn`, `LyricsOn` e `VideoCoversOn`, nunca o ajuste cru. Quem já usava o app também responde uma vez. Mudou o que sai do
+PC? Mude junto `docs/privacidade.html`, que é a política publicada.
+
+Sem IA, o Orb não usa a rede: ele tem uma lista fechada de frases (`SpeechRecognitionListConstraint`), que o Windows
+reconhece no próprio PC. "Escutar sempre" vem desligado; o microfone fecha com o PC bloqueado ou suspenso.
+
+**Voz ensinada (`CallPrint`, `CallEar`):** opcional, por um botão. Seis chamados viram medidas do timbre ao longo do tempo, com
+as quais o próprio app reconhece o chamado neste PC, sem rede e sem modelo externo. O áudio não é guardado. As medidas são um
+dado pessoal: ficam em `orb-voz.bin`, cifradas com DPAPI, fora do backup e do log; até quatro chamados que deram certo entram
+junto, no lugar dos mais antigos. "Esquecer" e "Excluir dados" apagam. Isso não é uma senha: serve para ativar menos por engano,
+não para impedir outra pessoa de chamar.
+
+Duas escutas curtas, de 8 s e com "Ouvindo…" ou "Me chamou?" na tela, começam sem um chamado claro: depois de uma resposta
+falada ("Continuar ouvindo depois de responder", ligado de fábrica e com botão) e depois de um chamado incerto
+que se repetiu. Gravam no máximo 20 s, e só se alguém falar. Um pedido ouvido sem certeza nunca é executado.
+
+Com uma IA ligada (`OrbAi`, `OrbBrain`):
+
+- **O que vai:** uma fala por chamado, de até 1 minuto (mais uma, se a primeira não deu para entender; e o texto ditado para uma mensagem, sem o nome da pessoa, quando é uma lista ou pede um tom formal), ou por escuta curta, de até 20 s, ou uma frase escrita, até três trocas anteriores com a mesma IA (dos últimos 3 minutos; das ações, só que foram feitas), a data e a hora, os nomes das seções ligadas e a lista de ações
+  possíveis. O que se fala em volta, os nomes que o WhatsApp devolve, os programas instalados, notas, tarefas e avisos não vão. A gravação só existe na memória.
+- **Chave:** cifrada com DPAPI em `orb-ai.bin`; fora do `settings.json`, dos backups e do log. Vale só para o endereço em que
+  foi dada, e o app não segue redirecionamento. Endereço sem https só é aceito neste PC.
+- **O que volta:** a IA escolhe entre as ações da ilha, com valores limitados, e no máximo três por fala. "Abrir" só abre o
+  que está no menu Iniciar. O resultado da pesquisa na web só vira texto: um site não consegue mandar o Orb fazer nada.
+- **Terceiros:** o Google usa o conteúdo do plano grátis do Gemini para melhorar os produtos dele; os ajustes avisam.
+
+**WhatsApp (`Core/WhatsApp.cs`, `Services/WhatsAppSearch.cs`):** a ilha **envia** mensagens, só quando o usuário pede, para
+quem ele disse e com o texto dele. Abre o link do próprio WhatsApp (`whatsapp://send`) com o texto e usa a tela "Enviar mensagem
+para" pela via dos leitores de tela: escreve o nome, lê os nomes que ela devolve, marca a linha e aperta o botão. Na conversa que se abre, confere o campo de texto e aperta o Enviar. Garantias:
+- Só envia se houver uma única pessoa possível; senão a ilha mostra os nomes e pergunta. Um grupo "Família da Maria" não é a Maria.
+- Antes de apertar, confere que a janela é do aplicativo da Meta, que só essa linha está marcada e que surgiu um único botão novo.
+- Pedido por voz espera 5 s, com o nome e o texto à vista, e pode ser cancelado. Só diz "enviada" quando o campo da conversa certa, que tinha exatamente o texto pedido, esvazia depois do Enviar.
+- O que vem de pesquisa na web nunca vira ação, então uma página não consegue mandar mensagem.
+- Não lê conversas. A conversa com o Orb fica só na memória. Ficam no PC, em `contacts.json`, os nomes que deram certo e os números
+  que o usuário cadastrou; entram no backup e saem em "Excluir dados". A IA, se ligada, recebe a frase do pedido, nunca a lista.
 
 Não há telemetria, análise de uso nem envio de notas, tarefas ou área de transferência para fora da máquina.
 
@@ -97,7 +134,7 @@ decisão à parte e exige repetir build, testes, smoke, matriz e bench.
 
 ## Pendências conhecidas
 
-- Assinatura de código do instalador e do binário (bloqueia confiança e o MSIX). Revisão em 22/12/2026: segue
+- Assinatura de código do instalador e do binário (a Microsoft Store assina o MSIX; falta para o Setup do GitHub). Revisão em 22/12/2026: segue
   sem certificado; não há prazo nem decisão de compra registrada — depende do dono do projeto.
 - Restringir `--notify` a remetentes confiáveis — exigiria assinatura de scripts; hoje é aceito por design.
 - Cifrar os ajustes: não planejado. Não há segredo ali, e cifrar atrapalharia suporte e backup.

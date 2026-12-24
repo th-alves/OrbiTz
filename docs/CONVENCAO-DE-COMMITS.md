@@ -82,7 +82,7 @@ Use o escopo de **área do produto** — é o vocabulário que já aparece nos c
 
 **Páginas e módulos**
 `inicio` · `midia` · `foco` · `ambiencia` · `inbox` · `produtividade` · `notas` · `tarefas` ·
-`agenda` · `sistema` · `arquivos` · `clipboard` · `mixer` · `ia` · `espelho` · `ditado` · `paleta`
+`agenda` · `sistema` · `arquivos` · `clipboard` · `mixer` · `ia` · `espelho` · `orb` · `paleta`
 
 **Estrutura do app**
 `ilha` (janela, tamanho, posição, estados) · `nav` (barra de seções, lente, páginas) ·
@@ -143,6 +143,7 @@ commit de release**, nunca misturada com código.
 release: v3.2.0 — relógio na pílula e fonte Manrope
 
 - Versão 3.2.0 no OrbiTz.csproj
+- Novidades (Core/Changelog.cs): "Próxima versão" ganha o número e a data; o teste reprova sem isso
 - README e STATUS (Etapa 26) atualizados
 ```
 

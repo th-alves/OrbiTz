@@ -112,7 +112,7 @@ no Windows" não vale mais). A cada push o CI compila, roda os testes de núcleo
 - ✅ **Atualização pelo GitHub:** verifica os Releases de th-alves/TzIsland (a cada N horas), avisa na ilha e, ao tocar no banner, baixa o `TzIsland-Setup.exe` do Release e atualiza sozinho. Configurações → Comportamento → Atualizações
 - ⚠️ Validação: sintaxe de todos os arquivos conferida com Roslyn; **compilação WPF e execução não foram feitas** (sem Windows aqui). Rode `dotnet build` e me mande qualquer erro
 ## Pendente (decisões tomadas em 19/12/2026)
-- ✅ Distribuição: **ficar no Velopack**. MSIX só entra se as notificações do Windows (Inbox/WhatsApp) virarem prioridade de produto; a migração é única, sem manter os dois (docs/DISTRIBUICAO.md).
+- 🔁 *(revisto na Etapa 103)* Distribuição: **ficar no Velopack**. MSIX só entra se as notificações do Windows (Inbox/WhatsApp) virarem prioridade de produto; a migração é única, sem manter os dois (docs/DISTRIBUICAO.md).
 - ✅ i18n: **adiado**. O app continua em pt-BR inline; extrair para `.resx` só quando o inglês entrar no escopo.
 
 ## Etapa 14 — Correções e organização (v2.4.1 / v2.4.2)
@@ -852,3 +852,131 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **`--sections`:** tela real, com quadro sintético no lugar da câmera. Crescer e encolher sem piscar, e ritmo da rolagem com e sem as faixas.
 - ✅ **Resolução do Espelho:** a escolha não valia: no modo compartilhado o Windows recusa a troca (0x80070020), e ela era pedida ao canal de prévia, não ao que o Espelho lê. Agora um formato escolhido reserva a câmera; em "Automática" ela continua compartilhada. Se a câmera recusar, abre como estiver, explica e a lista volta a "Automática". `--camera` confere cada resolução sem iniciar o vídeo.
 - ⚠️ **Não verificado:** a imagem do Espelho ao vivo e o aviso com a câmera em uso por outro programa; monitores com DPIs diferentes.
+
+## Etapa 99 — Painel de widgets completo
+
+- ✅ **Galeria (`WidgetTray`):** quatro cartões por linha, com prévia real, ícone, nome e descrição. Cada categoria tem uma cor (`WidgetInk`), a mesma no filtro, no cartão, no medidor e no quadro.
+- ✅ **Filtros:** Tudo, Mídia, Organização, Foco, Dia a dia e Sistema. O painel anima até a altura da categoria (`ResizeTray`); a janela, a foto do vidro e o canvas não mudam.
+- ✅ **Medidor de espaço** com um trecho por posição, e **Restaurar padrão**, que vira Desfazer até a próxima mudança.
+- ✅ **Quadro em edição:** a ilha cresce até 232 de altura e os widgets viram cartões legíveis. Arrastar troca dois de lugar; pela alça, as setas do teclado fazem o mesmo. O lápis vira "Concluir".
+- ✅ **Widgets novos:** Espelho (abre a página; a câmera não liga no Início), Avisos e Controles (volume, brilho, silenciar e Não perturbar). São 18.
+- ✅ **Harness:** `--kind` fotografa um filtro; `--manual` faz o `--size` valer também no Início; `--tray` confere o painel na tela sem usar mouse, teclado ou foco.
+- ⚠️ **Não verificado:** arraste com o mouse de verdade (o teste chama a mesma lógica por código); brilho pelo widget Controles num monitor externo; `--home-edit` não foi repetido nesta etapa.
+
+## Etapa 100 — Ditado que não trava, Monitores, engrenagem e barra lateral nítida
+
+- ✅ **Ditado:** o primeiro `SpeechRecognizer` do processo leva uns 10 s para nascer, e nascia na thread da ilha: ela congelava e os eventos da sessão não chegavam. Agora tudo nasce no pool, a página carrega o reconhecimento ao abrir (sem ouvir) e mostra "Preparando". Medido: a maior pausa caiu de 10,8 s para 46 ms. Harness `--voice`.
+- ✅ **Última frase:** parar logo depois de falar jogava fora a frase em andamento; agora ela é esperada, e sem resposta fica o texto provisório.
+- ✅ **Widget Monitores:** brilho e contraste, com um botão por tela; começa na secundária e lembra a escolha (`HomeMonitor`). As telas passam a ter o nome de fábrica. São 19 widgets.
+- ✅ **Engrenagem no topo:** substitui a marca do OrbiTz na entrada das Configurações.
+- ✅ **Barra lateral:** o `OpacityMask` do fim da lista reamostrava a barra inteira e duplicava os traços no pixel vizinho; o esmaecimento agora é na tinta de cada ícone (`NavFade`). Também: luz do item em degradê contínuo (eram 5 faixas), granulado reduzido, fio da borda por dentro do contorno e ícones de 18 com traço em meio pixel.
+- ⚠️ **Não verificado:** ditado com fala de verdade (o áudio vai para o serviço da Microsoft, então o teste não abre o microfone); a mudança real de brilho e contraste pelo widget.
+
+## Etapa 101 — "E aí, Orb": comandos de voz no lugar do Ditado
+
+- ✅ **Comandos (`OrbGrammar`, `OrbActions`):** brilho e contraste por tela, volume, música, timer, pomodoro, Não perturbar, água, hora, clima, bateria, abrir seções ligadas, atalhos e rotinas do usuário. A lista é fechada, e por isso reconhecida no próprio PC.
+- ✅ **Escuta (`OrbService`):** Ctrl+Alt+D (ou o microfone da página) atende sem o chamado e fecha sozinho em 8 s. "Escutar sempre" espera "E aí, Orb" e vem desligado. Frase incerta nunca vira ação. A resposta sai no balão, sem abrir a ilha.
+- ✅ **Troca do Ditado:** o Orb herda o lugar na barra, o liga/desliga e a combinação de teclas. O microfone do Orb não conta como chamada para o Não perturbar.
+- ✅ **Reconhecedor que emudece:** depois de alguns segundos de silêncio o Windows às vezes para de receber o microfone sem encerrar a sessão, e o `StopAsync` não volta. A sessão é renovada quando o nível do microfone congela, e parar agora descarta o reconhecedor.
+- ✅ **Brilho em várias telas:** `SetBrightness` guardava um pedido só, e o segundo apagava o primeiro. Agora é um por tela.
+- ✅ **Harness:** `--voice ouvir` e `--voice brilho`.
+- ⚠️ **Não verificado:** acerto e acionamentos por engano com voz de verdade. O motor em português não aceita áudio de arquivo, então só dá para medir falando. Escuta constante por horas também não foi medida.
+- ⏭️ **Depois:** mensagens do WhatsApp por voz e resposta pela ilha.
+
+## Etapa 102 — Orb: ajustar sem repetir a frase
+
+- ✅ **Contínuo:** "vai diminuindo o brilho" (ou contraste, ou volume) anda 4% a cada 0,4 s até "para", o atalho ou o limite. "Para" ouvido com pouca certeza também para.
+- ✅ **Continuação:** depois de um ajuste, "mais", "menos", "mais um pouco", "bem mais" e "de novo" valem para o mesmo ajuste e a mesma tela. O Orb espera 8 s pela próxima frase (eram 5).
+- ✅ **Passos maiores na tela:** 10, 20 e 40% (eram 5, 15 e 30). O volume ficou como estava. A resposta mostra o valor mesmo com várias telas.
+- ✅ **Conferido no aparelho:** `--voice brilho` faz o contínuo e o "mais" nas telas reais e devolve o brilho original.
+- ⚠️ **Não verificado:** o acerto das frases curtas ("mais", "para") com voz de verdade; no teste elas chegam por código.
+- ⏭️ **Em avaliação:** IA só para o que a lista não entende; WhatsApp na ilha (ler exige identidade de pacote assinada, ver docs/MSIX.md).
+
+## Etapa 103 — IA opcional no Orb, timer livre e pacote da Store
+
+- ✅ **Borda do timer:** a luz nascia no canto de cima, à esquerda, e no começo parecia uma mancha. Agora nasce no meio da base, embaixo da hora, e cresce igual para os dois lados.
+- ✅ **Timer à direita** da hora, sozinho ou com música, com os números na mesma linha do relógio.
+- ✅ **Timer por voz:** segundos (a partir de 5), minutos e meio, horas. Antes só havia minutos na lista, e o Windows escolhia a frase mais parecida.
+- ✅ **Abrir programas (`AppCatalog`):** "abrir" e o nome do que está no menu Iniciar, sem IA. Com 131 programas são 8.827 frases, preparadas em 170 ms.
+- ✅ **IA opcional (`OrbAi`, `OrbBrain`, `SpeechGate`):** Groq, Gemini ou qualquer endereço compatível com a OpenAI, com a chave do usuário. Atende só o que a lista não entendeu, uma fala por chamado. Executa ações da ilha, responde perguntas e, no Groq, pesquisa na web; nas outras a pesquisa abre no navegador.
+- ✅ **Balão mais alto** quando a resposta do Orb é longa, com tempo de leitura conforme o texto.
+- ✅ **Pacote MSIX (`msix.ps1`, `Package/`, `Packaged`)** com a identidade do Partner Center. Nele o Velopack não roda e o início com o Windows usa a tarefa do pacote.
+- ✅ **`--voice` sem `--shot`** abria a ilha de verdade; agora sai com código 2.
+- ⚠️ **Não verificado:** a IA com uma chave de verdade (os testes usam um servidor de mentira); o app instalado pelo pacote: notificações do WhatsApp, início com o Windows e envio à Store.
+
+## Etapa 104 — Aceite para usar a internet e política de privacidade
+
+- ✅ **Aceite (`OnlineAsk`):** na primeira abertura, o Início pergunta se a ilha pode buscar clima, letras e capas de vídeo, dizendo o que vai e para quem. Nada disso sai do PC antes da resposta. Quem já usava o app responde uma vez, e o que estava desligado continua desligado.
+- ✅ **Botões:** clima e capas de vídeo não tinham como ser desligados. Agora os três ficam em Privacidade e dados, e também em Integrações (clima) e em Mídia e som (letras e capas).
+- ✅ **Política (`docs/privacidade.html`):** conferida com o código; vai para `th-alves.github.io/OrbiTz/privacidade.html`.
+- ✅ **`WelcomeDone` saiu:** o cartão de boas-vindas já não existia.
+- ⚠️ **Não verificado:** as buscas reais depois do aceite no app aberto; os testes conferem que nada sai antes dele.
+
+## Etapa 105 — Escuta que se recupera e Novidades
+
+- ✅ **Segundo monitor (`DisplayDevice.Seconds`):** o Orb entendia "o que não é o principal do Windows". Com o monitor externo como principal, isso era o notebook. Agora, havendo tela interna, o segundo é o externo; "monitor dois", "monitor externo" e "outro monitor" também valem. O widget Monitores começa nele. Conferido nas telas reais (`--voice brilho`).
+- ✅ **Escuta presa:** o vigia que troca a sessão surda só era religado por um aviso da própria sessão. Se ela fosse renovada durante um pedido, o vigia ficava desligado até mexerem na chave. Agora ele anda enquanto o microfone é pedido, cada pedido termina com uma sessão nova, e uma sessão velha é trocada na primeira pausa (45 s) ou aos 3 min: outro programa no microfone (Discord) mantém o nível andando e escondia a surdez.
+- ✅ **Atendimento com fim:** frases incertas pedem para repetir uma vez só e não renovam mais o prazo. IA (45 s), ajuste contínuo e abertura do microfone têm teto. Depois de uma falha, tenta de novo em 1, 3, 10 e 30 s (era sempre 30).
+- ❌ **Orb falando:** feito com as vozes do Windows e retirado a pedido do dono: soava robótico, e uma voz natural custaria um download de 401 MB ou uma chave de outro serviço. O Orb ouve e responde em texto.
+- ✅ **Comandos no cartão:** um assunto por vez, sem rolagem. O teste confere que toda frase sugerida é entendida.
+- ✅ **Novidades:** página nas Configurações, da próxima versão até a 4.0.0 (`Core/Changelog.cs`). O teste exige que a versão do projeto esteja lá.
+- ✅ **Harness:** `--voice leitura`, `--voice troca`, `--orb-topic`; `--voice ouvir` cobre a renovação no meio de um pedido.
+- ✅ **Sessão trocada ouve:** `--voice troca` comparou três sessões substitutas com três abertas do zero; as duas recebem o microfone e detectam fala.
+- ⚠️ **Não verificado:** o acerto com voz de verdade. Um teste com o PC falando pelas caixas deu 0 de 14 com o microfone do headset, que provavelmente abafa som distante; saiu junto com a voz. O placar que vale é o de `--voice leitura`, ainda por rodar. Também falta a escuta constante por horas.
+
+## Etapa 106 — Conversa com o Orb e envio pelo WhatsApp
+
+- ✅ **Conversa por texto (`OrbPage`, `OrbService.WriteAsync`):** a caixa fica sempre à mão, com histórico Você/Orb (só na memória, 20 falas) e a faixa "Enviada para…". Escrever não abre o microfone. A página do Orb passou a ter 300 de altura.
+- ✅ **"manda um oi pra Maria":** entendido no PC, sem IA (`WhatsApp.Read`). O que pede interpretação ("avisa que ela esqueceu…", duas pessoas) vai para a IA, se ligada. Faltando nome ou texto, o Orb pergunta.
+- ✅ **Envio em segundo plano (`WhatsAppSearch`):** o link abre "Enviar mensagem para"; a ilha busca, marca e aperta o botão pela acessibilidade (e, desde a Etapa 107, o Enviar da conversa). O WhatsApp fica atrás das janelas e o foco volta. Com nomes repetidos, os nomes aparecem na ilha para escolher.
+- ✅ **Por voz, 5 s para cancelar**, com nome e texto à vista.
+- ✅ **Freefall avaliado e não incluído:** pede Python e Rust, é prévia no Windows e age pela mesma acessibilidade que já usamos.
+- ⚠️ **Minimizado, o WhatsApp não mostra a tela de envio** (medido). Por isso ele fica aberto no fundo e só depois é minimizado; dá para notar por um instante.
+- ⚠️ **Frágil por natureza:** depende da tela do WhatsApp. Se mudar, nada é enviado, a ilha avisa e o registro diz onde parou.
+- ⚠️ **Correção:** aqui constava "envio real conferido". Estava errado: o texto ficava no campo da conversa, sem ser enviado. Corrigido na Etapa 107.
+- ⚠️ **Não verificado:** o WhatsApp fechado; o pedido por voz com a IA de verdade.
+- ⛔ **Responder uma notificação pela ilha:** o Windows documenta ler e dispensar notificações de outros apps, não responder. Ver mensagens chegando depende do app instalado pelo pacote (docs/MSIX.md).
+- ⏭️ **Ao publicar a versão:** republicar `docs/privacidade.html`.
+
+## Etapa 107 — O Orb ouve até o fim e o envio chega de verdade
+
+- ✅ **Envio (`WhatsAppSearch`):** o botão de "Enviar mensagem para" só abre a conversa com o texto no campo. Agora a ilha confere a pessoa e o texto nesse campo e aperta o segundo Enviar. Só diz "enviada" quando ele esvazia.
+- ✅ **Conferido no WhatsApp de verdade, para o número do próprio usuário:** cinco envios entre 2 e 4 s (texto, várias linhas, só emoji, com o WhatsApp minimizado e aberto). Nos dois feitos por `--voice whatsapp`, a lista de conversas mostrou a mensagem, sem "Rascunho".
+- ✅ **Sem pressa para falar (`OrbService.EarAsync`, `SpeechGate`):** 30 s para começar (eram 8), 1,8 s de silêncio para encerrar (eram 0,9) e até 1 minuto de fala (eram 12 s). TV baixa ao fundo conta como silêncio.
+- ✅ **Nada é feito no meio da fala:** as frases prontas ficam guardadas até a pessoa se calar. Dois pedidos na mesma fala são feitos na ordem. Se a frase pronta era só um pedaço do que foi dito, a fala inteira vai para a IA.
+- ✅ **Rosto e aura (`OrbGlow`, `IslandWindow.Orb.cs`):** os olhos ocupam o balão, abrem mais com a voz e olham em volta enquanto pensam. A aura tem janela própria embaixo da ilha, cresce com a voz e corre pelo contorno ao pensar. Some por completo no fim.
+- ✅ **Custo medido (`--orb --live`):** 60 quadros/s e de 26% a 45% de um núcleo, só com o Orb em cena; parado, zero.
+- ✅ **Usado pelo dono do app:** por voz e por texto, com o WhatsApp aberto, as mensagens chegaram às pessoas certas.
+
+## Etapa 108 — A chegada do Orb, os cantos da aura e o WhatsApp fechado
+
+- ✅ **"Abra o WhatsApp e envie…" (`WhatsApp.Read`, `OrbBrain.Rules`):** a IA respondia que não sabia para quem mandar, e a ilha nem tentava enviar. Frases como "abra o WhatsApp e envie uma mensagem para X. A mensagem deve ser Y" agora são entendidas sem IA. A IA passou a saber que mandar já abre o WhatsApp, e um "abrir WhatsApp" junto do envio é ignorado.
+- ✅ **A IA lembra da conversa (`OrbService.Recent`):** até três trocas dos últimos 3 minutos, só as que já tinham passado por ela. Das ações vai apenas "Feito.".
+- ✅ **WhatsApp encerrado (`WhatsAppSearch`):** até 50 s para ele carregar (eram 20), com aviso na ilha, e o link é aberto de novo se a página ficar pronta e a tela não aparecer.
+- ✅ **Cantos da aura no Clássico (`OrbGlow.Around`):** a luz era riscada pelo contorno aberto e terminava a prumo nas pontas dele, com um degrau em cada canto de cima. Agora segue além da borda da tela, e o fio de luz se desfaz antes dela.
+- ✅ **Chegada (`OrbGlow`):** duas luzes correm pelo contorno e se chocam embaixo; saem ondas e fagulhas, um raio sobe e os olhos abrem num estalo. Só ao chamar por voz ou atalho.
+- ✅ **Medido na tela (`--orb --live`):** 69 quadros/s na chegada, com cerca de um núcleo por 1,5 s; depois, de 22% a 27%.
+- ✅ **Só com a janela do WhatsApp fechada** (ele ainda em segundo plano): envio real em 4,4 s para o número do próprio usuário.
+- ✅ **Com o WhatsApp encerrado por completo:** o usuário testou, e ele abriu e enviou (24/12).
+- ⚠️ **Não verificado:** os pedidos novos com a IA de verdade.
+
+## Etapa 109 — O Orb do chamado à resposta, o jeito de escrever e a busca de nomes
+
+- ✅ **Chamado incerto (`OrbService.Convinced`):** o registro mostrava chamados de verdade sendo ignorados porque o Windows não tinha certeza. Sozinho e curto, agora abre uma escuta de 8 s ("Me chamou?"); colado a um pedido, ou quase não reconhecido, vale quando se repete em 8 s. O pedido incerto nunca é executado.
+- ✅ **Lista do chamado (`OrbGrammar.CallLines`):** separada e com peso maior no reconhecedor, com mais jeitos de dizer ("e aí orbe", "fala orb"). Cumprimentos parecidos ("e aí, beleza") entram só para não virarem o chamado.
+- ✅ **"Orbe" (`OrbText.Own`):** a transcrição recebe a grafia do nome, e o que ainda vier errado é corrigido antes de virar mensagem ou resposta.
+- ✅ **Busca de nomes (`WhatsApp.Clean`, `WhatsApp.Queries`):** "Meu número." ia com o ponto e não achava ninguém. O nome vai limpo e em minúsculas; sem resultado, tenta sem acento, sem artigo e com grafias vizinhas (Tiago e Thiago). Só com o primeiro nome, mostra as opções e nunca envia sozinho.
+- ✅ **Como o Orb escreve (`OrbText.Style`):** "Começar com letra minúscula" e "Sem ponto final", em Integrações. No meio do texto o ponto vira vírgula; siglas, números, abreviações, endereços e reticências ficam. Vêm desligados.
+- ✅ **Olhos em todo o trajeto (`OrbMood.Answering`):** o balão com o rosto fica do chamado à resposta, pelo tempo de leitura, e cresce com o texto. Os olhos seguem o mouse; há onda de voz ao ouvir, luzes ao enviar e reação ao resultado. Avisos comuns não tomam o lugar dele.
+- ✅ **"Ouvindo…" (`OrbService.Turn`, `OrbFollow`):** depois de responder, 8 s para emendar outro pedido. A IA recebe o aviso de que a fala pode não ser com ela, e nesse caso ele se cala.
+- ⚠️ **Não verificado:** quanto o chamado melhorou na voz do usuário (só dá para medir falando); a grafia "Orb" e a escuta depois da resposta com a IA de verdade.
+
+## Etapa 110 — O chamado pela voz de quem usa, listas e tom, e olhos com vida própria
+
+- ✅ **Ativava sozinho (`OrbService.Convinced`):** a tolerância da Etapa 109 deixava passar ruído (o registro mostrava "Rejected, 0 ms" aceito). Agora o rejeitado nunca conta, e o incerto só vale repetido em 8 s e com duração de chamado.
+- ✅ **Ensinar a voz (`CallPrint`, `CallEar`, "Sua voz" em Integrações):** seis chamados e três outras frases, na própria ilha. O app compara o timbre ao longo do tempo (DTW) com limites tirados da própria pessoa, sem rede nem modelo externo. O Windows vira o segundo ouvido: confirma o que ficou por pouco.
+- ✅ **Medição sem som (`--voice chamado`), com duas vozes do Windows:** 100% dos chamados em sala quieta, 83% e 96% com ruído, nenhuma ativação em 36 falas de outras frases por voz, nem com a outra voz dizendo o chamado.
+- ✅ **Listas e tom (`OrbText.Listed`, `OrbBrain`):** a limpeza da resposta juntava as linhas; agora uma lista fica em linhas na ilha e na mensagem. Pedido de lista ou de tom formal vai para a IA mesmo com o texto ditado depois, sem o nome da pessoa; sem IA, a lista é montada no PC. O jeito informal dos ajustes não vale no texto formal. Limite de 1200 letras.
+- ✅ **WhatsApp embaralhava "- " (`OrbText.Listed`):** ele converte em lista própria e o campo devolve o texto fora de ordem, então o envio parava na conferência. O marcador passa a ser "•". Conferido com envios reais ao número do usuário: lista, passos numerados e parágrafos.
+- ✅ **Olhos (`OrbActs`, `OrbGlow`):** não seguem mais o mouse. Doze gestos em curvas puras: comemorar com papel picado, sorrir, estranhar com interrogações, negar, acenar, piscar, espreguiçar. Respeitam as animações desligadas.
+- ⚠️ **Não verificado:** o chamado com a voz e o microfone do usuário, porque precisa da lição; a qualidade das listas e do tom com a IA de verdade.

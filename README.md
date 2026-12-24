@@ -40,7 +40,8 @@ sem abrir janelas nem tirar o foco do que você está fazendo.
 | 🖥️ | **Sistema** | Wi‑Fi, Bluetooth, brilho, microfone e a **bateria dos seus fones, mouse e teclado** |
 | 📁 | **Arquivos** | Arquivos recentes e downloads à mão |
 | 🤖 | **Agentes de IA** | Acompanha o que seus assistentes de IA estão fazendo |
-| 🎙️ | **Ditado** e 📷 **Mirror** | Fale para digitar e veja sua câmera rapidinho |
+| 🎙️ | **E aí, Orb** | Peça por voz ou escrevendo na ilha: brilho dos monitores, volume, música, timer, programas, atalhos e mensagens de WhatsApp ("manda um oi pra Maria"). Reconhecido no próprio PC. Se quiser, ligue uma IA grátis com a sua chave para pedir do seu jeito, perguntar e pesquisar |
+| 📷 | **Mirror** | Veja sua câmera rapidinho |
 
 Cada módulo pode ser ligado, desligado e reordenado em **Configurações → Módulos**.
 Desligar Mídia oculta a página e o ícone da barra. A pílula recolhida e o cartão do Início continuam mostrando o que está tocando.
