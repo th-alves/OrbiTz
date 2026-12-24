@@ -48,6 +48,11 @@ static class Program
                 GameTests();
                 return Report();
             }
+            if (args is ["--home-edit"])
+            {
+                HomeEditTests();
+                return Report();
+            }
             if (args is ["--glass"])
             {
                 GlassBlurTests();
@@ -6141,6 +6146,11 @@ static class Program
         string dir = TempDir(); Directory.CreateDirectory(dir);
         HomePage? page = null;
         bool previousSession = Svc.Media.HasSession;
+        // No app, a interface devolve para a própria thread o que vem depois de um await. O teste não roda dentro do
+        // Dispatcher: sem isto os widgets que leem o sistema voltavam em outra thread e falhavam de vez em quando.
+        var previousContext = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext(
+            System.Windows.Threading.Dispatcher.CurrentDispatcher));
         try
         {
             Settings.Ephemeral = true;
@@ -6292,6 +6302,10 @@ static class Program
             {
                 page.ShotTiles(0, chunk.Select(w => w.Id).ToArray());
                 page.Hidden(); page.Shown();
+                // As leituras do sistema terminam fora da interface; o widget se atualiza quando elas voltam.
+                var reading = Svc.Stats.SampleAsync().ContinueWith(_ => { }, TaskContinuationOptions.ExecuteSynchronously);
+                for (int i = 0; i < 1000 && !reading.IsCompleted; i++) Thread.Sleep(5);
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             }
             Check("todos os widgets abrem e fecham sem erro", Diagnostics.Errors == before,
                 $"{Diagnostics.Errors - before} erro(s): {string.Join(" · ", Diagnostics.Recent(3).Select(e => e.Signature + " " + e.Detail))}");
@@ -6299,6 +6313,7 @@ static class Program
         finally
         {
             page?.Hidden();
+            SynchronizationContext.SetSynchronizationContext(previousContext);
             Svc.Media.HasSession = previousSession;
             Settings.Ephemeral = true;
             Settings.DataDir = previousDir;
