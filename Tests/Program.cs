@@ -379,6 +379,8 @@ static class Program
         Check("carga alta reduz a qualidade em degrau", MotionHost.NextQuality(1.0, 3.0, 10, true, 0) == 0.75);
         Check("qualidade não cai abaixo de 0,5", MotionHost.NextQuality(0.5, 5.0, 40, false, 2) == 0.5);
         Check("desempenho leve recupera a qualidade", MotionHost.NextQuality(0.75, 0.5, 10, false, 0) == 1.0);
+        Check("60 Hz no ritmo certo devolve a qualidade", MotionHost.NextQuality(0.5, 0.2, 16.9, false, 1) == 0.75);
+        Check("máquina que não acompanha afina a névoa", MotionHost.NextQuality(1.0, 0.2, 41, false, 1) == 0.75);
         Check("faixa intermediária mantém a qualidade (histerese)", MotionHost.NextQuality(0.75, 1.5, 16, false, 2) == 0.75);
         Check("repouso profundo exige recolhida, assentada e 45 s ociosa",
             IslandWindow.ShouldDeepRest(true, true, false, false, false, IslandWindow.DeepRestIdleMs, IslandWindow.DeepRestCooldownMs));
@@ -1565,6 +1567,20 @@ static class Program
             Check($"\"{said}\" é o segundo monitor", Ask(said) is { Verb: OrbVerb.Brightness, Screen: OrbScreen.Secondary });
         Check("o que a página sugere é entendido", OrbPage.Ideas.Where(i => i.Icon != "bulb").SelectMany(i => i.Lines).Where(l => l.Said.Length > 0 && !l.Said.EndsWith('…')).All(l => Ask(l.Said) != null || WhatsApp.Read(l.Said, false) != null),
             string.Join(", ", OrbPage.Ideas.Where(i => i.Icon != "bulb").SelectMany(i => i.Lines).Where(l => !l.Said.EndsWith('…') && Ask(l.Said) == null && WhatsApp.Read(l.Said, false) == null).Select(l => l.Said)));
+        var hours = Enumerable.Range(0, 7 * 24).Select(h => new DateTime(2026, 12, 21).AddHours(h)).ToArray();
+        var now = hours.SelectMany(t => Enumerable.Range(0, 64).Select(b => OrbPage.ForNow(t, (b & 1) > 0, (b & 2) > 0, (b & 4) > 0, (b & 8) > 0, (b & 16) > 0, (b & 32) > 0))).ToArray();
+        Check("\"Para agora\" traz seis pedidos diferentes, curtos e entendidos", now.All(n => n.Count == 6 && n.Select(i => i.Said).Distinct().Count() == 6 && n.All(i => i.Said.Length <= 24 && Ask(i.Said) != null)),
+            string.Join(", ", now.SelectMany(n => n).Select(i => i.Said).Distinct().Where(x => Ask(x) == null)));
+        var busy = OrbPage.ForNow(new DateTime(2026, 12, 21, 10, 0, 0), true, true, true, true).Select(n => n.Said).ToArray();
+        Check("o que está tocando e contando vem primeiro", busy[..4].SequenceEqual(new[] { "próxima música", "pausar a música", "cancelar o timer", "parar o pomodoro" }) && !busy.Contains("timer de dez minutos"));
+        Check("vídeo não é chamado de música", OrbPage.ForNow(new DateTime(2026, 12, 21, 10, 0, 0), true, true, false, false, true).Take(2).Select(n => n.Said).SequenceEqual(new[] { "próximo vídeo", "pausar o vídeo" })
+            && new[] { OrbVerb.Play, OrbVerb.Pause, OrbVerb.Next, OrbVerb.Previous }.All(v => OrbActions.Playing(v, true, "T", "").Title.Contains("ídeo") && !OrbActions.Playing(v, false, "T", "").Title.Contains("ídeo")));
+        Check("o olhar não passa da borda da esfera", Math.Abs(OrbBody.Near(.2) - .2) < .01 && OrbBody.Near(2) < .6 && OrbBody.Near(-2) > -.6);
+        Check("pedidos com \"vídeo\" são entendidos", Ask("pausar vídeo") is { Verb: OrbVerb.Pause } && Ask("pausa o vídeo") is { Verb: OrbVerb.Pause } && Ask("continuar o vídeo") is { Verb: OrbVerb.Play }
+            && Ask("próximo vídeo") is { Verb: OrbVerb.Next } && Ask("vídeo anterior") is { Verb: OrbVerb.Previous } && Ask("que vídeo é esse") is { Verb: OrbVerb.NowPlaying });
+        Check("cartões: o longo toma a linha, os curtos fazem par e o que sobra se estica", OrbPage.Pack(new[] { false, true, false, false }).SequenceEqual(new[] { (0, 0, 1), (1, 0, 2), (0, 1, 1), (2, 0, 2) }) && OrbPage.Pack(Array.Empty<bool>()).Length == 0);
+        Check("barra lateral: um clique anda um ícone, girar rápido tem teto e as pontas seguram", SmoothScroll.Next(0, 0, -120, 36, 300) == 36 && SmoothScroll.Next(36, 10, -120, 36, 300) == 72
+            && SmoothScroll.Next(100, 0, -120, 36, 300) == 108 && SmoothScroll.Next(0, 0, 120, 36, 300) == 0 && SmoothScroll.Next(290, 290, -120, 36, 300) == 300 && SmoothScroll.Next(0, 0, -30, 36, 300) == 9);
         Check("outros jeitos de chamar acordam", g.Resolve("oi orb") is { Called: true, Command.Verb: OrbVerb.Wake });
 
         // A escuta sem microfone: as frases entram por HearAsync e nada é executado de verdade.
@@ -1684,6 +1700,30 @@ static class Program
         done.Clear();
         Phrase("e aí orb", 700); Ear(.3, 900); Phrase("deixa pra lá", 900); Ear(.005, 1300);
         Check("desistir encerra e apaga o rosto", orb is { Awake: false, Mood: OrbMood.None } && done.Count == 0);
+        foreach (var bye in new[] { "dispensar", "só isso", "Era só isso.", "mais nada" })
+        {
+            Phrase("e aí orb", 700); Ear(.3, 700); Phrase(bye, 700);
+            Check($"\"{bye}\" tira o Orb da tela na hora", orb is { Awake: false, Mood: OrbMood.None, Reply.Title: "" } && done.Count == 0);
+        }
+        Phrase("e aí orb", 700); Ear(.3, 900); Phrase("próxima música", 900); Ear(.005, 1300); Phrase("só isso", 700);
+        Check("com a resposta na tela, também", orb is { Awake: false, Mood: OrbMood.None } && done.SequenceEqual(new[] { OrbVerb.Next }));
+        done.Clear();
+        Phrase("só isso", 700);
+        Check("sem ninguém atendendo, não acorda nada", !orb.Awake && done.Count == 0);
+        Phrase("e aí orb", 700); Ear(.3, 900); Phrase("próxima música", 900); Phrase("só isso", 700); Ear(.005, 1300);
+        Check("pedido e dispensa na mesma fala: faz e sai", !orb.Awake && done.SequenceEqual(new[] { OrbVerb.Next }));
+        done.Clear();
+        var slow = new TaskCompletionSource<(string, string)>();
+        orb.Execute = c => { done.Add(c.Verb); return slow.Task; };
+        Phrase("e aí orb", 700); Ear(.3, 900); Phrase("próxima música", 900);
+        for (int t = 0; t < 1300; t += 50) _ = orb.EarAsync(.005, 50);      // sem esperar: o pedido só termina lá embaixo
+        Phrase("só isso", 700);
+        Check("dispensar não desiste do pedido em andamento", orb is { Awake: true, Mood: OrbMood.Working });
+        slow.SetResult(("feito", ""));
+        for (int i = 0; i < 100 && orb.Mood != OrbMood.Answering; i++) { Thread.Sleep(5); System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background); }
+        Check("ele termina e responde", orb is { Mood: OrbMood.Answering, Reply.Title: "feito" });
+        orb.Turn();
+        Check("e sai", orb is { Awake: false, Mood: OrbMood.None });
         Check("o tempo de ler acompanha o texto", OrbService.ReadTime("Som ligado", "") < TimeSpan.FromSeconds(4) && OrbService.ReadTime("Orb", new string('a', 200)) > TimeSpan.FromSeconds(12) && OrbService.ReadTime("Orb", new string('a', 900)) <= TimeSpan.FromSeconds(16));
         orb.ShutdownAsync().GetAwaiter().GetResult();
 
@@ -1871,6 +1911,8 @@ static class Program
             var spoken = new OrbCommand(OrbVerb.Message, Arg: "Ana", Text: "Oi");
             var going = orb.SpokenMessageAsync(spoken);
             Check("por voz, espera antes de mandar", !going.IsCompleted && orb.Sending && orb.Reply.Title.StartsWith("Enviando para Ana em") && asked.Count == 0);
+            orb.HearAsync("só isso", global::Windows.Media.SpeechRecognition.SpeechRecognitionConfidence.High).GetAwaiter().GetResult();
+            Check("dispensar não cancela a mensagem a caminho", orb.Sending && !going.IsCompleted);
             orb.Cancel();
             for (int i = 0; i < 100 && !going.IsCompleted; i++) { Thread.Sleep(5); System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Background); }
             Check("cancelar nesse tempo não manda nada", going.IsCompleted && asked.Count == 0 && orb.Reply.Title == "Envio cancelado" && !orb.Busy);
@@ -2055,6 +2097,53 @@ static class Program
             && WhatsApp.Read("manda uma mensagem formal para o Daniel dizendo que vou faltar", false) is { Arg: "Daniel", Formal: true });
     }
 
+    /// <summary>Vários pedidos numa fala. A IA do Groq só devolve uma ferramenta por resposta.</summary>
+    static void OrbMany(FakeAi web, OrbService orb, List<OrbCommand> done, Action<string> said, Action speak)
+    {
+        void Fresh() { done.Clear(); web.Asked.Clear(); web.Replies.Clear(); }
+        const string pause = "{\"acao\":\"pausar\"}", spotify = "{\"nome\":\"Spotify\"}";
+        Fresh(); said("Pause o vídeo e abra o Spotify."); web.Calls(("musica", pause)); web.Calls(("abrir_programa", spotify)); web.Says(OrbBrain.NotMine);
+        speak();
+        Check("dois pedidos numa fala: a IA devolve um por vez e os dois são feitos", done is [{ Verb: OrbVerb.Pause }, { Verb: OrbVerb.App, Arg: "Spotify" }] && orb.Reply == ("fiz Pause · fiz App", "") && !orb.Thinking, orb.Reply.ToString());
+        using (var last = JsonDocument.Parse(web.Asked[^1].Body))
+        {
+            var talk = last.RootElement.GetProperty("messages").EnumerateArray().ToList();
+            Check("a pergunta seguinte leva o que ela já chamou", talk.Count >= 6 && talk[^4].GetProperty("tool_calls")[0].GetProperty("id").GetString() == talk[^3].GetProperty("tool_call_id").GetString() && talk[^5].GetProperty("role").GetString() == "user" && talk[^1].GetProperty("role").GetString() == "tool");
+        }
+        Fresh(); said("Silencia o som e abaixa o brilho"); speak();
+        Check("na lista, vários pedidos nem passam pela IA", web.Asked.Count == 1 && done is [{ Verb: OrbVerb.Mute }, { Verb: OrbVerb.Brightness, By: < 0 }], string.Join(",", done));
+        Fresh(); said("pausa o vídeo e me diz a capital da França"); web.Calls(("musica", pause)); web.Says("Paris.");
+        speak();
+        Check("ação e pergunta juntas: faz e responde", done is [{ Verb: OrbVerb.Pause }] && orb.Reply == ("fiz Pause", "Paris."), orb.Reply.ToString());
+        Fresh(); said("pausa o vídeo e abre aquele programa verde"); web.Calls(("musica", pause));
+        speak();
+        Check("se a IA some no meio, faz o que entendeu e avisa", done.Count == 1 && orb.Reply.Text.Contains("Peça de novo"), orb.Reply.ToString());
+        Fresh(); said("pausa tudo, e já"); for (int i = 0; i < 9; i++) web.Calls(("musica", pause));
+        speak();
+        Check("IA que repete a mesma ação não a faz duas vezes", done.Count == 1 && web.Asked.Count == 3);
+        Fresh(); said("bota um timer de 5 segundos"); web.Calls(("timer", "{\"segundos\":5}")); speak();
+        Check("pedido simples não paga outra pergunta", web.Asked.Count == 2 && done.Count == 1);
+        var run = orb.Execute;
+        orb.Execute = c => { done.Add(c); return c.Verb == OrbVerb.Pause ? throw new InvalidOperationException("de propósito") : Task.FromResult(("Volume em 40%", "")); };
+        Fresh(); orb.WriteAsync("pause o vídeo, silencie o som").GetAwaiter().GetResult();
+        Check("um que falha não segura o outro, e ele diz que falhou", done.Count == 2 && orb.Reply.Title == "Não consegui fazer uma parte · Volume em 40%" && OrbActs.For(orb.Reply.Title, false) == OrbAct.Refuse, orb.Reply.ToString());
+        orb.Execute = run;
+        Check("a mesma pessoa não recebe duas mensagens por insistência da IA", !OrbBrain.Fresh(new(OrbVerb.Message, Arg: "Ana", Text: "oi!"), new[] { new OrbCommand(OrbVerb.Message, Arg: "ana", Text: "oi") })
+            && OrbBrain.Fresh(new(OrbVerb.Message, Arg: "João", Text: "oi"), new[] { new OrbCommand(OrbVerb.Message, Arg: "Ana", Text: "oi") }));
+        Fresh(); web.Calls(("mensagem", "{\"texto\":\"oi\"}")); web.Calls(("abrir_programa", spotify)); web.Says(OrbBrain.NotMine);
+        orb.WriteAsync("manda mensagem pra Ana dizendo oi e pause o vídeo").GetAwaiter().GetResult();
+        Check("outro pedido atrás de uma mensagem não vai escrito nela, e é feito mesmo se faltar o nome", web.Asked.Count == 3 && orb.Pending is { Who: "", Text: not "" } && done is [{ Verb: OrbVerb.App }], orb.Reply + " " + string.Join(",", done));
+        Fresh(); orb.NewChat();
+        var g = new OrbGrammar(new[] { "mirror" }, Array.Empty<string>(), new[] { "sair" }, new[] { "Spotify", "Google Chrome" });
+        string All(string text) => g.ResolveAll(text) is { } all ? string.Join(",", all.Select(c => c.Verb + (c.To?.ToString() ?? "") + c.Arg)) : "nada";
+        Check("a lista separa os pedidos de uma frase", All("Pause o vídeo e abra o Spotify.") == "Pause,AppSpotify" && All("e aí Orb, pausar o vídeo, abrir o Chrome e depois silenciar") == "Pause,AppGoogle Chrome,Mute"
+            && All("por favor, abra o espelho") == "Openmirror" && All("inicie rotina sair e também pule o vídeo") == "Routinesair,Next", All("Pause o vídeo e abra o Spotify.") + " / " + All("e aí Orb, pausar o vídeo, abrir o Chrome e depois silenciar") + " / " + All("inicie rotina sair e também pule o vídeo"));
+        Check("o \"e\" de um número não separa", All("timer de um minuto e meio e brilho em vinte e cinco por cento") == "Timer90,Brightness25", All("timer de um minuto e meio e brilho em vinte e cinco por cento"));
+        Check("com um pedaço desconhecido, nada é feito pela metade", new[] { "pause o vídeo e faz um café", "pausar o vídeo abrir o spotify agora mesmo", "pausar o vídeo e mais", "pausar o vídeo e deixa pra lá", "", "e" }.All(t => All(t) == "nada"));
+        Check("verbos de quem escreve valem para um pedido só", g.Resolve("pause o vídeo")?.Command.Verb == OrbVerb.Pause && g.Resolve("abra o spotify")?.Command is { Verb: OrbVerb.App } && g.Resolve("abra a porta") == null);
+        Check("percebe um pedido depois da mensagem", g.Trails("mande um oi para a Ana e abra o Spotify") && !g.Trails("mande um oi para a Ana dizendo: pausar o vídeo") && !g.Trails("manda mensagem pra Ana dizendo oi e tchau"));
+    }
+
     static void OrbIntelligence()
     {
         Console.WriteLine("Orb com IA: o que vai, o que volta e o que nunca vira ação");
@@ -2134,9 +2223,10 @@ static class Program
             web.Calls(("abrir_programa", "{\"nome\":\"Calculadora\"}"));
             Speak();
             Check("o que vem da pesquisa nunca vira ação", done.Count == 0 && web.Asked.Count == 3 && web.Asked[2].Body.Contains("browser_search") && !web.Asked[2].Body.Contains("abrir_programa") && orb.Reply.Title == "placar do jogo");
-            Said("faz tudo"); web.Calls(("som", "{\"ligado\":false}"), ("bebi_agua", "{}"), ("apagar", "{}"), ("timer", "{\"segundos\":60}"), ("cancelar_timer", "{}"));
+            Said("faz tudo"); web.Calls(("som", "{\"ligado\":false}"), ("bebi_agua", "{}"), ("apagar", "{}"), ("timer", "{\"segundos\":60}"), ("cancelar_timer", "{}"), ("pomodoro", "{\"ligar\":true}"), ("musica", "{\"acao\":\"tocar\"}"));
             Speak();
-            Check("no máximo três ações por fala", done.Select(c => c.Verb).SequenceEqual(new[] { OrbVerb.Mute, OrbVerb.Water, OrbVerb.Timer }));
+            Check("no máximo cinco ações por fala", done.Select(c => c.Verb).SequenceEqual(new[] { OrbVerb.Mute, OrbVerb.Water, OrbVerb.Timer, OrbVerb.TimerStop, OrbVerb.PomodoroStart }));
+            OrbMany(web, orb, done, Said, Speak);
             done.Clear(); web.Asked.Clear();
             Said("oi"); web.Replies.Enqueue((400, "{}")); web.Says("Olá!");
             Speak();
@@ -2191,7 +2281,7 @@ static class Program
             orb.WriteAsync("me conta uma coisa").GetAwaiter().GetResult();
             Check("o que é escrito vai em texto, sem áudio", web.Asked is [var typed] && typed.Url.EndsWith("/chat/completions") && !typed.Body.Contains("input_audio") && orb.Turns[^1] is { You: "me conta uma coisa", Text: "Oi, como posso ajudar?" });
             web.Asked.Clear(); done.Clear();
-            web.Calls(("mensagem", "{\"para\":\"Ana\",\"texto\":\"Você esqueceu a chave.\"}"), ("mensagem", "{\"para\":\"João\",\"texto\":\"Oi\"}"));
+            web.Calls(("mensagem", "{\"para\":\"Ana\",\"texto\":\"Você esqueceu a chave.\"}"), ("mensagem", "{\"para\":\"João\",\"texto\":\"Oi\"}")); web.Says(OrbBrain.NotMine);
             var (search, installed) = (WhatsApp.Search, WhatsApp.Installed);
             var sent = new List<string>();
             WhatsApp.Installed = () => true;
@@ -6858,6 +6948,22 @@ static class Program
         direct.Stop();
         (Settings.Current.TimerMinutes, Settings.Current.TimerSeconds) = savedTimer;
         Check("temporizador iniciado por comando rápido anda", beats >= 2, $"{beats} avisos em 0,7 s");
+
+        // As saídas de som vêm de outra thread: o retorno chega na interface, e com a mesma lista da leitura direta.
+        var aside = new MixerService();
+        var mixFrame = new System.Windows.Threading.DispatcherFrame();
+        var mixEnd = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+        mixEnd.Tick += (_, _) => mixFrame.Continue = false;
+        mixEnd.Start();
+        int home = Environment.CurrentManagedThreadId, came = 0;
+        aside.ReadAside(() => { came = Environment.CurrentManagedThreadId; mixFrame.Continue = false; });
+        bool early = aside.Known;
+        System.Windows.Threading.Dispatcher.PushFrame(mixFrame);
+        mixEnd.Stop();
+        var far = aside.Devices;
+        aside.Refresh(devices: true);
+        Check("mixer lê as saídas sem segurar a interface", !early && aside.Known && came == home && far.SequenceEqual(aside.Devices), $"{far.Count} e {aside.Devices.Count} saídas");
+        aside.Stop();
 
         // Meta de água editável e persistida no JSON, sempre limitada a 1..12 copos.
         var water = new WaterTracker();

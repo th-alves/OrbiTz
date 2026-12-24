@@ -4,6 +4,7 @@ namespace OrbiTz;
 public sealed partial class IslandWindow
 {
     readonly OrbGlow _glow = new();
+    internal OrbGlow Glow => _glow;     // harness
     OrbAuraWindow? _auraWin;
     bool _orbStuck;         // o balão é do Orb e fica até ele terminar de ouvir e pensar
 

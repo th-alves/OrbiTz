@@ -196,6 +196,16 @@ public partial class App
         public bool Step(double dt) { Gaps.Add(dt * 1000); return On; }
     }
 
+    static IEnumerable<FrameworkElement> Focusables(DependencyObject node)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+        {
+            var child = VisualTreeHelper.GetChild(node, i);
+            if (child is FrameworkElement { Focusable: true, IsVisible: true } f) yield return f;
+            foreach (var inner in Focusables(child)) yield return inner;
+        }
+    }
+
     async void RunCamera()
     {
         int code = 1;
@@ -233,15 +243,6 @@ public partial class App
             bool ok = true;
             void Say(bool good, string what) { ok &= good; Console.WriteLine($"{(good ? "ok    " : "FALHOU")} {what}"); }
             double High() => win.BodyOnScreen().Body.Height / dpi;
-            IEnumerable<FrameworkElement> Focusables(DependencyObject node)
-            {
-                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
-                {
-                    var child = VisualTreeHelper.GetChild(node, i);
-                    if (child is FrameworkElement { Focusable: true, IsVisible: true } f) yield return f;
-                    foreach (var inner in Focusables(child)) yield return inner;
-                }
-            }
             async Task Photo(string name)
             {
                 int cw = (int)(1000 * dpi), ch = (int)(520 * dpi);
@@ -364,6 +365,99 @@ public partial class App
         }
         catch (Exception e) { Log.Write(e); Console.WriteLine(e); }
         finally { System.Windows.Forms.Cursor.Position = mouse; ExitHarness(code); }
+    }
+
+    /// <summary>
+    /// --orb-page: na tela de verdade, a roda anda um ícone por clique na barra, e a página do Orb se mexe, responde a uma
+    /// sugestão e adormece. Não mexe no mouse, no teclado nem no microfone, e nenhum pedido é executado.
+    /// </summary>
+    async void RunOrbPage(string dir)
+    {
+        int code = 1;
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var s = Settings.Current;
+            s.PinIsland = true; s.OrbAlways = false; s.Animations = true;
+            foreach (string id in s.Modules.Keys.ToList()) s.Modules[id] = true;
+            Svc.Orb.Execute = c => Task.FromResult(("Brilho em 70%", "Tela interna"));
+            var win = new IslandWindow();
+            win.Show();
+            await Task.Delay(1000);
+            bool ok = true;
+            void Say(bool good, string what) { ok &= good; Console.WriteLine($"{(good ? "ok    " : "FALHOU")} {what}"); }
+            var handle = new WindowInteropHelper(win).Handle;
+            double dpi = VisualTreeHelper.GetDpi(win).DpiScaleX;
+            async Task Photo(string name)
+            {
+                var area = System.Windows.Forms.Screen.FromHandle(handle).Bounds;
+                int cw = Math.Min(area.Width, (int)(860 * dpi));
+                await Task.Run(() => Shot.CaptureRect(new System.Drawing.Rectangle(area.Left + (area.Width - cw) / 2, area.Top, cw, Math.Min(area.Height, (int)(340 * dpi))), dir, name));
+            }
+
+            win.OpenPage("home");
+            await Task.Delay(900);
+            var rail = win.NavScroller;
+            void Wheel(int delta) => rail.RaiseEvent(new System.Windows.Input.MouseWheelEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, delta) { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+            double item = IslandWindow.NavItemH, room = rail.ScrollableHeight;
+            Say(room > item, $"barra com todas as seções rola {room:0} de altura ({room / item:0.0} ícones)");
+            rail.ScrollToVerticalOffset(0);
+            await Task.Delay(100);
+            Wheel(-120);
+            await Task.Delay(700);
+            Say(Math.Abs(rail.VerticalOffset - item) < .5, $"um clique da roda anda um ícone: {rail.VerticalOffset:0.0} de {item:0}");
+            rail.ScrollToVerticalOffset(0);
+            await Task.Delay(100);
+            for (int i = 0; i < 12; i++) Wheel(-120);
+            await Task.Delay(900);
+            Say(rail.VerticalOffset <= Math.Min(room, 3 * item) + .5 && rail.VerticalOffset > item, $"12 cliques de uma vez não disparam: {rail.VerticalOffset / item:0.0} ícones");
+            for (int i = 0; i < 3; i++) { Wheel(120); await Task.Delay(500); }
+            Say(rail.VerticalOffset < .5, "e três cliques voltam ao topo");
+
+            win.OpenPage("orb");
+            await Task.Delay(1500);
+            bool awake = MotionHost.Active.Contains(nameof(OrbSphere));
+            Say(awake, $"página aberta, o Orb se mexe ({MotionHost.Active})");
+            await Photo("1-parado");
+            var view = (DependencyObject)rail.Dispatcher.Invoke(() => win.PageView("orb"));
+            var tile = Focusables(view).OfType<System.Windows.Controls.Button>().FirstOrDefault(b => System.Windows.Automation.AutomationProperties.GetName(b).StartsWith("Pedir: ") && b.IsVisible);
+            Say(tile != null, "há sugestões que se fazem com um clique");
+            tile?.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            await Task.Delay(900);
+            Say(Svc.Orb.Turns.LastOrDefault() is { You.Length: > 0, Title: "Brilho em 70%" }, "o clique pede e a resposta entra na conversa");
+            await Photo("2-resposta");
+            // A mesma aura no Início é a régua: o que a página do Orb custa a mais.
+            double plain = 0;
+            foreach (var (mood, voice, name) in new[] { (OrbMood.Hearing, .8, "0-inicio"), (OrbMood.Hearing, .8, "3-ouvindo"), (OrbMood.Thinking, 0d, "4-pensando") })
+            {
+                win.OpenPage(name == "0-inicio" ? "home" : "orb");
+                await Task.Delay(1200);
+                Svc.Orb.Fixture(mood, voice, "Ouvindo", "");
+                var log = new FrameLog();
+                await Task.Delay(400);
+                MotionHost.Attach(log);
+                await Task.Delay(1200);
+                log.On = false;
+                var gaps = log.Gaps.Skip(2).OrderBy(g => g).ToList();
+                double p95 = gaps[(int)(gaps.Count * .95)];
+                if (plain == 0) plain = p95;
+                Say(p95 < Math.Max(25, plain * 1.25), $"{name}: p95 de {p95:0.0} ms em {gaps.Count} quadros (no Início, {plain:0.0} ms)");
+                await Photo(name);
+            }
+            Svc.Orb.Fixture(OrbMood.None, 0, "", "");
+            s.EyesEnabled = false;
+            Settings.Apply(SettingsChange.Behavior);
+            await Task.Delay(500);
+            await Photo("5-sem-olhos");
+            s.EyesEnabled = true;
+            Settings.Apply(SettingsChange.Behavior);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (MotionHost.Active.Contains(nameof(OrbSphere)) && clock.Elapsed.TotalSeconds < Tz.Eyes.AwakeFor + 6) await Task.Delay(250);
+            Say(!MotionHost.Active.Contains(nameof(OrbSphere)), $"sem ninguém por perto, adormece em {clock.Elapsed.TotalSeconds:0} s ({MotionHost.Active})");
+            code = ok ? 0 : 1;
+        }
+        catch (Exception e) { Log.Write(e); Console.WriteLine(e); }
+        finally { ExitHarness(code); }
     }
 
     /// <summary>

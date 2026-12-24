@@ -104,10 +104,37 @@ public sealed class OrbAi
         return OrbText.Echo(heard) ? "" : OrbText.Own(heard);
     }
 
-    public async Task<OrbAnswer> AskAsync(string? text, byte[]? wav, IReadOnlyDictionary<string, string> sections, CancellationToken token, bool typed = false, IReadOnlyList<(string Said, string Answer)>? before = null, bool unsure = false)
+    /// <summary>
+    /// O que fazer com o pedido. Se ele parece ter várias ações, pergunta de novo até a IA dizer que não falta nenhuma; só
+    /// então a ilha começa a agir.
+    /// </summary>
+    /// <param name="one">Só se quer uma ação: o texto de uma mensagem.</param>
+    public async Task<OrbAnswer> AskAsync(string? text, byte[]? wav, IReadOnlyDictionary<string, string> sections, CancellationToken token, bool typed = false, IReadOnlyList<(string Said, string Answer)>? before = null, bool unsure = false, bool one = false)
+    {
+        var now = DateTime.Now;
+        Task<OrbAnswer> Once(IReadOnlyList<OrbAnswer>? steps) => SendAskAsync(p => OrbBrain.AskBody(p, text, wav, sections.Keys.ToList(), now, typed, before, unsure, steps), sections, token);
+        var answer = await Once(null).ConfigureAwait(false);
+        if (one || text == null || answer.Commands.Count == 0 || !OrbBrain.Several(text)) return answer;
+        var steps = new List<OrbAnswer> { answer };
+        var commands = answer.Commands.ToList();
+        while (commands.Count < OrbBrain.MostActions)
+        {
+            OrbAnswer next;
+            // O que ela já entendeu vale, mas a pessoa fica sabendo.
+            try { next = await Once(steps).ConfigureAwait(false); }
+            catch (OrbAiException) { return answer with { Commands = commands, Cut = true }; }
+            var fresh = next.Commands.Where(c => OrbBrain.Fresh(c, commands)).ToList();
+            if (fresh.Count == 0) return answer with { Commands = commands, More = next.Calls.Count > 0 || next.Text == OrbBrain.NotMine ? "" : next.Text };
+            commands.AddRange(fresh);
+            steps.Add(next);
+        }
+        return answer with { Commands = commands.Take(OrbBrain.MostActions).ToList() };
+    }
+
+    async Task<OrbAnswer> SendAskAsync(Func<OrbProvider, string> ask, IReadOnlyDictionary<string, string> sections, CancellationToken token)
     {
         var p = Need();
-        string body = OrbBrain.AskBody(p, text, wav, sections.Keys.ToList(), DateTime.Now, typed, before, unsure), json;
+        string body = ask(p), json;
         try { json = await SendAsync(p, HttpMethod.Post, "/chat/completions", () => Json(body), token).ConfigureAwait(false); }
         // 400 aqui costuma ser uma chamada de ferramenta mal escrita pelo modelo: a segunda tentativa resolve.
         catch (OrbAiException e) when (e.Status == HttpStatusCode.BadRequest)

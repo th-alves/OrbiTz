@@ -4,7 +4,7 @@ namespace OrbiTz;
 
 /// <summary>
 /// O Orb em cena, do chamado à resposta: a aura em volta da ilha (<see cref="Aura"/>, fora do contorno), o fio de luz
-/// por dentro dele (<see cref="Rim"/>) e os olhos no balão (<see cref="Face"/>). Um relógio só move os três; quem manda é o
+/// por dentro dele (<see cref="Rim"/>) e ele em pessoa no balão (<see cref="Face"/>). Um relógio só move os três; quem manda é o
 /// <see cref="OrbMood"/> e o volume da voz. Parado, não pede quadros.
 /// <para>A chegada: duas luzes nascem nas pontas do contorno e o acendem até se chocarem embaixo, no meio (<see cref="Meet"/>).
 /// Do choque saem ondas e fagulhas para fora e um raio que sobe, vira uma fenda e abre os olhos de uma vez.</para>
@@ -13,8 +13,9 @@ internal sealed class OrbGlow : IFrameSink
 {
     /// <summary>Quanto a aura alcança além do contorno (DIP).</summary>
     public const double Reach = 84;
-    /// <summary>Altura do balão com os olhos, e onde eles ficam nele.</summary>
-    public const double FaceHigh = 126, FaceLine = 45, FaceScale = 1.72;
+    /// <summary>Altura do balão com a esfera, onde fica o centro dela e o raio.</summary>
+    public const double FaceHigh = 166, FaceLine = 59, FaceRadius = 40;
+    const double FaceScale = FaceRadius / OrbBody.R;
 
     public FrameworkElement Aura { get; }
     public FrameworkElement Rim { get; }
@@ -31,21 +32,29 @@ internal sealed class OrbGlow : IFrameSink
     public Action? Gone { get; set; }
 
     readonly EdgePath _path = new();
-    readonly EyeInk _ink = new(EyeBall.Front);
+    readonly OrbBody _body = new();
     readonly Random _rng = new();
     double _x, _y;              // onde o contorno começa dentro do elemento da aura
     OrbMood _mood;
-    double _t, _on, _swell, _voice, _turn, _spin, _chase, _burst;
+    double _drift, _t, _on, _swell, _voice, _turn, _spin, _chase, _burst;
     double _in = Done;          // segundos desde o chamado; Done = sem chegada
     double _open, _openV, _lookX, _lookY, _aimX, _aimY, _nextLook, _nextBlink = 2, _lid = -1;
 
     public OrbGlow()
     {
-        Aura = new Layer(DrawAura);
+        // A névoa é a parte cara, e não tem traço fino: desenhada com metade da resolução e ampliada, custa um quarto e fica igual.
+        // Só o que é nítido (as luzes e as fagulhas) vai em resolução cheia.
+        _fog = new Layer(DrawFog) { CacheMode = new BitmapCache(FogScale) };
+        _lights = new Layer(DrawLights);
+        Aura = new Grid { Children = { _fog, _lights } };
         Rim = new Layer(DrawRim);
         Face = new Layer(DrawFace);
         Rim.Visibility = Aura.Visibility = Visibility.Collapsed;
     }
+
+    const double FogScale = .5;
+    readonly Layer _fog, _lights;
+    void PaintAura() { _fog.InvalidateVisual(); _lights.InvalidateVisual(); }
 
     sealed class Layer(Action<DrawingContext, Size> draw) : FrameworkElement
     {
@@ -55,11 +64,15 @@ internal sealed class OrbGlow : IFrameSink
 
     static bool Still => !Settings.Current.Animate || SystemMotion.Snap;
     public bool Lit => _on > 0 || _burst > 0;
-    public double MinInterval => Eco.Active ? 1 / 30d : 1 / 60d;
+    // Todo quadro, e a esfera é redesenhada em todos: se um passa em branco, o WPF larga o ritmo da tela e o próximo vem 16 ou
+    // 31 ms depois. Era o que fazia as luzes do envio andarem aos trancos. Quem economiza é o contorno e a aura (Repaint).
+    // Fixado ao acender, porque o relógio conta quem pede todos os quadros.
+    public double MinInterval => _pace;
+    double _pace;
 
     // ---------------- Chegada ----------------
 
-    const double Meet = .42, EyesAt = .17, Done = 99;       // choque das luzes; depois dele, quando os olhos abrem
+    const double Meet = .42, EyesAt = .17, Peek = .16, Done = 99;       // choque das luzes; depois dele, quando a esfera nasce; e, nela, os olhos abrem
     /// <summary>Tempo desde o choque; negativo enquanto as luzes ainda correm.</summary>
     double Boom => _in - Meet;
     bool Arriving => _in < Meet + 1.25;
@@ -119,7 +132,7 @@ internal sealed class OrbGlow : IFrameSink
     {
         if (_mood == mood) return;
         bool woke = _mood == OrbMood.None;
-        if (woke && !Lit) { _open = _openV = _lookX = _lookY = _aimX = _aimY = 0; _t = 0; _nextLook = 1.6; _nextBlink = 2.9; _lid = -1; _cheer = _hears = _sends = 0; _act = OrbAct.None; _pose = default; _nextAct = 3.4; _fire = _paper = Done; _spoken = 1; Dress(); }
+        if (woke && !Lit) { MotionHost.Detach(this); _pace = Eco.Active ? 1 / 30d : 0; _open = _openV = _lookX = _lookY = _aimX = _aimY = 0; _t = 0; _nextLook = 1.6; _nextBlink = 2.9; _lid = -1; _cheer = _hears = _sends = 0; _act = OrbAct.None; _pose = default; _nextAct = 3.4; _fire = _paper = Done; _spoken = 1; Dress(); }
         // Só ao ser chamado por voz: escrever para ele não pede um espetáculo a cada frase.
         if (woke) { _in = !Lit && !Still && mood is OrbMood.Waking or OrbMood.Waiting ? 0 : Done; _lit = false; Words?.Invoke(Said); }
         if (mood == OrbMood.None && _on > .2 && !Still) _burst = 1;
@@ -216,6 +229,7 @@ internal sealed class OrbGlow : IFrameSink
         _hears = Near(_hears, Hears, 7);
         _sends = Near(_sends, Sends, 5);
         _turn = (_turn + _spin * dt) % 1;
+        _drift += dt * (.5 + .7 * _swell + 1.5 * _voice + 1.6 * _chase);
         if (_burst > 0) _burst = Math.Max(0, _burst - dt / .7);
         StepEyes(dt, Near);
         Moving?.Invoke();
@@ -229,7 +243,7 @@ internal sealed class OrbGlow : IFrameSink
     void StepEyes(double dt, Func<double, double, double, double> near)
     {
         // Mola solta: as pálpebras passam um pouco do ponto ao abrir.
-        bool shut = Boom < EyesAt;
+        bool shut = Boom < EyesAt + Peek;
         if (!shut && _in < Done && _open == 0) _openV = 11;       // abre num estalo
         if (shut) _open = _openV = 0;
         else _openV += ((OpenTo() - _open) * 190 - _openV * 15) * dt;
@@ -279,13 +293,12 @@ internal sealed class OrbGlow : IFrameSink
     /// <summary>A resposta tem texto para ler.</summary>
     public bool Reads { set => _reads = value; }
 
-    double _drawnAt = -1;
+    double _drawnAt = -1, _rimAt = -1;
     void Repaint()
     {
-        Turn(_flow);
-        // A janela de fora é a parte cara e é só névoa: metade dos quadros basta. Olhos e contorno seguem em todos.
-        if (_t - _drawnAt > 1 / 32d || Arriving || _t < _drawnAt || Still) { _drawnAt = _t; Turn(_outer); Aura.InvalidateVisual(); }
-        Rim.InvalidateVisual();
+        // A janela de fora é a parte cara e é só névoa: metade dos quadros basta (e menos ainda na máquina que não acompanha: a esfera vem primeiro). O contorno gira devagar: em tela rápida, um sim, um não.
+        if (_t - _drawnAt > 1 / 32d / MotionHost.Quality || Arriving || _t < _drawnAt || Still) { _drawnAt = _t; Turn(_outer, _haloInk); PaintAura(); }
+        if (_t - _rimAt > .0095 / (MotionHost.Quality * MotionHost.Quality) || Arriving || _t < _rimAt || Still || !Face.IsVisible) { _rimAt = _t; Turn(_flow, _softInk); Rim.InvalidateVisual(); }
         if (Face.IsVisible) Face.InvalidateVisual();
     }
 
@@ -316,7 +329,7 @@ internal sealed class OrbGlow : IFrameSink
             _fade = new LinearGradientBrush(Colors.Transparent, Colors.Black, new Point(0, 0), new Point(0, _tip + 12)) { MappingMode = BrushMappingMode.Absolute };
             _fade.Freeze();
         }
-        if (Lit) { Aura.InvalidateVisual(); Rim.InvalidateVisual(); }
+        if (Lit) { PaintAura(); Rim.InvalidateVisual(); }
     }
 
     /// <summary>
@@ -351,14 +364,15 @@ internal sealed class OrbGlow : IFrameSink
     static readonly double[] Faint = Enumerable.Range(0, 14).Select(i => .018 + .075 * Math.Pow(i / 13d, 2)).ToArray();
     const int Inner = 7;        // canetas do brilho de dentro
     readonly LinearGradientBrush _flow = Flow(), _outer = Flow();
+    // Uma tinta por caneta, com a transparência nela: PushOpacity faria uma imagem intermediária para cada camada.
+    readonly LinearGradientBrush[] _haloInk = Wide.Select(_ => Flow()).ToArray(), _softInk = Enumerable.Range(0, Inner).Select(i => { var ink = Flow(); ink.Opacity = .045 + .012 * i; return ink; }).ToArray();
     static LinearGradientBrush Flow() => new() { MappingMode = BrushMappingMode.Absolute, SpreadMethod = GradientSpreadMethod.Reflect };
     readonly Pen[] _halo = new Pen[Wide.Length];
     readonly Pen[] _soft = new Pen[Inner];
     readonly Pen[] _shock = new Pen[7];
     static readonly double[] ShockWide = [34, 25, 18, 12, 7.5, 4, 1.6], ShockLight = [.035, .045, .06, .08, .12, .2, .55];
-    readonly EyeInk _ghostA = new(EyeBall.Front), _ghostB = new(EyeBall.Front);
     Brush? _tintA, _tintB;
-    Pen? _ray;
+    Pen? _ray, _ring;
     Pen? _core, _hot;
     Brush[] _mist = [];
     Brush? _spark, _wash;
@@ -371,29 +385,30 @@ internal sealed class OrbGlow : IFrameSink
         _dressed = accent;
         Color sky = ((SolidColorBrush)K.Sky).Color, violet = ((SolidColorBrush)K.Violet).Color, white = ((SolidColorBrush)K.White).Color;
         Color[] ring = [accent, FK.Lerp(accent, sky, .55), sky, FK.Lerp(sky, violet, .5), violet, FK.Lerp(violet, accent, .5)];
-        foreach (var flow in new[] { _flow, _outer })
+        foreach (var flow in _haloInk.Concat(_softInk).Append(_flow).Append(_outer))
         {
             flow.GradientStops.Clear();
             for (int i = 0; i <= ring.Length; i++) flow.GradientStops.Add(new GradientStop(ring[i % ring.Length], (double)i / ring.Length));
         }
         Pen Line(double width) => new(_flow, width) { LineJoin = PenLineJoin.Round };
-        for (int i = 0; i < Wide.Length; i++) _halo[i] = new Pen(_outer, Wide[i]) { LineJoin = PenLineJoin.Round };
-        for (int i = 0; i < Inner; i++) _soft[i] = Line(8);
+        for (int i = 0; i < Wide.Length; i++) _halo[i] = new Pen(_haloInk[i], Wide[i]) { LineJoin = PenLineJoin.Round };
+        for (int i = 0; i < Inner; i++) _soft[i] = new Pen(_softInk[i], 8) { LineJoin = PenLineJoin.Round };
         for (int i = 0; i < _shock.Length; i++) _shock[i] = new Pen(_outer, ShockWide[i]) { LineJoin = PenLineJoin.Round };
         static Brush Flat(Color c) { var b = new SolidColorBrush(c); b.Freeze(); return b; }
         _tintA = Flat(accent); _tintB = Flat(violet);
         _paints = [_tintA, Flat(sky), _tintB, Flat(white)];
         _ask ??= Letter("?", 26); _zed ??= Letter("z", 17);
         _ray = new Pen(Flat(FK.Lerp(accent, white, .6)), 1.5) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }; _ray.Freeze();
+        _ring = new Pen(_tintB, 2); _ring.Freeze();
         for (int i = 0; i < Bars; i++)
         {
             double u = (double)i / (Bars - 1) * 2;
             var tint = u < 1 ? FK.Lerp(accent, sky, u) : FK.Lerp(sky, violet, u - 1);
-            _bars[i] = new Pen(Flat(tint), 3.6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            _bars[i] = new Pen(Flat(tint with { A = (byte)Math.Round(255 * (.25 + .75 * (1 - (double)i / Bars))) }), 3.6) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
             _bars[i].Freeze();
         }
         _core = Line(4.6);
-        _hot = new Pen(K.White, 1.8); _hot.Freeze();
+        _hot = new Pen(new SolidColorBrush(white), 1.8);
         static Brush Radial(params (Color C, double A, double At)[] stops)
         {
             var b = new RadialGradientBrush();
@@ -413,24 +428,40 @@ internal sealed class OrbGlow : IFrameSink
         _wash = Radial((accent, .26, 0), (violet, .1, .55), (violet, 0, 1));
     }
 
-    void Turn(LinearGradientBrush flow)
+    void Turn(LinearGradientBrush flow, LinearGradientBrush[] more)
     {
         double a = _turn * 2 * Math.PI, r = Math.Max(1, _w * .32 + _h * .3);
         var d = new Vector(Math.Cos(a) * r, Math.Sin(a) * r);
         var mid = new Point(_w / 2, _h / 2);
         flow.StartPoint = mid - d; flow.EndPoint = mid + d;
+        foreach (var ink in more) { ink.StartPoint = flow.StartPoint; ink.EndPoint = flow.EndPoint; }
     }
 
     // ---------------- Desenho ----------------
 
-    void DrawAura(DrawingContext dc, Size size)
+    double Flare => _burst > 0 ? Math.Sin(Math.PI * Math.Min(1, (1 - _burst) * 1.1 + .05)) : 0;
+
+    /// <summary>As luzes nítidas da aura, por cima da névoa.</summary>
+    void DrawLights(DrawingContext dc, Size size)
     {
         double len = _path.Length;
         if (!Lit || len <= 0 || _mist.Length == 0) return;
-        double gone = 1 - _burst, flare = _burst > 0 ? Math.Sin(Math.PI * Math.Min(1, gone * 1.1 + .05)) : 0;
-        double light = Math.Clamp(Math.Max(_on, flare * .9), 0, 1);
         dc.PushTransform(new TranslateTransform(_x, _y));
-        dc.PushOpacity(light);
+        dc.PushOpacity(Math.Clamp(Math.Max(_on, Flare * .9), 0, 1));
+        Chasers(dc, len, 34);
+        if (Arriving) DrawArrival(dc, len);
+        DrawEmbers(dc);
+        dc.Pop();
+        dc.Pop();
+    }
+
+    void DrawFog(DrawingContext dc, Size size)
+    {
+        double len = _path.Length;
+        if (!Lit || len <= 0 || _mist.Length == 0) return;
+        double flare = Flare;
+        dc.PushTransform(new TranslateTransform(_x, _y));
+        dc.PushOpacity(Math.Clamp(Math.Max(_on, flare * .9), 0, 1));
         // Névoa: manchas largas que respiram fora de compasso. Com a voz elas crescem para fora.
         int n = Math.Clamp((int)(len / 34), 12, 72);
         double grow = _swell + flare * .55 + .9 * Hit, drawn = Drawn;
@@ -443,22 +474,17 @@ internal sealed class OrbGlow : IFrameSink
             if (seen <= 0) continue;
             double wave = .5 + .5 * Math.Sin(2 * Math.PI * 3 * u + _t * 2.3) * Math.Sin(2 * Math.PI * 2 * u - _t * 1.5 + 1.3);
             double r = Math.Min(Reach - 2, 36 + 56 * grow * (.4 + .6 * wave));
-            dc.PushOpacity(seen * Math.Clamp(.36 + .55 * grow * (.4 + .6 * wave), 0, 1));
+            double thick = seen * Math.Clamp(.36 + .55 * grow * (.4 + .6 * wave), 0, 1);
             var at = i < n ? _path.At(u * len) : new Point(i % 2 == 0 ? _l : _r, -34 * (1 + (i - n) / 2));
-            dc.DrawEllipse(_mist[(int)((u + _turn) * _mist.Length) % _mist.Length], null, at, r, r);
-            dc.Pop();
+            dc.DrawEllipse(Dim.Of(_mist[(int)((u + _turn) * _mist.Length) % _mist.Length], thick), null, at, r, r);
         }
         double whole = Math.Clamp(Boom / .1, 0, 1);
         for (int i = 0; whole > 0 && i < _halo.Length; i++)
         {
             _halo[i].Thickness = Wide[i] * (.8 + .5 * Math.Min(1.3, grow));
-            dc.PushOpacity(Faint[i] * whole);
+            _halo[i].Brush.Opacity = Faint[i] * whole;
             dc.DrawGeometry(null, _halo[i], _out);
-            dc.Pop();
         }
-        Chasers(dc, len, 34);
-        if (Arriving) DrawArrival(dc, len);
-        DrawEmbers(dc);
         dc.Pop();
         dc.Pop();
     }
@@ -490,9 +516,7 @@ internal sealed class OrbGlow : IFrameSink
             double t = _fire - e.Wait;
             if (t <= 0 || t >= e.Life) continue;
             double left = 1 - t / e.Life, size = e.Size * (.5 + .5 * left);
-            dc.PushOpacity(Math.Min(1, left * 1.8));
-            dc.DrawEllipse(_spark, null, e.At + e.Way * (e.Speed * (1 - Math.Exp(-3 * t)) / 3), size, size);
-            dc.Pop();
+            dc.DrawEllipse(Dim.Of(_spark, left * 1.8), null, e.At + e.Way * (e.Speed * (1 - Math.Exp(-3 * t)) / 3), size, size);
         }
     }
 
@@ -514,11 +538,10 @@ internal sealed class OrbGlow : IFrameSink
         {
             double s = head - k * (3 + 9 * _in / Meet), u = 1 - (double)k / tail;
             if (s < 0) continue;
-            dc.PushOpacity(u * u * (k == 0 ? 1 : .45));
+            var ink = Dim.Of(_spark, u * u * (k == 0 ? 1 : .45));
             double r = radius * (.3 + .7 * u);
-            dc.DrawEllipse(_spark, null, _path.At(s), r, r);
-            dc.DrawEllipse(_spark, null, _path.At(len - s), r, r);
-            dc.Pop();
+            dc.DrawEllipse(ink, null, _path.At(s), r, r);
+            dc.DrawEllipse(ink, null, _path.At(len - s), r, r);
         }
     }
 
@@ -534,9 +557,7 @@ internal sealed class OrbGlow : IFrameSink
                 double u = 1 - (double)k / tail, s = head + side * len / 2 - k * 9;
                 // O contorno aberto (Clássico) não dá a volta: a luz vai e vem.
                 if (!_path.Closed) { s = ((s % (2 * len)) + 2 * len) % (2 * len); if (s > len) s = 2 * len - s; }
-                dc.PushOpacity(_chase * u * u * (k == 0 ? .95 : .4));
-                dc.DrawEllipse(_spark, null, _path.At(s), radius * (.35 + .65 * u), radius * (.35 + .65 * u));
-                dc.Pop();
+                dc.DrawEllipse(Dim.Of(_spark, _chase * u * u * (k == 0 ? .95 : .4)), null, _path.At(s), radius * (.35 + .65 * u), radius * (.35 + .65 * u));
             }
     }
 
@@ -557,11 +578,11 @@ internal sealed class OrbGlow : IFrameSink
         for (int i = 0; i < Inner; i++)
         {
             _soft[i].Thickness = (14 + 20 * _swell) * (1 - i / (Inner + 1d));
-            dc.PushOpacity(.045 + .012 * i); dc.DrawGeometry(null, _soft[i], line); dc.Pop();
+            dc.DrawGeometry(null, _soft[i], line);
         }
         dc.DrawGeometry(null, _core, line);
         double hot = Math.Clamp(.18 + .55 * _voice + .6 * _burst + Hit, 0, 1);
-        dc.PushOpacity(hot); dc.DrawGeometry(null, _hot, line); dc.Pop();
+        _hot!.Brush.Opacity = hot; dc.DrawGeometry(null, _hot, line);
         Chasers(dc, _path.Length, 17);
         if (Arriving) Racers(dc, _path.Length, 24);
         if (_fade != null) dc.Pop();
@@ -572,28 +593,20 @@ internal sealed class OrbGlow : IFrameSink
     void DrawFace(DrawingContext dc, Size size)
     {
         if (_wash == null || size.Width <= 0) return;
-        double mid = size.Width / 2, glow = 1 + .22 * _voice;
-        double boom = Boom, seen = boom - EyesAt;
-        dc.PushOpacity(Math.Clamp(_on * (.75 + .25 * _voice) * Math.Clamp(seen / .08, 0, 1), 0, 1));
-        glow += .9 * Math.Exp(-Math.Max(0, seen) * 6) * (Arriving ? 1 : 0);
-        dc.DrawEllipse(_wash, null, new Point(mid, FaceLine), 150 * glow, 58 * glow);
-        dc.Pop();
-        // A onda anda com os olhos: parada, ficaria embaixo deles quando olham para o lado.
-        double gaze = Tz.Eyes.Radius * FaceScale * Tz.Eyes.Turn * _lookX * .95;
+        double mid = size.Width / 2, boom = Boom, seen = boom - EyesAt;
+        double flash = Arriving ? Math.Exp(-Math.Max(0, seen) * 6) : 0, glow = 1 + .22 * _voice + .9 * flash;
+        dc.DrawEllipse(Dim.Of(_wash, _on * (.75 + .25 * _voice) * Math.Clamp(seen / .08, 0, 1)), null, new Point(mid, FaceLine), 150 * glow, 58 * glow);
         // Em dúvida, a onda abre lugar para as interrogações.
-        DrawSides(dc, mid + gaze, Math.Clamp(seen / .3, 0, 1) * _on * (1 - _quiet));
+        DrawSides(dc, mid, Math.Clamp(seen / .3, 0, 1) * _on * (1 - _quiet));
         DrawPaper(dc, mid);
-        double lid = _lid >= 0 ? EyeBall.Lid(_lid) : 1;
-        double open = Math.Clamp(_open, 0, 1.4) * lid, scale = FaceScale;
-        if (Arriving) Awaken(dc, mid, boom, seen, open, ref scale);
+        if (Arriving) Awaken(dc, mid, boom, seen);
         if (seen < 0) return;
-        // Olhar para baixo gira os olhos, mas quase não os desce: a legenda está logo ali, e o mouse vive embaixo da ilha.
-        double fall = Tz.Eyes.Radius * scale * Tz.Eyes.Nod * Math.Max(0, _lookY), lift = Math.Max(0, fall - FaceFall);
-        double breath = .012 * Math.Sin(_t * 2.2), line = FaceLine - lift + _pose.Y;
-        dc.PushTransform(new MatrixTransform(Bend(mid + _pose.X, line, _pose.Tilt, 1 + _pose.Wide - breath, 1 + _pose.Tall + breath)));
-        _ink.Draw(dc, 0, 0, _lookX, _lookY, open, _pose.Happy, _pose.Squint, scale, left: 1 + _pose.Left, right: 1 + _pose.Right);
-        dc.Pop();
-        DrawMarks(dc, mid + gaze, line);
+        double lid = _lid >= 0 ? EyeBall.Lid(_lid) : 1;
+        // Nasce num salto e assenta, como uma bolha.
+        double born = Arriving ? 1 - Math.Exp(-seen * 9) * Math.Cos(seen * 15) : 1;
+        _body.Draw(dc, new Point(mid, FaceLine), Math.Max(.01, born) * FaceScale, new OrbLook(_t, _drift, Math.Min(1, .62 + .4 * _swell + .3 * flash), _voice, _hears, _chase * (1 - _sends),
+            Math.Max(_cheer, flash) * .8, Math.Clamp(_open, 0, 1.4) * lid, _lookX * .8, _lookY * .8, _pose));
+        DrawMarks(dc, mid, FaceLine + _pose.Y);
     }
 
     /// <summary>Gira e estica em volta do meio dos olhos.</summary>
@@ -633,14 +646,14 @@ internal sealed class OrbGlow : IFrameSink
                 double p = (_actAt - .3 - i * .45) / 1.7;
                 if (p is <= 0 or >= 1) continue;
                 double way = i == 0 ? _side : -_side, pop = Math.Min(1, p * 7);
-                Mark(_ask, i == 0 ? _tintA : _tintB, mid + way * (76 + 12 * p), line + 6 - 22 * p, way * 14 + 8 * Math.Sin(p * 9), (i == 0 ? 1 : .72) * pop * (1.25 - .25 * pop), Math.Min(1, (1 - p) * 3) * _on);
+                Mark(_ask, i == 0 ? _tintA : _tintB, mid + way * (82 + 12 * p), line + 6 - 22 * p, way * 14 + 8 * Math.Sin(p * 9), (i == 0 ? 1 : .72) * pop * (1.25 - .25 * pop), Math.Min(1, (1 - p) * 3) * _on);
             }
         double nap = Math.Clamp((Drowsy() - .55) / .2, 0, 1);
         if (nap <= 0 || _mood != OrbMood.Waiting) return;
         for (int i = 0; i < 2; i++)
         {
             double p = (_t * .42 + i * .5) % 1;
-            Mark(_zed, _tintB, mid + 58 + 16 * p + 3 * Math.Sin(p * 8), line - 8 - 20 * p, 12, .55 + .5 * p, nap * Math.Sin(Math.PI * p) * _on);
+            Mark(_zed, _tintB, mid + 50 + 18 * p + 3 * Math.Sin(p * 8), line - 26 - 16 * p, 12, .55 + .5 * p, nap * Math.Sin(Math.PI * p) * _on);
         }
     }
 
@@ -668,26 +681,22 @@ internal sealed class OrbGlow : IFrameSink
             double t = _paper - p.Wait;
             if (t is <= 0 or >= 1.5) continue;
             double go = (1 - Math.Exp(-2.6 * t)) / 2.6, x = p.Way.X * go, y = p.Way.Y * go + 34 * t * t;
-            double a = Math.Clamp((1.5 - t) * 2.2, 0, 1) * Math.Clamp((26 - y) / 12, 0, 1) * _on;
+            double a = Math.Clamp((1.5 - t) * 2.2, 0, 1) * Math.Clamp((44 - y) / 12, 0, 1) * _on;
             if (a <= .01) continue;
-            dc.PushOpacity(a);
             // O giro no ar: a largura abre e fecha.
             dc.PushTransform(new MatrixTransform(Bend(mid + x, FaceLine + y, p.Spin * t, .25 + .75 * Math.Abs(Math.Cos(t * 7 + p.Spin)), 1)));
-            dc.DrawRectangle(_paints[p.Ink], null, new Rect(-p.Size / 2, -p.Size * .8, p.Size, p.Size * 1.6));
-            dc.Pop(); dc.Pop();
+            dc.DrawRectangle(Dim.Of(_paints[p.Ink], a), null, new Rect(-p.Size / 2, -p.Size * .8, p.Size, p.Size * 1.6));
+            dc.Pop();
         }
     }
 
-    /// <summary>Quanto os olhos podem descer sem encostar na legenda.</summary>
-    const double FaceFall = 2.5;
-
     const int Bars = 11;
-    const double BarFrom = 74, BarGap = 9.5;
+    const double BarFrom = 72, BarGap = 9.5;
     readonly Pen[] _bars = new Pen[Bars];
 
     /// <summary>
-    /// Dos dois lados dos olhos. Ouvindo, uma onda que nasce neles e cresce com a voz; em silêncio, uma fila de pontos que
-    /// respira. Enviando, luzes que atravessam por trás dos olhos, da esquerda para a direita.
+    /// Dos dois lados da esfera. Ouvindo, uma onda que nasce nela e cresce com a voz; em silêncio, uma fila de pontos que
+    /// respira. Enviando, luzes que atravessam por trás dela, da esquerda para a direita, sempre no mesmo passo.
     /// </summary>
     void DrawSides(DrawingContext dc, double mid, double light)
     {
@@ -699,10 +708,8 @@ internal sealed class OrbGlow : IFrameSink
             {
                 double fade = 1 - (double)i / Bars, wave = .5 + .5 * Math.Sin(_t * 8.5 - i * .95), other = .5 + .5 * Math.Sin(_t * 5.3 - i * 1.7 + 1);
                 double tall = 1.1 * (.5 + .5 * Math.Sin(_t * 2.6 - i * .6)) + _voice * (4 + 19 * wave * other) * (.35 + .65 * fade), x = BarFrom + i * BarGap;
-                dc.PushOpacity(.25 + .75 * fade);
                 dc.DrawLine(_bars[i], new Point(mid - x, FaceLine - tall), new Point(mid - x, FaceLine + tall));
                 dc.DrawLine(_bars[i], new Point(mid + x, FaceLine - tall), new Point(mid + x, FaceLine + tall));
-                dc.Pop();
             }
             dc.Pop();
         }
@@ -712,26 +719,24 @@ internal sealed class OrbGlow : IFrameSink
         for (int k = 0; k < flying; k++)
         {
             double p = (_t * .52 + (double)k / flying) % 1, x = -far + 2 * far * p;
-            // Some junto dos olhos: passa por trás deles.
-            double seen = Math.Clamp((Math.Abs(x) - 52) / 26, 0, 1) * Math.Clamp((far - Math.Abs(x)) / 50, 0, 1) * light * _sends;
+            // A esfera é desenhada por cima: a luz entra de um lado e sai do outro.
+            double seen = Math.Clamp((far - Math.Abs(x)) / 50, 0, 1) * light * _sends;
             if (seen <= .01) continue;
             for (int j = 5; j >= 0; j--)
             {
-                dc.PushOpacity(seen * (1 - j / 6d) * (j == 0 ? 1 : .5));
                 double r = 7.5 - j * .8;
-                dc.DrawEllipse(_spark, null, new Point(mid + x - j * 5, FaceLine), r, r * .8);
-                dc.Pop();
+                dc.DrawEllipse(Dim.Of(_spark, seen * (1 - j / 6d) * (j == 0 ? 1 : .5)), null, new Point(mid + x - j * 5, FaceLine), r, r * .8);
             }
         }
     }
 
-    /// <summary>O raio sobe do choque, se abre numa fenda de luz e dela os olhos estalam, com raios e dois reflexos que se juntam.</summary>
-    void Awaken(DrawingContext dc, double mid, double boom, double seen, double open, ref double scale)
+    /// <summary>O raio sobe do choque, se abre numa fenda de luz e dela a esfera estala, com raios e um anel que se abre.</summary>
+    void Awaken(DrawingContext dc, double mid, double boom, double seen)
     {
         void Light(double x, double y, double rx, double ry, double a)
         {
             if (a <= .01) return;
-            dc.PushOpacity(Math.Min(1, a)); dc.DrawEllipse(_spark, null, new Point(x, y), rx, ry); dc.Pop();
+            dc.DrawEllipse(Dim.Of(_spark, a), null, new Point(x, y), rx, ry);
         }
         double climb = boom / .1;
         if (climb is > 0 and < 1.6)
@@ -748,8 +753,6 @@ internal sealed class OrbGlow : IFrameSink
             Light(mid, FaceLine, wide, 3.4, rest);
         }
         if (seen < 0) return;
-        double snap = Math.Exp(-seen * 9);
-        scale *= 1 + .42 * snap;
         double q = seen / .5;
         if (q < 1 && _ray != null)
         {
@@ -763,14 +766,35 @@ internal sealed class OrbGlow : IFrameSink
             }
             dc.Pop();
         }
-        if (snap > .03)
-        {
-            double apart = 30 * snap;
-            dc.PushOpacity(Math.Min(.7, 1.6 * snap));
-            _ghostA.Draw(dc, mid - apart, FaceLine, _lookX, _lookY, open, 0, 0, scale, 1, _tintA);
-            _ghostB.Draw(dc, mid + apart, FaceLine, _lookX, _lookY, open, 0, 0, scale, 1, _tintB);
-            dc.Pop();
-        }
+        double wideRing = seen / .45;
+        if (wideRing >= 1 || _ring == null) return;
+        dc.PushOpacity(Math.Pow(1 - wideRing, 1.6) * .8);
+        double r = FaceRadius * (.6 + 1.7 * (1 - Math.Pow(1 - wideRing, 2.2)));
+        dc.DrawEllipse(null, _ring, new Point(mid, FaceLine), r, r);
+        dc.Pop();
+    }
+}
+
+/// <summary>
+/// A mesma tinta mais transparente. PushOpacity com um desenho só dentro dá a mesma imagem, mas abre uma camada
+/// intermediária a cada vez, e o Orb desenha dezenas por quadro. Em 64 degraus: menos do que o olho separa.
+/// </summary>
+static class Dim
+{
+    const int Steps = 64;
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Brush, Brush?[]> Made = new();
+
+    public static Brush? Of(Brush? ink, double a)
+    {
+        int step = (int)Math.Round(Math.Clamp(a, 0, 1) * Steps);
+        if (ink == null || step == Steps) return ink;
+        if (step == 0) return null;
+        ref var made = ref Made.GetValue(ink, static _ => new Brush?[Steps])[step];
+        if (made != null) return made;
+        made = ink.Clone();
+        made.Opacity = ink.Opacity * step / Steps;
+        made.Freeze();
+        return made;
     }
 }
 

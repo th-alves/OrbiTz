@@ -2268,6 +2268,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         PlaceRail();
         UpdateRegion();
         if (_pageId == null || !_navBtns.ContainsKey(_pageId)) _pageId = _navBtns.Keys.FirstOrDefault();
+        LendEyes();
         FitPage(false);
         UpdateBadge();
         Dispatcher.InvokeAsync(() => MoveDot(), DispatcherPriority.Loaded);
@@ -2486,6 +2487,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         }
         EndCoverFlight();
         _pageId = id;
+        LendEyes();
         bool glide = animate && S.Animate && (!RenderOnly || StressTransitions) && RailOn;
         var leaving = glide && prev?.View != next.View ? prev?.View : null;
         if (leaving != null) SendPageOut(leaving);
@@ -3018,6 +3020,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         return (new Rect(PointToScreen(new Point(BodyLeft(w), BodyTop)), PointToScreen(new Point(BodyLeft(w) + w, BodyTop + h))), Height);
     }
 
+    internal ScrollViewer NavScroller => _navScroll;
+    internal FrameworkElement PageView(string id) => GetPage(id)!.View;
     internal ScrollViewer? PageScroll() => CurrentPage() is { } page ? FindScroll(page.View) : null;
 
     static ScrollViewer? FindScroll(DependencyObject from)

@@ -23,7 +23,6 @@ sealed partial class SettingsPage
         ways.Children.Add(SettingsCards.Tile("chat", K.Violet, "Ou escreva", "Na ilha, sem usar o microfone.", "Abrir a conversa", () => TryOrb()));
         Block("Três jeitos de chamar", ways);
 
-        string[] inks = { "violet", "pink", "orange", "blue", "sky", "accent", "orange" };
         var ideas = new TilePanel { MaxColumns = 4 };
         for (int i = 0; i < OrbPage.Ideas.Length; i++)
         {
@@ -33,7 +32,7 @@ sealed partial class SettingsPage
             // Programas: a frase sozinha não diz nada; o exemplo, sim.
             if (icon == "zap") said = new[] { "abrir a calculadora", "rotina trabalho" };
             bool ai = icon == "bulb";
-            ideas.Children.Add(SettingsCards.Tile(icon, SettingsCards.Ink(inks[i % inks.Length]), title, "", ai ? "Escolher a IA" : "Experimentar",
+            ideas.Children.Add(SettingsCards.Tile(icon, SettingsCards.Ink(OrbPage.Inks[i]), title, "", ai ? "Escolher a IA" : "Experimentar",
                 ai ? () => _win.OpenPage("orb", "IA do Orb") : () => TryOrb(first), said.Take(3).ToArray()));
         }
         Block("O que dá para pedir", ideas);

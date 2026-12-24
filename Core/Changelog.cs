@@ -28,10 +28,18 @@ public static class Changelog
         new("Na próxima versão", null, "Novidades fáceis de ler e uma página só do Orb", new[]
         {
             "Esta página ficou mais clara: destaques com atalhos e versões antigas fechadas.",
-            "\"E aí, Orb\" tem página própria nas Configurações, com exemplos para experimentar."
+            "\"E aí, Orb\" tem página própria nas Configurações, com exemplos para experimentar.",
+            "Na ilha, o Orb ganhou corpo: reage à sua voz e sugere o que pedir, com um clique.",
+            "A esfera do Orb também aparece quando você o chama por voz."
         }, new[]
         {
-            "\"Escutar sempre\" ficou bem mais leve e volta a ouvir em 2 s se o Windows parar."
+            "\"Escutar sempre\" ficou bem mais leve e volta a ouvir em 2 s se o Windows parar.",
+            "A barra lateral rola um ícone por vez, sem pular seções.",
+            "O Orb sabe quando é vídeo e entende \"pausar o vídeo\".",
+            "As luzes do envio correm sem travar.",
+            "O Orb e o Mixer de volume pesam bem menos, sem mudar o visual.",
+            "Diga \"dispensar\" ou \"só isso\" e o Orb sai da tela na hora.",
+            "Peça duas coisas de uma vez, como \"pause o vídeo e abra o Spotify\"."
         }),
         new("4.6.0", new(2026, 12, 24), "Fale com a sua ilha", new[]
         {

@@ -55,7 +55,7 @@ public sealed partial class IslandWindow
     // Coordenadas de _exp. A margem de saída evita rearmar com tremores do mouse.
     void GreetOnEyeHover(Point p)
     {
-        double h = _topEyes.ActualHeight;
+        double h = _pageId == "orb" ? 0 : _topEyes.ActualHeight;
         double dx = Math.Abs(p.X - _exp.ActualWidth / 2);
         double pad = _overEyes ? h / 2 : 0;
         if (h <= 0 || dx > 1.5 * h + pad || p.Y < -pad || p.Y > EyeBand + pad)
@@ -79,7 +79,18 @@ public sealed partial class IslandWindow
     {
         if (!ShowTopEyes || Game.QuietAnimations || !S.Animate) ResetGaze();
         _topEyes.Visibility = ShowTopEyes ? Visibility.Visible : Visibility.Collapsed;
+        LendEyes();
         _pageHost.Margin = new Thickness(10, ShowTopEyes ? EyeBand : 6, 10, 10);
+    }
+
+    readonly ScaleTransform _topLids = new(1, 1);
+    /// <summary>Na página do Orb os olhos moram na esfera dele: os do alto se fecham para não haver dois pares.</summary>
+    void LendEyes()
+    {
+        if (_topEyes.RenderTransform != _topLids) { _topEyes.RenderTransformOrigin = new Point(.5, .5); _topEyes.RenderTransform = _topLids; }
+        double to = _pageId == "orb" ? 0 : 1;
+        if (S.Animate && !RenderOnly && _st == St.Expanded) MotionEngine.To(_topLids, ScaleTransform.ScaleYProperty, to, Tz.Springs.Fade);
+        else MotionEngine.Jump(_topLids, ScaleTransform.ScaleYProperty, to);
     }
 
     // A brasa em volta dos olhos usa o acento: sem pose nova, só este aviso os repinta quando a cor muda.

@@ -47,13 +47,15 @@ public partial class App : Application
         // Ferramentas nunca aplicam uma atualização pendente da instalação real.
         if (e.Args.Contains("--ui-only") && !e.Args.Contains("--bench")) { Shutdown(2); return; }
         bool tool = e.Args.Contains("--doctor") || e.Args.Contains("--bench") || e.Args.Contains("--smoke")
-            || e.Args.Contains("--soak") || e.Args.Contains("--pages") || e.Args.Contains("--endurance")
+            || e.Args.Contains("--soak") || e.Args.Contains("--pages") || e.Args.Contains("--paint") || e.Args.Contains("--endurance")
             || e.Args.Contains("--fault") || Shot.Parse(e.Args) != null;
         // Sem --shot, os testes de voz abririam a ilha de verdade, com os dados do usuário.
         if (e.Args.Contains("--voice") && !tool) { Shutdown(2); return; }
         // Instalado pela Store, a pasta é só de leitura e quem atualiza é ela.
         if (!tool && !Packaged.Is) Velopack.VelopackApp.Build().SetAutoApplyOnStartup(true).Run();
         base.OnStartup(e);
+        // --software: desenha sem placa de vídeo, como num PC fraco ou numa máquina virtual.
+        if (tool && e.Args.Contains("--software")) RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         if (e.Args.Contains("--connect-claude") || e.Args.Contains("--disconnect-claude"))
         {
             bool on = e.Args.Contains("--connect-claude");
@@ -78,6 +80,7 @@ public partial class App : Application
 
         // Harness de tempo das páginas (dev): mede construtor, Shown, Hidden e marcha de layout por página.
         if (e.Args.Contains("--pages")) { RunPages(); return; }
+        if (e.Args.Contains("--paint")) { RunPaint(); return; }
 
         // "O app abre": instancia a ilha nos dois estados e falha em qualquer exceção. É o caso que faltava no CI —
         // a última release quebrou exatamente ao construir a janela, e a matriz de DPI só reprovava PNG branco.
@@ -608,6 +611,7 @@ public partial class App : Application
         // --camera: o que a webcam deixa trocar, sem iniciar o vídeo (nenhum quadro é lido).
         if (args.Contains("--camera")) { RunCamera(); return; }
         // --tray: painel de widgets mudando de altura com o filtro, na tela, sem tocar no mouse, no teclado ou no foco.
+        if (args.Contains("--orb-page")) { RunOrbPage(shot.Dir); return; }
         if (args.Contains("--tray")) { RunTray(shot.Dir); return; }
         // --voice: carga do reconhecimento de voz sem segurar a ilha, e leitura das telas. Não abre o microfone.
         // Nenhum desses modos envia mensagem: só "whatsapp", e só com "enviar" no fim.
@@ -621,6 +625,7 @@ public partial class App : Application
         // --orb: o Orb ouvindo e pensando, quadro a quadro, com a aura (offscreen).
         if (args.Contains("--orb"))
         {
+            if (args.Contains("--cost")) { RunOrbCost(); return; }
             if (args.Contains("--live")) { RunOrbLive(shot.Dir); return; }
             int code = 0;
             try { Console.WriteLine("orb: " + RunOrbSheet(shot.Dir, shot.EffectiveScale)); }
@@ -895,6 +900,8 @@ public partial class App : Application
                     && DateTime.TryParse(args[di + 1], CultureInfo.InvariantCulture, DateTimeStyles.None, out var shotDay))
                     win.ShotDate(shotDay);
                 win.ApplyShotState(shot.State);
+                // O mixer lê o som fora da interface: a foto espera a primeira leitura.
+                for (int i = 0; i < 40 && shot.Page == "mixer" && !Svc.Mixer.Known; i++) await Task.Delay(50);
                 // --tiles diario|trabalho:id,id…  e  --edit [galeria]: widgets do Início e o modo de edição, sem gravar.
                 // --meeting: reunião em 10 min com link; --quick: timer rápido correndo. Para ver essas faces dos widgets.
                 if (args.Contains("--meeting"))
@@ -1470,6 +1477,45 @@ public partial class App : Application
         return Path.Combine(dir, "balao-quadros.png");
     }
 
+    /// <summary>--orb --cost: só o gasto do Orb em cena, em % de um núcleo, separado por thread. Com --software, sem placa de vídeo.</summary>
+    async void RunOrbCost()
+    {
+        int code = 0;
+        try
+        {
+            Settings.Current.BannerSeconds = 2;
+            var win = new IslandWindow();
+            win.Show();
+            await Task.Delay(1800);
+            using var self = Process.GetCurrentProcess();
+            Dictionary<int, double> Threads()
+            {
+                self.Refresh();
+                var all = new Dictionary<int, double>();
+                foreach (ProcessThread t in self.Threads) try { all[t.Id] = t.TotalProcessorTime.TotalMilliseconds; } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                return all;
+            }
+            foreach (var (mood, name) in new[] { (OrbMood.Waiting, "esperando"), (OrbMood.Hearing, "ouvindo"), (OrbMood.Working, "enviando") })
+            {
+                double Voice(double s) => mood == OrbMood.Hearing ? .5 + .5 * Math.Sin(s * 7) * Math.Sin(s * 2.3) : 0;
+                Svc.Orb.Fixture(mood, Voice(0), "Enviando para Marina", "\"oi, tudo bem?\"");
+                win.ShowBanner(new InboxItem { Source = "Orb", Title = "Orb", Text = "", Action = "orb" });
+                await Task.Delay(1600);
+                var before = Threads();
+                double cpu = self.TotalProcessorTime.TotalMilliseconds;
+                MotionStats.Reset();
+                var t = Stopwatch.StartNew();
+                while (t.ElapsedMilliseconds < 3000) { Svc.Orb.Fixture(mood, Voice(t.Elapsed.TotalSeconds), "Enviando para Marina", "\"oi, tudo bem?\""); await Task.Delay(50); }
+                double ms = t.ElapsedMilliseconds;
+                var top = Threads().Select(p => p.Value - before.GetValueOrDefault(p.Key)).OrderByDescending(v => v).Take(3).Select(v => (v / ms * 100).ToString("0", CultureInfo.InvariantCulture));
+                Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{name}: {(self.TotalProcessorTime.TotalMilliseconds - cpu) / ms * 100:0}% (threads {string.Join(" + ", top)}) · {MotionStats.Frames / ms * 1000:0} quadros/s · p95 {MotionStats.Percentile(.95):0.0} ms · trabalho p95 {MotionStats.WorkPercentile(.95):0.00} ms"));
+            }
+            win.Close();
+        }
+        catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex); code = 1; }
+        ExitHarness(code);
+    }
+
     /// <summary>--orb --live: o Orb na tela de verdade, com voz de mentira e sem microfone: ritmo, processador e se tudo se apaga no fim.</summary>
     async void RunOrbLive(string dir)
     {
@@ -1496,7 +1542,7 @@ public partial class App : Application
                 var t = System.Diagnostics.Stopwatch.StartNew();
                 while (t.ElapsedMilliseconds < 3000) { Svc.Orb.Fixture(mood, voice(t.Elapsed.TotalSeconds), title, text); await Task.Delay(50); }
                 self.Refresh();
-                Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{name}: {MotionStats.Frames / t.Elapsed.TotalSeconds:0} quadros/s · p95 {MotionStats.Percentile(.95):0.0} ms · processador {(self.TotalProcessorTime - cpu).TotalMilliseconds / t.ElapsedMilliseconds * 100:0}% de um núcleo"));
+                Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{name}: {MotionStats.Frames / t.Elapsed.TotalSeconds:0} quadros/s · p95 {MotionStats.Percentile(.95):0.0} ms · pior {MotionStats.Percentile(1):0.0} ms · processador {(self.TotalProcessorTime - cpu).TotalMilliseconds / t.ElapsedMilliseconds * 100:0}% de um núcleo"));
                 Say(win.AuraShown, "aura na tela: " + name);
                 await Task.Run(() => Shot.CaptureArea(win.AuraHandle, dir, "orb-vivo-" + name, 0));
             }
@@ -1516,12 +1562,21 @@ public partial class App : Application
             await Scene(OrbMood.Hearing, s => .5 + .5 * Math.Sin(s * 7) * Math.Sin(s * 2.3), "Pode falar", "", "ouvindo");
             await Scene(OrbMood.Thinking, _ => 0, "Pensando", "", "pensando");
             await Scene(OrbMood.Working, _ => 0, "Enviando para Marina", "\"oi, tudo bem? já tô saindo\"", "enviando");
+            // O envio como ele é: a contagem troca a legenda a cada segundo, e as luzes não podem parar por isso.
+            MotionStats.Reset();
+            for (int left = 4; left > 0; left--)
+            {
+                Svc.Orb.Fixture(OrbMood.Working, 0, $"Enviando para Marina em {left} s", "\"oi, tudo bem? já tô saindo\" Diga \"cancelar\" para desistir.");
+                await Task.Delay(1000);
+            }
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"contagem do envio: p95 {MotionStats.Percentile(.95):0.0} ms · pior {MotionStats.Percentile(1):0.0} ms · acima de 20 ms: {MotionStats.LongFrames} de {MotionStats.Frames}"));
+            Say(MotionStats.Percentile(.95) < 25, "a contagem não trava as luzes do envio");
             await Scene(OrbMood.Answering, _ => 0, "Mensagem enviada para Marina", "Enviei \"oi, tudo bem? já tô saindo\" para Marina.", "resposta");
             // Um aviso comum não toma o lugar do Orb, e com a ilha recolhida o balão dele volta.
             win.ShowBanner(new InboxItem { Source = "WhatsApp", Title = "Aviso", Text = "de outro app", Action = "" });
             Say(win.OrbShown, "aviso de outro app não toma o lugar do Orb");
             win.Collapse();
-            Svc.Orb.Fixture(OrbMood.Waiting, 0, "Ouvindo", "Quer mais alguma coisa?");
+            Svc.Orb.Fixture(OrbMood.Waiting, 0, "Ouvindo", "Quer mais alguma coisa? Se não, diga \"dispensar\".");
             await Task.Delay(500);
             Say(win.OrbShown, "ouvindo de novo, o balão com os olhos está na tela");
             Svc.Orb.Fixture(OrbMood.None, 0, "Brilho em 35%", "Tela interna");
@@ -1561,7 +1616,7 @@ public partial class App : Application
             {
                 win.UpdateLayout();
                 var image = Shot.Rasterize((FrameworkElement)win.Content, win.Width, win.Height, scale);
-                const double wide = 640, high = 220;
+                const double wide = 640, high = 270;
                 var dv = new DrawingVisual();
                 using (var dc = dv.RenderOpen())
                 {
@@ -1585,8 +1640,8 @@ public partial class App : Application
             win.ShotOrb(OrbMood.Answering, 0, "Brilho em 60%", "", .32, act: OrbAct.Proud); Take("feito", dark);
             win.ShotOrb(OrbMood.Answering, 0, "Não achei Marina no WhatsApp", "Escreva o nome como está lá.", .5, act: OrbAct.Refuse); Take("não deu certo", dark);
             win.ShotOrb(OrbMood.Waiting, 0, "Me chamou?", "Pode falar.", .9, act: OrbAct.Curious); Take("curioso", dark);
-            win.ShotOrb(OrbMood.Waiting, 0, "Ouvindo", "Quer mais alguma coisa?", 2); Take("mais alguma coisa?", dark);
-            win.ShotOrb(OrbMood.Waiting, 0, "Ouvindo", "Quer mais alguma coisa?", 2.6, drowsy: .85); Take("com sono", dark);
+            win.ShotOrb(OrbMood.Waiting, 0, "Ouvindo", "Quer mais alguma coisa? Se não, diga \"dispensar\".", 2); Take("mais alguma coisa?", dark);
+            win.ShotOrb(OrbMood.Waiting, 0, "Ouvindo", "Quer mais alguma coisa? Se não, diga \"dispensar\".", 2.6, drowsy: .85); Take("com sono", dark);
             win.ShotOrb(OrbMood.Working, 0, "Enviando para Marina em 4 s", "\"Lista de compras:\n- arroz\n- feijão\n- café\"\nDiga \"cancelar\" para desistir.", 1.6); Take("lista", dark);
             win.ShotOrb(OrbMood.Waiting, 0, "Diga \"E aí, Orb\"", "3 de 6. De novo.", 2); Take("aprendendo a voz", light);
             win.ShotOrb(OrbMood.Answering, 0, "Orb", "Santos Dumont foi um inventor brasileiro, pioneiro da aviação. Em 1906, em Paris, voou com o 14-Bis, o primeiro avião a decolar por meios próprios diante do público. Também popularizou o relógio de pulso.", 1.5); Take("resposta longa", light);
@@ -2490,6 +2545,62 @@ public partial class App : Application
     /// reabrir depois de recolher (quando o cache solta e a página é reconstruída). Usa a instrumentação
     /// <see cref="IslandWindow.PageTimed"/> e a mesma árvore real do app, em RenderOnly.
     /// </summary>
+    /// <summary>
+    /// --paint: quanto custa desenhar cada parte sem placa de vídeo, em ms por quadro. Fora da tela e sempre no processador,
+    /// então serve para comparar versões mesmo com o PC ocupado: vale o menor de vários.
+    /// </summary>
+    async void RunPaint()
+    {
+        Perf.AttachConsole();
+        int code = 0;
+        try
+        {
+            SystemMotion.Reduced = false;
+            foreach (var m in Modules.All) Settings.Current.Modules[m.Id] = true;
+            var win = new IslandWindow { RenderOnly = true, StressTransitions = true, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
+            win.Show();
+            await Task.Delay(150);
+            void Cost(string name, FrameworkElement what, double wide, double high)
+            {
+                var into = new RenderTargetBitmap((int)Math.Ceiling(wide), (int)Math.Ceiling(high), 96, 96, PixelFormats.Pbgra32);
+                double least = double.MaxValue;
+                for (int i = 0; i < 25; i++)
+                {
+                    what.InvalidateVisual();
+                    what.UpdateLayout();
+                    into.Clear();
+                    var t = Stopwatch.StartNew();
+                    into.Render(what);
+                    least = Math.Min(least, t.Elapsed.TotalMilliseconds);
+                }
+                Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"desenho {name,-16} {least,6:0.00} ms"));
+            }
+            foreach (var (mood, name) in new[] { (OrbMood.Hearing, "ouvindo"), (OrbMood.Working, "enviando") })
+            {
+                win.ShotOrb(mood, .7, "Ouvindo", "Com calma", 1.5);
+                win.UpdateLayout();
+                Cost(name + ": aura", win.Glow.Aura, 620, 340);
+                Cost(name + ": borda", win.Glow.Rim, 620, 340);
+                Cost(name + ": esfera", win.Glow.Face, 460, 170);
+                Cost(name + ": tudo", (FrameworkElement)win.Content, win.Width, win.Height);
+            }
+            Svc.Orb.Fixture(OrbMood.None, 0, "", "");
+            win.Glow.Stop();
+            win.ApplyShotState("collapsed"); win.UpdateLayout();
+            Cost("recolhida", (FrameworkElement)win.Content, win.Width, win.Height);
+            win.ApplyShotState("expanded");
+            foreach (var id in Modules.All.Select(m => m.Id))
+            {
+                win.ShowPage(id, false); win.UpdateLayout();
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                Cost("página " + id, (FrameworkElement)win.Content, win.Width, win.Height);
+            }
+            win.Close();
+        }
+        catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex); code = 1; }
+        ExitHarness(code);
+    }
+
     async void RunPages()
     {
         Perf.AttachConsole();

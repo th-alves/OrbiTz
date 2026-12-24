@@ -103,6 +103,9 @@ Limitação: os serviços não sobem nesse modo, então widgets de sistema apare
 ```bash
 OrbiTz.exe --shot shots --state expanded --page mixer --demo          # seção cheia, com dados de mentira (nada real é lido)
 OrbiTz.exe --shot shots --orb [--live]      # olhos e aura do Orb quadro a quadro; --live mede e fotografa na tela, com voz de mentira e sem microfone
+OrbiTz.exe --shot shots --orb --cost      # gasto do Orb na tela, em % de um núcleo, por thread; não funciona com um jogo em tela cheia
+OrbiTz.exe --paint                       # custo de desenhar cada parte sem placa de vídeo, em ms; fora da tela
+# --software em qualquer ferramenta: desenha na tela sem placa de vídeo, como num PC fraco
 OrbiTz.exe --shot shots --news --live   # aviso de novidades na tela, clique e bolinhas; sem --live, vale para as fotos com --settings ou --page
 OrbiTz.exe --shot shots --banner [--live]   # balão de notificação quadro a quadro; --live mede e fotografa na tela
 OrbiTz.exe --shot shots --state expanded --page ai --live-agents      # agentes de IA reais deste PC
@@ -127,6 +130,7 @@ OrbiTz.exe --shot shots --state expanded --look liquid --behind claro --opacity 
 OrbiTz.exe --shot shots --glass-live                                  # tela real: minimizar a janela de trás não a deixa no vidro
 OrbiTz.exe --shot shots --camera                                      # webcam: confere a troca de cada resolução, sem iniciar o vídeo
 OrbiTz.exe --shot shots --sections                                    # tela real: Espelho crescendo com quadro sintético (sem ligar a câmera) e ritmo da rolagem
+OrbiTz.exe --shot shots --orb-page                                    # tela real: a roda na barra anda um ícone por clique; o Orb se mexe, atende uma sugestão de mentira e adormece (sem mouse, teclado nem microfone)
 OrbiTz.exe --shot shots --home-edit                                   # tela real: atalho de edição do Início, Esc e a marca que abre os ajustes
 OrbiTz.exe --shot shots --hop [--open]                                # tela real: chiclete na troca Clássico/Flutuante
 OrbiTz.exe --shot shots --matrix --state expanded     # 4 DPIs x Clássico/Flutuante = 8 PNGs + relatório

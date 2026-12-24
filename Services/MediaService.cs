@@ -53,6 +53,9 @@ public sealed class MediaService
         }
     }
 
+    /// <summary>É um vídeo, também quando a capa ainda não chegou mas o site já é conhecido.</summary>
+    public bool Watching => IsVideo || Platform != VideoPlatform.None;
+
     static Dispatcher Ui => Application.Current.Dispatcher;
 
     /// <summary>Só o --bench --no-media desliga o serviço (simula repouso sem SMTC). O módulo Mídia controla

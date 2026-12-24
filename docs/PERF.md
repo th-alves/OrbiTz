@@ -346,3 +346,28 @@ Com a escuta ligada, em sala quieta (`--bench 18 --defaults --no-media --animate
 - **Memória com a escuta ligada:** 123 a 138 MB; o reconhecedor do Windows mora em parte no processo do app.
 - **Voz ensinada:** a comparação custa 0,3% de um núcleo em silêncio e 2,4% com conversa ao fundo. O teste reprova acima de 1% e 6%.
 - **Orb em cena:** 20 a 40% de um núcleo por alguns segundos, com variação grande entre medições. Baixar a aura de 32 para 20 quadros não deu ganho medido, então ficou como estava.
+
+## Orb e Mixer — 24/12/2026
+
+Desenho sem placa de vídeo, em ms por quadro (`--paint`, menor de 25, fora da tela, i5-10300H com um jogo aberto):
+
+| Parte | Antes | Depois |
+|---|---|---|
+| Ouvindo: aura / borda / esfera | 42,5 / 5,7 / 6,9 | 5,5 / 2,6 / 3,5 |
+| Ouvindo: balão inteiro | 96,7 | 16,6 |
+| Enviando: aura / borda / esfera | 59,8 / 10,7 / 13,3 | 5,4 / 3,9 / 4,3 |
+| Enviando: balão inteiro | 150,4 | 22,0 |
+
+Primeira abertura do Mixer (`--pages`): 365 ms antes, 22 ms depois.
+
+Na tela a 144 Hz (`--orb --cost`), as duas versões alternadas no mesmo momento, em quadros/s e % de um núcleo:
+
+| Cena | Com placa, antes | Com placa, depois | `--software`, antes | `--software`, depois |
+|---|---|---|---|---|
+| Esperando | 101 · 107–120% | 96–100 · 102–112% | 36 · 137% | 89 · 139% |
+| Ouvindo | 93–96 · 74–78% | 100–114 · 65–69% | 39 · 106% | 92 · 92% |
+| Enviando | 87–90 · 72–80% | 90–92 · 68–69% | 34 · 97% | 91 · 97% |
+
+Compare sempre versões alternadas: com um jogo aberto, o mesmo código dava uns 138 quadros/s em vez de uns 96.
+
+O que aprendemos: com placa de vídeo, nenhuma parte da esfera pesa sozinha; boa parte do custo é entregar cada quadro. Sem placa, pesam a área da aura e cada `PushOpacity`. Desenhar a esfera em metade dos quadros não economizou.

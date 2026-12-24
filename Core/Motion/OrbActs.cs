@@ -36,6 +36,8 @@ public static class OrbActs
     {
         if (sent) return OrbAct.Cheer;
         if (title.Length == 0) return OrbAct.None;
+        // Vários pedidos numa resposta: se um falhou, ele não comemora.
+        if (title.Contains(" · ", StringComparison.Ordinal)) return title.Split(" · ").Any(t => For(t, false) == OrbAct.Refuse) ? OrbAct.Refuse : OrbAct.Proud;
         if (title is "Não entendi" or "Ainda não entendo isso" or "Ajustar o quê?") return OrbAct.Confused;
         if (title.StartsWith("Pronto, já conheço", StringComparison.Ordinal)) return OrbAct.Cheer;
         if (title.EndsWith('?')) return OrbAct.Curious;

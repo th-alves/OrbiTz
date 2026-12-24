@@ -4,25 +4,26 @@ using Shapes = System.Windows.Shapes;
 namespace OrbiTz;
 
 /// <summary>
-/// "E aí, Orb": o microfone e a escuta à esquerda; à direita, a conversa por texto ou, antes dela, o que dá para pedir.
+/// "E aí, Orb": ele em pessoa à esquerda (<see cref="OrbSphere"/>, que também é o botão do microfone); à direita, a conversa
+/// ou, antes dela, sugestões que se fazem com um clique.
 /// </summary>
 public sealed class OrbPage : PageBase
 {
     /// <summary>
-    /// O que dá para pedir, por assunto. Cada assunto cabe inteiro no cartão: a lista corrida de antes precisava rolar, e
-    /// a faixa da rolagem cobria metade das linhas.
+    /// O que dá para pedir, por assunto. Cada assunto cabe inteiro na página, em até três linhas de cartões (<see cref="Pack"/>):
+    /// frase curta ocupa meia linha, frase longa ou com explicação à vista ocupa uma.
     /// </summary>
     internal static readonly (string Icon, string Title, (string Said, string Note)[] Lines)[] Ideas =
     {
         ("monitor", "Monitores", new[]
         {
             ("diminuir o brilho", "depois, só \"mais\" ou \"menos\""), ("vai diminuindo o brilho", "e \"para\" quando estiver bom"),
-            ("brilho do segundo monitor em trinta por cento", ""), ("aumentar o brilho do notebook", ""), ("diminuir o contraste do monitor externo", "")
+            ("brilho do segundo monitor em trinta por cento", ""), ("brilho no máximo", ""), ("diminuir o contraste", "")
         }),
         ("music", "Som e música", new[]
         {
             ("volume em quarenta por cento", ""), ("mais baixo", "ou \"mais alto\""), ("silenciar", "e \"ativar o som\""),
-            ("próxima música", "ou \"pausar\""), ("o que está tocando", "")
+            ("próxima música", "ou \"pausar o vídeo\""), ("o que está tocando", "")
         }),
         ("timer", "Tempo", new[]
         {
@@ -38,8 +39,7 @@ public sealed class OrbPage : PageBase
         }),
         ("chat", "WhatsApp", new[]
         {
-            ("manda um oi pra Maria", "a ilha envia e confirma"), ("manda mensagem pro João: chego às 8", ""), ("manda mensagem pra Ana", "o Orb pergunta o texto"),
-            ("", "Use o nome como está no seu WhatsApp. Por voz, dá 5 segundos para cancelar.")
+            ("manda um oi pra Maria", "com o nome que está no seu WhatsApp"), ("manda mensagem pro João: chego às 8", ""), ("manda mensagem pra Ana", "o Orb pergunta o texto")
         }),
         ("bulb", "Com uma IA ligada", new[]
         {
@@ -47,9 +47,60 @@ public sealed class OrbPage : PageBase
             ("", "Há opções grátis na página \"E aí, Orb\" das Configurações.")
         })
     };
-    internal static int Topic;      // o assunto aberto continua o mesmo ao voltar para a página
+    /// <summary>A cor de cada assunto, aqui e nas Configurações (<see cref="SettingsCards.Ink"/>).</summary>
+    internal static readonly string[] Inks = { "violet", "pink", "orange", "blue", "sky", "accent", "orange" };
+    internal static int Topic = -1;      // -1 = "Para agora"; o assunto aberto continua o mesmo ao voltar para a página
 
-    readonly AyaHeader _header = AyaKit.Header("mic", "E aí, Orb");
+    /// <summary>Mandar mensagem e falar com a IA pedem o texto da pessoa: o clique só escreve o começo na caixa.</summary>
+    static bool Writes(string icon, string said) => said.EndsWith('…') || icon is "chat" or "bulb";
+
+    /// <summary>O que faz sentido pedir agora: o que está tocando ou contando vem antes, depois a hora do dia.</summary>
+    internal static List<(string Icon, string Said)> ForNow(DateTime now, bool media, bool playing, bool timer, bool pomodoro, bool video = false, bool next = true)
+    {
+        var some = new List<(string, string)>();
+        bool night = now.Hour is >= 18 or < 6, work = now.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday) && now.Hour is >= 8 and < 18;
+        if (media && playing)
+        {
+            if (next) some.Add(("music", video ? "próximo vídeo" : "próxima música"));
+            some.Add(("music", video ? "pausar o vídeo" : "pausar a música"));
+        }
+        else if (media) some.Add(("music", video ? "continuar o vídeo" : "tocar música"));
+        if (timer) some.Add(("timer", "cancelar o timer"));
+        if (pomodoro) some.Add(("timer", "parar o pomodoro"));
+        if (now.Hour is >= 5 and < 12) some.Add(("home", "como está o tempo"));
+        if (work && !pomodoro) some.Add(("timer", "iniciar pomodoro"));
+        some.Add(("monitor", night ? "diminuir o brilho" : "aumentar o brilho"));
+        if (!timer) some.Add(("timer", "timer de dez minutos"));
+        some.Add(("home", "bebi água"));
+        if (night) some.Add(("home", "não perturbar"));
+        some.Add(("music", "mais baixo"));
+        some.Add(("home", "abrir o espelho"));
+        some.Add(("home", "abrir configurações"));
+        return some.Take(6).ToList();
+    }
+
+    static List<(string Icon, string Said)> ForNow() => ForNow(DateTime.Now, Svc.Media.HasSession, Svc.Media.Playing, Svc.Focus.Timer.Running, Svc.Focus.Pomo.Running, Svc.Media.Watching, Svc.Media.CanNext);
+
+    internal static string Hello(int hour) => hour switch { >= 5 and < 12 => "Bom dia! Por onde começamos?", >= 12 and < 18 => "Boa tarde! O que vamos fazer?", _ => "Boa noite! Precisa de algo?" };
+
+    /// <summary>Encaixa os cartões em duas colunas: o longo toma a linha, os curtos se juntam em pares e o que sobra se estica.</summary>
+    internal static (int Row, int Col, int Span)[] Pack(IReadOnlyList<bool> wide)
+    {
+        var at = new (int Row, int Col, int Span)[wide.Count];
+        int rows = 0, half = -1;
+        for (int i = 0; i < at.Length; i++)
+        {
+            if (wide[i]) at[i] = (rows++, 0, 2);
+            else if (half >= 0) { at[i] = (at[half].Row, 1, 1); half = -1; }
+            else { at[i] = (rows++, 0, 1); half = i; }
+        }
+        if (half >= 0) at[half].Span = 2;
+        return at;
+    }
+
+    static Brush InkOf(string icon) => SettingsCards.Ink(Inks[Math.Max(0, Array.FindIndex(Ideas, i => i.Icon == icon))]);
+
+    readonly AyaHeader _header = AyaKit.Header("orb", "E aí, Orb");
     readonly StackPanel _talk = new();                      // a conversa
     readonly ScrollViewer _talkScroll;
     readonly Grid _sent = K.Cols("auto", "*", "auto");
@@ -63,22 +114,22 @@ public sealed class OrbPage : PageBase
     string _drawn = "";
     bool _busy, _typed;
     readonly Grid _ideas = new();
-    readonly StackPanel _lines = new();
+    readonly Grid _tiles = new() { VerticalAlignment = VerticalAlignment.Top };
     readonly ScrollViewer _scroll;
-    readonly TextBlock _topicName = K.T("", 13, K.Fg, true);
-    readonly Button[] _topics;
+    readonly TextBlock _hello = K.T("", 17, K.Fg, true);
+    readonly (Button Pill, IconHost Icon, TextBlock Name, Brush Ink)[] _topics;
+    bool _narrow;
     readonly Grid _help = K.Cols("*", "auto");
     readonly TextBlock _helpText = K.T("", 14, K.Fg, true), _helpNote = K.T("", 12, K.Dim);
     readonly Border _helpAction = new() { VerticalAlignment = VerticalAlignment.Center };
-    readonly Border _tag = new() { HorizontalAlignment = HorizontalAlignment.Center };
-    readonly Shapes.Ellipse _ring = new() { Width = 64, Height = 64, IsHitTestVisible = false };
-    readonly VoiceWave _left = new(true), _right = new(false);
+    readonly OrbSphere _orb = new();
+    readonly TextBlock _title = K.T("", 15, K.Fg, true), _sub = K.T("", 12, K.Dim);
     readonly SwitchToggle _always = new SwitchToggle { VerticalAlignment = VerticalAlignment.Center }.Named("Escutar sempre");
     readonly Button _mic;
     readonly StackPanel _side;
-    readonly Border _card;
-    string _state = "";
+    readonly Grid _main = new();
     bool? _awake;
+    OrbTurn? _reacted;               // a última resposta a que os olhos reagiram
     readonly Button _teach;
     bool _active;
     (SpeechFix Fix, bool Installing)? _action;
@@ -90,62 +141,64 @@ public sealed class OrbPage : PageBase
         _header.Margin = new Thickness(0, 0, 0, K.Gap / 2);
         Root.Children.Add(_header);
 
-        _mic = FK.RoundButton(Ico.Make("mic", 22, K.Fg, 1.8), "Falar com o Orb", () => { if (_active) Svc.Orb.Talk(); }, 52, K.CardStrong);
-        var micHost = new Grid { Width = 64, Height = 64, Margin = new Thickness(8, 0, 8, 0) };
-        micHost.Children.Add(_ring);
-        micHost.Children.Add(_mic);
-        var voice = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        voice.Children.Add(_left.Vc());
-        voice.Children.Add(micHost);
-        voice.Children.Add(_right.Vc());
+        // A esfera é o botão: tocar nela é falar com ele.
+        _mic = new Button { Style = K.Ghost, Width = OrbSphere.Size, Height = OrbSphere.Size, Padding = default, Background = K.Clear, Tag = new CornerRadius(OrbSphere.Size / 2), Content = _orb, Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Center };
+        FK.Accessible(_mic, "Falar com o Orb");
+        Interaction.Press(_mic);
+        _mic.Click += (_, _) => { if (_active) Svc.Orb.Talk(); };
 
-        static Grid Choice(string name, string tip, SwitchToggle toggle)
+        // O mesmo interruptor de antes, numa cápsula só.
+        var row = K.Cols("*", "auto");
+        var label = K.T("Escutar sempre", 12.8, K.Fg);
+        row.Children.Add(label.Vc());
+        row.Children.Add(_always.At(col: 1).M(10, 0, 0, 0));
+        var always = new Border
         {
-            var row = K.Cols("*", "auto");
-            row.Width = 190;
-            row.HorizontalAlignment = HorizontalAlignment.Center;
-            row.Background = K.Clear;
-            row.ToolTip = tip;
-            var label = K.T(name, 13, K.Fg);
-            label.VerticalAlignment = VerticalAlignment.Center;
-            row.Children.Add(label);
-            row.Children.Add(toggle.At(col: 1));
-            return row;
-        }
-        var always = Choice("Escutar sempre", "Deixa o microfone aberto esperando \"E aí, Orb\". O chamado é reconhecido neste PC.", _always);
+            Height = 34, CornerRadius = new CornerRadius(17), Background = K.Card, BorderBrush = K.Stroke, BorderThickness = new Thickness(1), Padding = new Thickness(14, 0, 6, 0),
+            HorizontalAlignment = HorizontalAlignment.Center, Child = row, ToolTip = "Deixa o microfone aberto esperando \"E aí, Orb\". O chamado é reconhecido neste PC."
+        };
         _always.SnapTo(Settings.Current.OrbAlways);
         _always.Toggled += on => { Settings.Current.OrbAlways = on; Settings.Apply(SettingsChange.Behavior); };
 
-        _side = new StackPanel { Width = 244, VerticalAlignment = VerticalAlignment.Center };
-        _side.Children.Add(voice);
-        _side.Children.Add(_tag.M(0, 4, 0, 0));
-        _side.Children.Add(always.M(0, 10, 0, 0));
-        // Só aparece para quem deixa o microfone aberto e ainda não ensinou a voz.
-        _teach = SettingsUi.MakeButton("Ensinar minha voz", () => { IslandWindow.Instance?.Collapse(); Svc.Orb.Teach(); });
+        _title.TextAlignment = _sub.TextAlignment = TextAlignment.Center;
+        _title.TextTrimming = _sub.TextTrimming = TextTrimming.CharacterEllipsis;
+        _side = new StackPanel { Width = 196, VerticalAlignment = VerticalAlignment.Center };
+        _side.Children.Add(_mic.M(0, OrbSphere.Spill, 0, OrbSphere.Spill));
+        _side.Children.Add(_title);
+        // Só aparece para quem deixa o microfone aberto e ainda não ensinou a voz, no lugar da segunda linha.
+        _teach = AyaKit.Pill("Ensinar minha voz", () => { IslandWindow.Instance?.Collapse(); Svc.Orb.Teach(); }, K.Accent, null, 24, 12, 12);
         _teach.HorizontalAlignment = HorizontalAlignment.Center;
         _teach.ToolTip = "O Orb aprende como você diz \"E aí, Orb\": ouve melhor e não ativa sozinho.";
-        _side.Children.Add(_teach.M(0, 10, 0, 0));
+        var second = new Grid { Height = 24 };
+        second.Children.Add(_sub.Vc());
+        second.Children.Add(_teach);
+        _side.Children.Add(second.M(0, 2, 0, 0));
+        _side.Children.Add(always.M(0, 8, 0, 0));
 
-        _ideas.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        _ideas.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
-        var head = K.Cols("*", "auto");
-        _topicName.VerticalAlignment = VerticalAlignment.Center;
-        _topicName.TextTrimming = TextTrimming.CharacterEllipsis;
-        head.Children.Add(_topicName);
+        foreach (string height in new[] { "auto", "auto", "*" }) _ideas.RowDefinitions.Add(new RowDefinition { Height = K.GL(height) });
+        _hello.TextTrimming = TextTrimming.CharacterEllipsis;
+        _ideas.Children.Add(_hello);
         var picks = new StackPanel { Orientation = Orientation.Horizontal };
-        _topics = Ideas.Select((idea, i) =>
+        _topics = Ideas.Select((idea, i) => (idea.Icon, idea.Title, Ink: SettingsCards.Ink(Inks[i]))).Prepend((Icon: "sparkle", Title: "Para agora", Ink: K.Accent)).Select((topic, i) =>
         {
-            var pick = FK.RoundButton(Ico.Make(idea.Icon, 15, K.Fg, 1.8), idea.Title, () => ShowTopic(i), 28, K.Clear);
-            pick.Margin = new Thickness(2, 0, 0, 0);
-            picks.Children.Add(pick);
-            return pick;
+            var icon = Ico.Make(topic.Icon, 15, K.Dim, 1.8);
+            var name = K.Lbl(topic.Title, 12, topic.Ink, true).M(7, 0, 2, 0);
+            var face = new StackPanel { Orientation = Orientation.Horizontal };
+            face.Children.Add(icon.Vc());
+            face.Children.Add(name);
+            var pill = new Button { Style = K.Ghost, Height = 28, MinWidth = 28, Padding = new Thickness(6.5, 0, 6.5, 0), Tag = new CornerRadius(14), Content = face, ToolTip = topic.Title, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 3, 0) };
+            FK.Accessible(pill, topic.Title);
+            Interaction.Press(pill);
+            pill.Click += (_, _) => ShowTopic(i - 1, true);
+            picks.Children.Add(pill);
+            return (pill, icon, name, topic.Ink);
         }).ToArray();
-        head.Children.Add(picks.At(col: 1));
-        _ideas.Children.Add(head);
+        _ideas.Children.Add(Sideways(picks).At(row: 1).M(-6, 8, 0, 0));
         // Sem faixa de rolagem: só rola se a ilha estiver bem menor que o normal.
-        _scroll = K.Scroll(_lines, edgeFade: false);
-        _ideas.Children.Add(_scroll.At(row: 1).M(0, 8, 0, 0));
+        _scroll = K.Scroll(_tiles, edgeFade: false);
+        _ideas.Children.Add(_scroll.At(row: 2).M(0, 8, 0, 0));
         ShowTopic(Topic);
+        _ideas.SizeChanged += (_, e) => { bool narrow = e.NewSize.Width < 300; if (narrow != _narrow) { _narrow = narrow; Greet(); ShowTopic(Topic); } };
 
         // Problema que o usuário consegue resolver: ocupa o cartão, com o botão que resolve.
         _helpText.TextWrapping = _helpNote.TextWrapping = TextWrapping.Wrap;
@@ -171,13 +224,9 @@ public sealed class OrbPage : PageBase
             CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 5, 6, 5), Child = _sent
         };
 
-        _picksRow = new ScrollViewer
-        {
-            Content = _picks, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false
-        };
-        _picksRow.PreviewMouseWheel += (_, e) => { e.Handled = true; _picksRow.ScrollToHorizontalOffset(_picksRow.HorizontalOffset - e.Delta / 2.0); };
+        _picksRow = Sideways(_picks);
 
-        _input.Height = 38;
+        _input.Height = 40;
         _input.FontSize = K.Snap(13);
         _input.Padding = new Thickness(14, 0, 44, 0);
         _input.MaxLength = WhatsApp.MaxText + 100;
@@ -194,7 +243,7 @@ public sealed class OrbPage : PageBase
         box.Children.Add(_go);
         write.Children.Add(box.At(col: 1));
 
-        var body = new Grid();
+        var body = _main;
         foreach (string height in new[] { "auto", "*", "auto", "auto" }) body.RowDefinitions.Add(new RowDefinition { Height = K.GL(height) });
         body.Children.Add(_sentBar.M(0, 0, 0, 8));
         body.Children.Add(_ideas.At(row: 1));
@@ -202,40 +251,94 @@ public sealed class OrbPage : PageBase
         body.Children.Add(_help.At(row: 1));
         body.Children.Add(_picksRow.At(row: 2).M(0, 8, 0, 0));
         body.Children.Add(write.At(row: 3).M(0, 10, 0, 0));
-        _card = AyaKit.Card(body, 12, 16);
 
         var columns = K.Cols("auto", "*");
         columns.Children.Add(_side);
-        columns.Children.Add(_card.At(col: 1).M(K.Gap, 0, 0, 0));
+        columns.Children.Add(_main.At(col: 1).M(K.Gap, 0, 4, 2));
         Root.Children.Add(columns.At(row: 1));
         Root.SizeChanged += (_, e) => _header.ShowDate(e.NewSize.Width >= 460);
+        Root.Background = K.Clear;       // o olhar segue o mouse também nos vãos
+        Root.PreviewMouseMove += (_, e) => { if (_active) _orb.Look(e.GetPosition(_orb)); };
     }
 
-    void ShowTopic(int index)
+    /// <summary>Uma fileira que rola para os lados com a roda, sem barra.</summary>
+    static ScrollViewer Sideways(UIElement content)
     {
-        Topic = Math.Clamp(index, 0, Ideas.Length - 1);
+        var row = new ScrollViewer { Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+        row.PreviewMouseWheel += (_, e) => { if (row.ScrollableWidth < 1) return; e.Handled = true; row.ScrollToHorizontalOffset(row.HorizontalOffset - e.Delta / 2.0); };
+        return row;
+    }
+
+    void Greet()
+    {
+        string hello = Hello(DateTime.Now.Hour);
+        _hello.Text = _narrow ? hello[..(hello.IndexOf('!') + 1)] : hello;
+    }
+
+    void ShowTopic(int index, bool picked = false)
+    {
+        Topic = Math.Clamp(index, -1, Ideas.Length - 1);
         for (int i = 0; i < _topics.Length; i++)
         {
-            bool on = i == Topic;
-            _topics[i].Background = on ? K.AccentSoft : K.Clear;
-            AutomationProperties.SetItemStatus(_topics[i], on ? "aberto" : "");
+            var (pill, icon, name, ink) = _topics[i];
+            bool on = i == Topic + 1;
+            pill.Background = on ? AyaKit.Soft(ink) : K.Clear;
+            icon.Stroke = on ? ink : K.Dim;
+            name.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            AutomationProperties.SetItemStatus(pill, on ? "aberto" : "");
+            if (on && picked) pill.BringIntoView();
         }
-        _topicName.Text = Ideas[Topic].Title;
-        _lines.Children.Clear();
-        foreach (var (said, note) in Ideas[Topic].Lines)
+        _tiles.Children.Clear();
+        _tiles.RowDefinitions.Clear();
+        _tiles.ColumnDefinitions.Clear();
+        var lines = Topic < 0 ? ForNow().Select(n => (n.Icon, n.Said, Note: "")).ToArray() : Ideas[Topic].Lines.Select(l => (Ideas[Topic].Icon, l.Said, l.Note)).ToArray();
+        var at = Pack(lines.Select(l => _narrow || l.Said.Length is 0 or > 24 || l.Said.EndsWith('…') || l.Icon == "chat" || l.Said.Length > 22 && l.Icon == "bulb").ToArray());
+        for (int i = 0; i < 2; i++) _tiles.ColumnDefinitions.Add(new ColumnDefinition { Width = K.GL("*") });
+        for (int i = 0; i < lines.Length; i++)
         {
-            var line = new TextBlock { FontFamily = K.Font, FontSize = K.Snap(13), Foreground = K.Dim, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) };
-            if (said.Length > 0) line.Inlines.Add(new System.Windows.Documents.Run("\"" + said + "\"") { Foreground = K.Fg });
-            if (note.Length > 0) line.Inlines.Add(new System.Windows.Documents.Run((said.Length > 0 ? "  " : "") + note) { FontSize = K.Snap(12) });
-            if (said.Length == 0) { _lines.Children.Add(line); continue; }
-            // Um clique escreve a frase na caixa: dá para mudar antes de enviar.
-            line.Margin = default;
-            string start = said.EndsWith('…') ? said[..^1] + " " : said;
-            var pick = new Button { Style = K.Ghost, Background = K.Clear, Padding = default, Content = line, HorizontalAlignment = HorizontalAlignment.Left, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 0, 4) };
-            FK.Accessible(pick, "Escrever: " + said);
-            pick.Click += (_, _) => Write(start);
-            _lines.Children.Add(pick);
+            while (_tiles.RowDefinitions.Count <= at[i].Row) _tiles.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var tile = Tile(lines[i].Icon, lines[i].Said, lines[i].Note, at[i].Span == 2);
+            // Vão de 6 entre os cartões, sem sobra nas bordas.
+            tile.Margin = new Thickness(at[i].Col == 1 ? 3 : 0, at[i].Row > 0 ? 6 : 0, at[i] is { Col: 0, Span: 1 } ? 3 : 0, 0);
+            _tiles.Children.Add(tile.At(at[i].Row, at[i].Col, 1, at[i].Span));
+            if (picked && MotionOn) K.FadeIn(tile, i * 28, 8);
         }
+        _scroll.ScrollToTop();
+    }
+
+    /// <summary>Uma sugestão. O clique faz na hora; se falta o texto da pessoa (lápis), escreve o começo na caixa.</summary>
+    FrameworkElement Tile(string icon, string said, string note, bool wide)
+    {
+        var words = new TextBlock { FontFamily = K.Font, FontSize = K.Snap(12.8), Foreground = K.Fg, TextTrimming = TextTrimming.CharacterEllipsis };
+        if (said.Length == 0) { words.Text = note; words.Foreground = K.Dim; words.FontSize = K.Snap(12); words.TextWrapping = TextWrapping.Wrap; return words.M(2, 0, 0, 0); }
+        bool writes = Writes(icon, said);
+        words.Inlines.Add(new System.Windows.Documents.Run(char.ToUpper(said[0], AyaKit.Pt) + said[1..]));
+        if (wide && note.Length > 0) words.Inlines.Add(new System.Windows.Documents.Run("  " + note) { Foreground = K.Dim, FontSize = K.Snap(12) });
+        var ink = InkOf(icon);
+        var face = K.Cols("auto", "*", "auto");
+        face.Children.Add(Ico.Make(icon, 15, ink, 1.8).Vc());
+        face.Children.Add(words.Vc().At(col: 1).M(8, 0, 0, 0));
+        if (writes && wide) face.Children.Add(Ico.Make("pen", 12, K.Faint, 1.8).Vc().At(col: 2));
+        var tile = new Button
+        {
+            Style = K.Ghost, Height = 34, Padding = default, Tag = new CornerRadius(12), Background = K.Card, BorderBrush = K.Stroke, BorderThickness = new Thickness(1), Content = face, Cursor = Cursors.Hand,
+            ToolTip = (writes ? "Escrever na caixa" : "Fazer agora") + (note.Length > 0 && !wide ? $" ({note})" : "")
+        };
+        // O modelo do botão centraliza o conteúdo: a largura vem do próprio cartão.
+        tile.SizeChanged += (_, e) => face.Width = Math.Max(0, e.NewSize.Width - 22);
+        FK.Accessible(tile, (writes ? "Escrever: " : "Pedir: ") + said);
+        Interaction.Press(tile, .97);
+        string start = said.EndsWith('…') ? said[..^1] + " " : said;
+        tile.Click += (_, _) => { if (writes) Write(start); else Ask(said); };
+        return tile;
+    }
+
+    async void Ask(string said)
+    {
+        if (Svc.Orb.Busy) return;
+        // O cartão some com a resposta: quem está no teclado continua na caixa.
+        if (_main.IsKeyboardFocusWithin) Write("");
+        await Svc.Orb.WriteAsync(said);
     }
 
     /// <summary>Põe o cursor na caixa, com o começo de um pedido já escrito.</summary>
@@ -258,7 +361,7 @@ public sealed class OrbPage : PageBase
 
     public override bool KeepOpen => Svc.Orb.Awake || Svc.Orb.Busy;
 
-    public override IEnumerable<FrameworkElement> RevealTargets => new FrameworkElement[] { _header, _side, _card };
+    public override IEnumerable<FrameworkElement> RevealTargets => new FrameworkElement[] { _header, _side, _main };
 
     public override void Shown()
     {
@@ -268,6 +371,10 @@ public sealed class OrbPage : PageBase
         Settings.ChangedKind += OnSettingsChanged;
         Svc.Orb.Changed += Sync;
         Svc.Orb.Expire();
+        Greet();
+        if (Topic < 0) ShowTopic(Topic);
+        _reacted = Svc.Orb.Turns.LastOrDefault();
+        _orb.Greet();
         _always.SnapTo(Settings.Current.OrbAlways);
         Sync();
         if (IslandWindow.Instance?.RenderOnly != true && !Settings.Ephemeral) _ = Svc.Orb.PrepareAsync();
@@ -280,7 +387,7 @@ public sealed class OrbPage : PageBase
         _header.Stop();
         Settings.ChangedKind -= OnSettingsChanged;
         Svc.Orb.Changed -= Sync;
-        _left.Live = _right.Live = false;
+        _orb.Rest();
         Svc.Orb.Forget();
     }
 
@@ -302,27 +409,37 @@ public sealed class OrbPage : PageBase
         _new.Visibility = talk ? Visibility.Visible : Visibility.Collapsed;
         SyncTalk(orb);
 
-        bool attending = orb.Awake && orb.Listening;
-        string state = orb.Preparing ? "Preparando" : orb.Sending ? "Enviando" : orb.Thinking ? "Pensando" : orb.Mood == OrbMood.Working ? "Fazendo" : orb.Speaking || orb.Attentive && orb.Brief ? "Ouvindo" : orb.Attentive ? "Pode falar" : orb.Answering ? "Pronto" : attending ? "Quer mais algo?" : orb.Awake ? "Iniciando"
-            : orb.Listening ? "Esperando \"E aí, Orb\"" : "Aperte " + (Settings.Current.OrbHotkey.Length > 0 ? Settings.Current.OrbHotkey : "o microfone");
-        if (state != _state)
-        {
-            _state = state;
-            _tag.Child = AyaKit.Tag(state, attending ? K.Accent : orb.Preparing || orb.Awake ? K.Orange : K.Dim);
-        }
+        (_title.Text, _sub.Text) = Words(orb);
+        _title.Foreground = orb.Awake || orb.Busy ? K.Accent : K.Fg;
         if (_awake != orb.Awake)
         {
             _awake = orb.Awake;
             string action = orb.Awake ? "Parar de falar com o Orb" : "Falar com o Orb";
-            _mic.Content = orb.Awake ? K.Glyph("\uE71A", 18, K.Fg) : Ico.Make("mic", 22, K.Fg, 1.8);
             _mic.ToolTip = action;
             AutomationProperties.SetName(_mic, action);
-            _ring.Stroke = orb.Awake ? K.Accent : K.CardStroke;
-            _ring.StrokeThickness = orb.Awake ? 2 : 1;
         }
-        _left.Live = _right.Live = attending;
+        _orb.Set(orb.Preparing ? OrbMood.Waking : orb.Mood == OrbMood.None && orb.Awake && orb.Listening ? OrbMood.Waiting : orb.Mood, orb.Listening);
+        if (orb.Turns.LastOrDefault() is { Title.Length: > 0 } turn && !orb.Busy && !ReferenceEquals(turn, _reacted)) { _reacted = turn; _orb.Act(OrbActs.For(turn.Title, turn.Sent)); }
         _always.IsOn = Settings.Current.OrbAlways;
-        _teach.Visibility = Settings.Current.OrbAlways && !orb.Knows && orb.Error == null ? Visibility.Visible : Visibility.Collapsed;
+        _teach.Visibility = Settings.Current.OrbAlways && !orb.Knows && orb.Error == null && !orb.Awake && !orb.Busy ? Visibility.Visible : Visibility.Collapsed;
+        _sub.Visibility = _teach.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>O que ele está fazendo e, embaixo, o que a pessoa pode fazer.</summary>
+    static (string Title, string Sub) Words(OrbService orb)
+    {
+        const string stop = "Toque nele para parar";
+        string key = Settings.Current.OrbHotkey;
+        if (orb.Preparing) return ("Preparando…", "Na primeira vez demora um pouco");
+        if (orb.Sending) return ("Enviando…", "");
+        if (orb.Thinking) return ("Pensando…", "");
+        if (orb.Mood == OrbMood.Working) return ("Fazendo…", "");
+        if (orb.Speaking || orb.Attentive && orb.Brief) return ("Ouvindo…", stop);
+        if (orb.Attentive) return ("Pode falar", stop);
+        if (orb.Answering) return ("Pronto", "");
+        if (orb.Awake) return orb.Listening ? ("Quer mais algo?", stop) : ("Iniciando…", "");
+        if (orb.Listening) return ("Diga \"E aí, Orb\"", "ou toque nele e fale");
+        return ("Toque e fale", key.Length > 0 ? "ou aperte " + key : "ou escreva ao lado");
     }
 
     void SyncTalk(OrbService orb)
@@ -349,18 +466,20 @@ public sealed class OrbPage : PageBase
             var p => "Mensagem para " + p.Who
         };
 
-        string drawn = string.Join('\n', orb.Turns.Select(t => $"{t.You}|{t.Title}|{t.Text}")) + "\n" + string.Join('|', orb.Pending?.Options ?? Array.Empty<string>());
+        string drawn = string.Join('\n', orb.Turns.Select(t => $"{t.You}|{t.Title}|{t.Text}")) + "\n" + string.Join('|', orb.Pending?.Options ?? Array.Empty<string>()) + $"\n{sent}|{orb.Busy}|{orb.Pending != null}";
         if (drawn == _drawn) return;
         _drawn = drawn;
         _talk.Children.Clear();
         foreach (var turn in orb.Turns)
         {
-            if (turn.You.Length > 0) _talk.Children.Add(Line("Você", turn.You, "", K.Dim));
+            if (turn.You.Length > 0) _talk.Children.Add(Bubble(turn.You, "", true));
             if (turn.Title.Length == 0) continue;
             // O que já está na faixa ou é só o nome do Orb não se repete.
             bool plain = turn.Text.Length > 0 && (turn.Title == "Orb" || turn.Sent);
-            _talk.Children.Add(Line("Orb", plain ? turn.Text : turn.Title, plain ? "" : turn.Text, K.Accent));
+            _talk.Children.Add(Bubble(plain ? turn.Text : turn.Title, plain ? "" : turn.Text, false));
         }
+        if (MotionOn && _talk.Children.Count > _bubbles && _bubbles > 0) K.FadeIn(_talk.Children[^1], 0, 8);
+        _bubbles = _talk.Children.Count;
         _picks.Children.Clear();
         foreach (string row in orb.Pending?.Options ?? Array.Empty<string>())
         {
@@ -368,20 +487,31 @@ public sealed class OrbPage : PageBase
             pick.ToolTip = row;
             _picks.Children.Add(pick.M(0, 0, 6, 0));
         }
+        // Respondeu: o próximo pedido já está ali, a um clique.
+        if (orb.Turns.Count > 0 && orb.Pending == null && !orb.Busy && !sent)
+            foreach (var (icon, said) in ForNow().Where(n => n.Said != orb.Turns[^1].You).Take(4))
+                _picks.Children.Add(AyaKit.Pill(char.ToUpper(said[0], AyaKit.Pt) + said[1..], () => Ask(said), InkOf(icon), null, 28, 12, 12).M(0, 0, 6, 0));
         _picksRow.Visibility = _picks.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Root.Dispatcher.InvokeAsync(_talkScroll.ScrollToEnd, DispatcherPriority.Loaded);
     }
 
-    static Grid Line(string who, string text, string note, Brush ink)
+    int _bubbles;
+
+    /// <summary>Uma fala: a da pessoa à direita, na cor de acento; a do Orb à esquerda.</summary>
+    static Border Bubble(string text, string note, bool mine)
     {
-        var row = K.Cols("42", "*");
-        row.Margin = new Thickness(0, 0, 0, 6);
-        row.Children.Add(K.T(who, 12, ink, true).M(0, 1, 0, 0));
-        var said = new TextBlock { FontFamily = K.Font, FontSize = K.Snap(13), Foreground = K.Fg, TextWrapping = TextWrapping.Wrap };
+        var said = new TextBlock { FontFamily = K.Font, FontSize = K.Snap(12.8), Foreground = K.Fg, TextWrapping = TextWrapping.Wrap };
         said.Inlines.Add(new System.Windows.Documents.Run(text));
         if (note.Length > 0) said.Inlines.Add(new System.Windows.Documents.Run("  " + note) { Foreground = K.Dim });
-        row.Children.Add(said.At(col: 1));
-        return row;
+        var bubble = new Border
+        {
+            Child = said, Padding = new Thickness(12, 6, 12, 7), Margin = new Thickness(mine ? 48 : 0, 0, mine ? 0 : 48, 6),
+            Background = mine ? K.AccentSoft : K.CardStrong, CornerRadius = mine ? new CornerRadius(14, 14, 4, 14) : new CornerRadius(14, 14, 14, 4),
+            HorizontalAlignment = mine ? HorizontalAlignment.Right : HorizontalAlignment.Left
+        };
+        // Sem os lados, quem ouve a tela precisa saber quem falou.
+        AutomationProperties.SetName(said, (mine ? "Você: " : "Orb: ") + text + (note.Length > 0 ? ". " + note : ""));
+        return bubble;
     }
 
     void SyncHelp(OrbService orb)

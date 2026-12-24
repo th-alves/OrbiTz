@@ -1,11 +1,12 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace OrbiTz;
 
 public enum OrbVerb
 {
-    Wake, Cancel, Brightness, Contrast, Volume, Again, Nudge, Glide, Stop, Mute, Unmute, Play, Pause, Next, Previous, NowPlaying,
+    Wake, Cancel, Dismiss, Brightness, Contrast, Volume, Again, Nudge, Glide, Stop, Mute, Unmute, Play, Pause, Next, Previous, NowPlaying,
     Timer, TimerStop, PomodoroStart, PomodoroStop, DndOn, DndOff, Open, Close, Settings, Launch, Routine, App, Search, Browse, Message,
     Water, Time, Date, Weather, Battery
 }
@@ -66,6 +67,8 @@ public sealed class OrbGrammar
         Add(new(OrbVerb.Close), "fechar a ilha", "recolher a ilha", "fecha a ilha");
         Add(new(OrbVerb.Settings), "abrir configurações", "abrir as configurações", "abre as configurações");
         Add(new(OrbVerb.Cancel), "cancelar", "deixa pra lá", "nada não", "esquece");
+        // Terminou a conversa. "Obrigado" e "valeu" ficam de fora: são texto comum de mensagem ditada.
+        Add(new(OrbVerb.Dismiss), "dispensar", "dispensado", "dispensa", "pode dispensar", "só isso", "é só isso", "era só isso", "só isso mesmo", "mais nada", "nada mais", "pode ir", "pode sair", "pode fechar");
         Add(new(OrbVerb.Message), "mandar mensagem", "manda uma mensagem", "escrever mensagem", "nova mensagem", "mandar mensagem no whatsapp", "mensagem no whatsapp");
         foreach (var id in modules)
             if (Sections.TryGetValue(id, out var names))
@@ -179,11 +182,13 @@ public sealed class OrbGrammar
 
     void Media()
     {
-        Add(new(OrbVerb.Pause), "pausar", "pausar a música", "pausa a música", "parar a música", "para a música");
-        Add(new(OrbVerb.Play), "tocar música", "tocar", "continuar a música", "continua a música", "dar play");
-        Add(new(OrbVerb.Next), "próxima", "próxima música", "pular música", "pula essa música");
-        Add(new(OrbVerb.Previous), "música anterior", "voltar música", "volta a música");
-        Add(new(OrbVerb.NowPlaying), "que música é essa", "o que está tocando", "qual é essa música");
+        Add(new(OrbVerb.Pause), "pausar", "pausar a música", "pausa a música", "parar a música", "para a música",
+            "pausar vídeo", "pausar o vídeo", "pausa o vídeo", "parar o vídeo", "para o vídeo");
+        Add(new(OrbVerb.Play), "tocar música", "tocar", "continuar a música", "continua a música", "dar play",
+            "continuar vídeo", "continuar o vídeo", "continua o vídeo", "dar play no vídeo");
+        Add(new(OrbVerb.Next), "próxima", "próxima música", "pular música", "pula essa música", "próximo vídeo", "pular vídeo", "pular o vídeo", "pula esse vídeo");
+        Add(new(OrbVerb.Previous), "música anterior", "voltar música", "volta a música", "vídeo anterior");
+        Add(new(OrbVerb.NowPlaying), "que música é essa", "o que está tocando", "qual é essa música", "que vídeo é esse", "qual é esse vídeo");
     }
 
     void Clocks()
@@ -264,9 +269,97 @@ public sealed class OrbGrammar
             string call = Plain(wake);
             if (said == call) return (true, new(OrbVerb.Wake));
             if (said.StartsWith(call + " ", StringComparison.Ordinal))
-                return _phrases.TryGetValue(said[(call.Length + 1)..], out var asked) ? (true, asked) : null;
+                return Find(said[(call.Length + 1)..]) is { } asked ? (true, asked) : null;
         }
-        return _phrases.TryGetValue(said, out var loose) ? (false, loose) : null;
+        return Find(said) is { } loose ? (false, loose) : null;
+    }
+
+    /// <summary>"Pause o vídeo" é "pausar o vídeo": quem escreve, e quem transcreve, usa o verbo de outro jeito.</summary>
+    static readonly Dictionary<string, string[]> Forms = new()
+    {
+        ["pause"] = ["pausar", "pausa"], ["pausa"] = ["pausar"], ["pare"] = ["parar", "para"], ["toque"] = ["tocar"], ["toca"] = ["tocar"],
+        ["continue"] = ["continuar", "continua"], ["pule"] = ["pular", "pula"], ["pula"] = ["pular"], ["volte"] = ["voltar", "volta"],
+        ["abra"] = ["abrir", "abre"], ["feche"] = ["fechar", "fecha"], ["recolha"] = ["recolher"], ["ligue"] = ["ligar", "liga"], ["desligue"] = ["desligar", "desliga"],
+        ["ative"] = ["ativar"], ["desative"] = ["desativar"], ["inicie"] = ["iniciar"], ["inicia"] = ["iniciar"], ["comece"] = ["comecar"], ["cancele"] = ["cancelar"], ["cancela"] = ["cancelar"],
+        ["silencie"] = ["silenciar"], ["silencia"] = ["silenciar"], ["tire"] = ["tirar"], ["abaixe"] = ["abaixar"], ["suba"] = ["subir"]
+    };
+
+    OrbCommand? Find(string said)
+    {
+        if (_phrases.TryGetValue(said, out var exact)) return exact;
+        int cut = said.IndexOf(' ');
+        if (Forms.TryGetValue(cut < 0 ? said : said[..cut], out var others))
+            foreach (var other in others)
+                if (_phrases.TryGetValue(cut < 0 ? other : other + said[cut..], out var same)) return same;
+        return null;
+    }
+
+    // ---------------- Vários pedidos numa frase ----------------
+
+    /// <summary>O que liga um pedido ao outro, ou só é educação.</summary>
+    static readonly HashSet<string> Glue = new() { "e", "depois", "tambem", "entao", "ai", "em seguida", "por favor" };
+    /// <summary>Completos sozinhos. "Mais", "para" ou uma mensagem no meio de uma frase podem ser parte dela.</summary>
+    static bool Joins(OrbCommand c) => c.Verb is not (OrbVerb.Wake or OrbVerb.Cancel or OrbVerb.Dismiss or OrbVerb.Stop or OrbVerb.Again or OrbVerb.Nudge or OrbVerb.Glide or OrbVerb.Message);
+
+    /// <summary>
+    /// "Pause o vídeo e abra o Spotify": cada pedido, na ordem. null = algum pedaço não está na lista; aí nenhum vale, para
+    /// não fazer só uma parte sem avisar.
+    /// </summary>
+    public IReadOnlyList<OrbCommand>? ResolveAll(string text)
+    {
+        var (words, starts) = Split(text);
+        string all = string.Join(' ', words);
+        int from = 0;
+        foreach (var call in Wakes.Concat(Calls).Select(Plain))
+            if (all.StartsWith(call + " ", StringComparison.Ordinal)) { from = call.Split(' ').Length; break; }
+        return Walk(words, starts, from);
+    }
+
+    /// <summary>A frase termina com um pedido da lista ("mande um oi para a Ana e abra o Spotify")?</summary>
+    public bool Trails(string text)
+    {
+        var (words, starts) = Split(text);
+        for (int i = 1; i < words.Count; i++)
+            if ((starts[i] || Skip(words, i) > i) && Walk(words, starts, i) != null) return true;
+        return false;
+    }
+
+    /// <summary>As palavras, e quais vêm logo depois de uma pontuação.</summary>
+    static (List<string> Words, List<bool> Starts) Split(string text)
+    {
+        var (words, starts) = (new List<string>(), new List<bool>());
+        foreach (var part in Regex.Split(text, @"[,;.!?\n]+"))
+        {
+            var said = Plain(part).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < said.Length; i++) { words.Add(said[i]); starts.Add(i == 0); }
+        }
+        return (words, starts);
+    }
+
+    static int Skip(List<string> words, int at)
+    {
+        while (at < words.Count)
+            if (Glue.Contains(words[at])) at++;
+            else if (at + 1 < words.Count && Glue.Contains(words[at] + " " + words[at + 1])) at += 2;
+            else break;
+        return at;
+    }
+
+    /// <summary>A frase mais comprida primeiro: "timer de um minuto e meio" não é "timer de um minuto" e mais alguma coisa.</summary>
+    List<OrbCommand>? Walk(List<string> words, List<bool> starts, int at)
+    {
+        at = Skip(words, at);
+        int end = at + 1;
+        while (end < words.Count && !starts[end]) end++;
+        for (; end > at && at < words.Count; end--)
+        {
+            int next = Skip(words, end);
+            if (next == end && end < words.Count && !starts[end]) continue;
+            if (Find(string.Join(' ', words.GetRange(at, end - at))) is not { } first || !Joins(first)) continue;
+            if (next >= words.Count) return new() { first };
+            if (Walk(words, starts, next) is { } rest) { rest.Insert(0, first); return rest; }
+        }
+        return null;
     }
 
     /// <summary>

@@ -14,7 +14,13 @@ namespace OrbiTz;
 public sealed record OrbProvider(string Id, string Name, string Url, string Model, string Voice, string Finder, string KeyPage);
 
 /// <summary>O que a IA devolveu: ações da lista da ilha, ou só um texto.</summary>
-public sealed record OrbAnswer(string Text, IReadOnlyList<OrbCommand> Commands);
+/// <param name="More">A resposta em texto que acompanha as ações ("pause o vídeo e me diga…").</param>
+/// <param name="Cut">A IA parou de responder no meio: pode haver mais ações no pedido.</param>
+public sealed record OrbAnswer(string Text, IReadOnlyList<OrbCommand> Commands, string More = "", bool Cut = false)
+{
+    /// <summary>As chamadas como vieram, para devolver à IA na pergunta seguinte.</summary>
+    internal IReadOnlyList<JsonNode> Calls { get; init; } = Array.Empty<JsonNode>();
+}
 
 /// <summary>
 /// A parte pura da IA do Orb: monta os pedidos e lê as respostas. A IA não executa nada: ela escolhe entre as ações
@@ -75,7 +81,7 @@ public static class OrbBrain
                 ["tela"] = OneOf("Qual tela. segunda = o monitor externo, também chamado de outro monitor ou monitor dois; notebook = a tela do próprio PC; padrao quando não disser", "padrao", "principal", "segunda", "notebook", "todas")
             }, "o_que"),
             Tool("som", "Liga ou desliga o som do PC.", new() { ["ligado"] = Of("boolean", "false silencia") }, "ligado"),
-            Tool("musica", "Controla a música que está tocando.", new() { ["acao"] = OneOf("Ação", "tocar", "pausar", "proxima", "anterior", "qual") }, "acao"),
+            Tool("musica", "Controla a música ou o vídeo que está tocando no PC, em qualquer player ou site (Spotify, YouTube, Netflix).", new() { ["acao"] = OneOf("Ação", "tocar", "pausar", "proxima", "anterior", "qual") }, "acao"),
             Tool("timer", "Inicia um timer.", new() { ["segundos"] = Of("integer", "Duração total em segundos, de 5 a 10800") }, "segundos"),
             Tool("cancelar_timer", "Cancela o timer.", new()),
             Tool("pomodoro", "Inicia ou pausa o pomodoro.", new() { ["ligar"] = Of("boolean", "true inicia") }, "ligar"),
@@ -108,7 +114,7 @@ public static class OrbBrain
 
     static string Rules(DateTime now, bool typed, bool unsure) =>
         "Você é o Orb, o assistente de uma pequena ilha no topo da tela do Windows. Seu nome se escreve Orb, nunca Orbe. " + (typed ? "O pedido foi digitado. " : "O pedido foi falado e transcrito, então pode ter palavras trocadas. ")
-        + "Se for uma ação, chame a ferramenta certa, sem comentar. Se precisar de um fato recente, chame pesquisar. "
+        + "Se for uma ação, chame a ferramenta certa, sem comentar. Se o pedido tiver várias ações, chame uma ferramenta para cada uma, na ordem, sem pular nenhuma. Se precisar de um fato recente, chame pesquisar. "
         + "Se for uma pergunta simples, responda em português do Brasil, em no máximo duas frases curtas, sem markdown. "
         + "Se pedirem uma lista, passos ou opções, responda só com ela: um item curto por linha, com \"- \" ou, se houver ordem, \"1. \", no máximo 8 linhas. "
         + "Ajuste o tom ao assunto: direto para tarefas, cuidadoso para saúde e problemas pessoais, leve para conversa. "
@@ -121,7 +127,8 @@ public static class OrbBrain
     /// <param name="before">As últimas trocas com esta mesma IA, para "e amanhã?" fazer sentido.</param>
     /// <param name="unsure">Ouvida sem o chamado, logo depois de uma resposta: pode não ser para o Orb.</param>
     /// <summary>O pedido à IA. Vai o texto da fala ou, se ela mesma ouve, o áudio. Nada mais do PC é enviado além da data e da hora.</summary>
-    internal static string AskBody(OrbProvider p, string? text, byte[]? wav, IReadOnlyList<string> sections, DateTime now, bool typed = false, IReadOnlyList<(string Said, string Answer)>? before = null, bool unsure = false)
+    internal static string AskBody(OrbProvider p, string? text, byte[]? wav, IReadOnlyList<string> sections, DateTime now, bool typed = false, IReadOnlyList<(string Said, string Answer)>? before = null, bool unsure = false,
+        IReadOnlyList<OrbAnswer>? steps = null)
     {
         JsonNode said = wav == null ? JsonValue.Create(text ?? "")! : new JsonArray
         {
@@ -135,6 +142,11 @@ public static class OrbBrain
             messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = answer });
         }
         messages.Add(new JsonObject { ["role"] = "user", ["content"] = said });
+        foreach (var step in steps ?? Array.Empty<OrbAnswer>())
+        {
+            messages.Add(new JsonObject { ["role"] = "assistant", ["content"] = "", ["tool_calls"] = new JsonArray(step.Calls.Select(c => (JsonNode?)c.DeepClone()).ToArray()) });
+            foreach (var call in step.Calls) messages.Add(new JsonObject { ["role"] = "tool", ["tool_call_id"] = (string?)call["id"], ["content"] = Next });
+        }
         var body = new JsonObject
         {
             ["model"] = p.Model,
@@ -145,6 +157,21 @@ public static class OrbBrain
         if (p.Id != "custom") body["reasoning_effort"] = "low";      // nem toda IA aceita o campo
         return body.ToJsonString();
     }
+
+    /// <summary>Quantas ações um pedido pode ter.</summary>
+    internal const int MostActions = 5;
+    const string Next = "Anotado. Se o pedido tem outra ação que você ainda não chamou, chame a próxima. Se tem uma pergunta sem resposta, responda. Se não falta nada, responda só \"" + NotMine + "\".";
+
+    static readonly Regex Joint = new(@"\b(?:e|depois|também|tamb[eé]m|então|em seguida)\b|[,;.!?\n]\s*\w", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    /// <summary>
+    /// Pode ter mais de um pedido? Há IAs que só chamam uma ferramenta por resposta (o modelo do Groq é assim), e aí é
+    /// preciso perguntar de novo. Um pedido simples não paga essa espera.
+    /// </summary>
+    internal static bool Several(string text) => Joint.IsMatch(text.Trim());
+
+    /// <summary>Uma ação ainda não pedida. A mesma pessoa não recebe duas mensagens por insistência da IA.</summary>
+    internal static bool Fresh(OrbCommand c, IReadOnlyList<OrbCommand> before) =>
+        !before.Any(b => b == c || c.Verb == OrbVerb.Message && b.Verb == OrbVerb.Message && OrbGrammar.Plain(b.Arg) == OrbGrammar.Plain(c.Arg));
 
     internal static string SearchBody(OrbProvider p, string question, DateTime now) => new JsonObject
     {
@@ -166,20 +193,24 @@ public static class OrbBrain
 
     // ---------------- Resposta ----------------
 
-    /// <summary>Lê a resposta. Ferramenta desconhecida ou com valor impossível é ignorada, e no máximo três são atendidas.</summary>
+    /// <summary>Lê a resposta. Ferramenta desconhecida ou com valor impossível é ignorada, e no máximo <see cref="MostActions"/> são atendidas.</summary>
     internal static OrbAnswer Read(string json, IReadOnlyDictionary<string, string> sections)
     {
         using var doc = JsonDocument.Parse(json);
         if (!doc.RootElement.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0
             || !choices[0].TryGetProperty("message", out var message)) return new("", Array.Empty<OrbCommand>());
         var commands = new List<OrbCommand>();
+        var raw = new List<JsonNode>();
         if (message.TryGetProperty("tool_calls", out var calls) && calls.ValueKind == JsonValueKind.Array)
             foreach (var call in calls.EnumerateArray())
             {
-                if (commands.Count == 3 || !call.TryGetProperty("function", out var f)) continue;
+                if (commands.Count == MostActions || !call.TryGetProperty("function", out var f)) continue;
+                var node = JsonNode.Parse(call.GetRawText())!;
+                node["id"] ??= "c" + raw.Count;
+                raw.Add(node);
                 if (Command(Str(f, "name"), Str(f, "arguments"), sections) is { } command) commands.Add(command);
             }
-        return new(Clean(Str(message, "content")), commands);
+        return new(Clean(Str(message, "content")), commands) { Calls = raw };
     }
 
     static string Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";

@@ -121,7 +121,7 @@ internal sealed class BannerCard : Grid, IFrameSink
         }
     }
     readonly Grid _face = new();
-    const double WordsAt = 75, WordsSide = 26;
+    const double WordsAt = 115, WordsSide = 26;
     readonly StackPanel _words = new() { Margin = new Thickness(WordsSide, WordsAt, WordsSide, 0), VerticalAlignment = VerticalAlignment.Top };
     readonly TranslateTransform _rise = new();
 
@@ -154,7 +154,7 @@ internal sealed class BannerCard : Grid, IFrameSink
         _hint.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         _words.Margin = new Thickness(WordsSide, text.Length > 0 ? WordsAt : WordsAt + 9, WordsSide, 0);
         double extra = text.Length > 0 && Width > 0 ? Lines(text, Math.Max(80, Width - 2 * WordsSide)) - Lines("A", 400) : 0;
-        Tall = Math.Clamp(Math.Ceiling(OrbGlow.FaceHigh + extra), OrbGlow.FaceHigh, Highest);
+        Tall = Math.Clamp(Math.Ceiling(OrbGlow.FaceHigh + extra), OrbGlow.FaceHigh, Highest + OrbGlow.FaceHigh - 126);
         Height = Tall;
         AutomationProperties.SetName(this, text.Length > 0 ? $"Orb. {title}. {text}" : "Orb. " + title);
         return other;

@@ -208,8 +208,9 @@ public sealed class OrbService
         try
         {
             if (await FollowAsync(text, true)) return;
-            if (WhatsApp.Read(text, Ai().Ready) is { } message) { await MessageAsync(message, true); return; }
+            if (ReadMessage(text, Ai().Ready) is { } message) { await MessageAsync(message, true); return; }
             if ((_grammar ??= Build()).Resolve(text) is { } hit) { await DoAsync(hit.Command); return; }
+            if (_grammar.ResolveAll(text) is { } all) { await AllAsync(all, true); return; }
             if (Ai().Ready) { await AskAsync(text, null); return; }
             Say("Ainda não entendo isso", "Com uma IA ligada na página \"E aí, Orb\" das Configurações, você pede do seu jeito. Há opções grátis.");
         }
@@ -221,7 +222,7 @@ public sealed class OrbService
     async Task DoAsync(OrbCommand asked)
     {
         if (asked.Verb is OrbVerb.Wake) { Say("Orb", "Oi! O que você quer fazer?"); return; }
-        if (asked.Verb is OrbVerb.Cancel or OrbVerb.Stop) { Say("Orb", "Tudo bem."); return; }
+        if (asked.Verb is OrbVerb.Cancel or OrbVerb.Dismiss or OrbVerb.Stop) { Say("Orb", "Tudo bem."); return; }
         if (OrbGrammar.Continue(asked, _last) is not { } command) { Say("Ajustar o quê?", "Escreva, por exemplo, \"diminuir o brilho\"."); return; }
         // Quem escreve não vai dizer "para": o ajuste contínuo vira um passo só.
         if (asked.Verb == OrbVerb.Glide) command = command with { By = Math.Sign(command.By) * 20 };
@@ -229,6 +230,41 @@ public sealed class OrbService
         if (command.Verb == OrbVerb.Message) { await MessageAsync(command, true); return; }
         var (title, text) = await DoAsync(() => Execute(command));
         Say(title, text);
+    }
+
+    /// <summary>
+    /// A mensagem pedida, sem IA. Se depois dela vem outro pedido ("… dizendo oi e abra o Spotify") e há uma IA, é ela quem
+    /// separa: senão ele iria escrito na mensagem.
+    /// </summary>
+    OrbCommand? ReadMessage(string text, bool ai) =>
+        WhatsApp.Read(text, ai) is { } message && !(ai && (_grammar ??= Build()).Trails(text)) ? message : null;
+
+    /// <summary>Vários pedidos da lista numa frase só, na ordem.</summary>
+    async Task AllAsync(IReadOnlyList<OrbCommand> asked, bool typed)
+    {
+        var replies = new List<(string, string)>();
+        foreach (var command in asked)
+        {
+            if (!typed && !Awake) return;       // desistiu no meio
+            if (command.Verb is OrbVerb.Brightness or OrbVerb.Contrast or OrbVerb.Volume) _last = command;
+            replies.Add(await PartAsync(command));
+        }
+        var (title, text) = Joined(replies);
+        Say(title, text);
+    }
+
+    /// <summary>Um pedido entre vários: se falhar, os outros seguem.</summary>
+    async Task<(string Title, string Text)> PartAsync(OrbCommand command)
+    {
+        try { return await DoAsync(() => Execute(command)); }
+        catch (Exception e) { Log.Write(e); return ("Não consegui fazer uma parte", ""); }
+    }
+
+    /// <summary>Uma resposta só para vários pedidos: os títulos, e a explicação apenas do que não deu certo.</summary>
+    internal static (string Title, string Text) Joined(IReadOnlyList<(string Title, string Text)> replies, string more = "")
+    {
+        var texts = replies.Where(r => replies.Count == 1 || r.Title.StartsWith("Não ", StringComparison.Ordinal)).Select(r => r.Text).Append(more);
+        return (string.Join(" · ", replies.Select(r => r.Title).Where(t => t.Length > 0).Distinct()), string.Join(" ", texts.Where(t => t.Length > 0)));
     }
 
     bool _doing;
@@ -245,7 +281,7 @@ public sealed class OrbService
     {
         if (Pending is not { } p) return false;
         Pending = null;
-        bool known = (_grammar ??= Build()).Resolve(text) is { } hit && (hit.Command.Verb is OrbVerb.Cancel || p.Text.Length > 0 || p.Who.Length == 0);
+        bool known = (_grammar ??= Build()).Resolve(text) is { } hit && (hit.Command.Verb is OrbVerb.Cancel or OrbVerb.Dismiss || p.Text.Length > 0 || p.Who.Length == 0);
         if (known || WhatsApp.Read(text, false) != null) return false;       // desistiu ou pediu outra coisa
         if (p.Options.Count > 0 && WhatsAppSearch.Choose(p.Options, text) is >= 0 and var i) await MessageAsync(new(OrbVerb.Message, Arg: p.Who, Text: p.Text, Formal: p.Formal), typed, p.Options[i]);
         else if (p.Who.Length == 0 || p.Options.Count > 0) await MessageAsync(new(OrbVerb.Message, Arg: text, Text: p.Text, Formal: p.Formal), typed);
@@ -266,7 +302,7 @@ public sealed class OrbService
         try
         {
             string about = p.Formal && !OrbText.WantsFormal(said) ? "uma mensagem formal: " + said : said;
-            var answer = await Ai().AskAsync(OrbBrain.Compose(about), null, new Dictionary<string, string>(), ask.Token, true);
+            var answer = await Ai().AskAsync(OrbBrain.Compose(about), null, new Dictionary<string, string>(), ask.Token, true, one: true);
             ask.Token.ThrowIfCancellationRequested();
             return answer.Commands.FirstOrDefault(c => c.Verb == OrbVerb.Message && c.Text.Length > 0) is { } done
                 ? plain with { Text = OrbText.Own(done.Text), Formal = plain.Formal || done.Formal } : plain;
@@ -383,7 +419,7 @@ public sealed class OrbService
         Abort();
         _awakeT.Stop();
         CloseEar();
-        Awake = _opening = false;
+        Awake = _opening = _leaving = false;
         _unsure = 0;
         if (Teaching) { Teaching = false; Ear.EndLesson(); _awakeT.Stop(); _teachT.Stop(); }
     }
@@ -581,7 +617,7 @@ public sealed class OrbService
     const int KnownPause = 1_200;
     /// <summary>O medidor dá o pico, umas três vezes o volume médio que o <see cref="SpeechGate"/> espera.</summary>
     const double PeakToLevel = .35;
-    const int MaxHeld = 3;
+    const int MaxHeld = OrbBrain.MostActions;
 
     readonly DispatcherTimer _earT = new() { Interval = TimeSpan.FromMilliseconds(50) };
     readonly List<(string Text, OrbCommand Command, double Ms)> _held = new();
@@ -606,6 +642,7 @@ public sealed class OrbService
     public double Drowsy => Attentive && Brief && !Speaking ? Math.Clamp((Environment.TickCount64 - _opened) / BriefWait.TotalMilliseconds, 0, 1) : 0;
     long _opened, _answeredAt;
     bool _lastWord;             // a resposta não convida a continuar
+    bool _leaving;              // dispensado com um pedido em andamento: termina, responde e sai
     /// <summary>A pessoa ainda está lendo (o mouse em cima do balão): a ilha responde.</summary>
     internal Func<bool> Reading = () => false;
 
@@ -636,10 +673,10 @@ public sealed class OrbService
         {
             if (Reading() && Environment.TickCount64 - _answeredAt < 30_000) { Wait(TimeSpan.FromSeconds(1)); return; }
             Unanswer();
-            if (Awake && Settings.Current.OrbFollow && !_lastWord && Listening)
+            if (Awake && Settings.Current.OrbFollow && !_lastWord && !_leaving && Listening)
             {
                 OpenEar(true);
-                Reply = ("Ouvindo", "Quer mais alguma coisa?");
+                Reply = ("Ouvindo", "Quer mais alguma coisa? Se não, diga \"dispensar\".");
                 Changed?.Invoke();
                 return;
             }
@@ -655,6 +692,7 @@ public sealed class OrbService
     {
         CloseEar();
         Attentive = true;
+        _leaving = false;
         Brief = brief;
         _ear = new(brief ? BriefLongest : SpeechGate.Longest);
         _opened = _earAt = Environment.TickCount64;
@@ -703,7 +741,9 @@ public sealed class OrbService
     }
 
     /// <summary>As frases guardadas são tudo o que foi dito? Então não é preciso perguntar à IA.</summary>
-    bool Covered => _ear.Span <= _held.Sum(h => h.Ms) + 700;
+    // A duração que o Windows informa pode incluir o que ele não entendeu ("pausar o vídeo" com "e abra o Spotify" atrás):
+    // vale o tempo que aquelas palavras levam.
+    bool Covered => _ear.Span <= _held.Sum(h => Math.Min(h.Ms, h.Text.Length * 70)) + 700;
 
     /// <summary>Uma frase da lista chegou do microfone. Com a pessoa ainda falando, fica guardada até ela terminar.</summary>
     internal void Catch(string text, SpeechRecognitionConfidence confidence, TimeSpan length)
@@ -720,6 +760,8 @@ public sealed class OrbService
             if (_ear.Span <= ms + 700) _ = HearAsync(text, confidence);
             return;
         }
+        // Dispensado: sai na hora, sem esperar o silêncio. No meio de outra fala, segue a ordem do que foi dito.
+        if (hit.Command.Verb == OrbVerb.Dismiss && _held.Count == 0 && _ear.Span <= ms + 700) { _ = HearAsync(text, confidence); return; }
         if (_held.Count < MaxHeld) _held.Add((text, hit.Command, ms));
     }
 
@@ -746,7 +788,7 @@ public sealed class OrbService
     {
         Heard = "";
         // Ninguém o chamou agora: o que ele não entendeu pode nem ser com ele.
-        if (Brief)
+        if (Brief || _leaving)
         {
             if (_turns.Count > 0 && _turns[^1].Title is "" or "Pensando") _turns.RemoveAt(_turns.Count - 1);
             Reply = ("", "");
@@ -913,14 +955,16 @@ public sealed class OrbService
         }
         _unsure = 0;
         if (hit.Command.Verb == OrbVerb.Wake) { Heard = ""; Attend("Pode falar"); return; }
+        // "Só isso" logo depois de um pedido não desiste dele, e muito menos de uma mensagem a caminho. Quem desiste é "cancelar".
+        if (hit.Command.Verb == OrbVerb.Dismiss && (Busy || _doing)) { _leaving = true; return; }
         CloseEar();
         Abort();
         Pending = null;
-        if (hit.Command.Verb != OrbVerb.Cancel) Learn();
+        if (hit.Command.Verb is not (OrbVerb.Cancel or OrbVerb.Dismiss)) Learn();
         Heard = text;
         bool gliding = _glide != null;
         StopGlide();
-        if (hit.Command.Verb == OrbVerb.Cancel || (hit.Command.Verb == OrbVerb.Stop && !gliding)) { Reply = ("", ""); Rest(); return; }
+        if (hit.Command.Verb is OrbVerb.Cancel or OrbVerb.Dismiss || (hit.Command.Verb == OrbVerb.Stop && !gliding)) { Reply = ("", ""); Rest(); return; }
         Awake = true;
         _opening = false;
         Wait(NextWait);
@@ -1040,46 +1084,54 @@ public sealed class OrbService
                 Heard = text;
                 _unsure = 0;
                 Changed?.Invoke();
-                if (Pending != null || WhatsApp.Read(text, true) != null)
+                if (Pending != null || ReadMessage(text, true) != null)
                 {
                     _ask = null;
                     if (await FollowAsync(text, false)) return;
-                    if (WhatsApp.Read(text, true) is { } message) { await MessageAsync(message, false); return; }
+                    if (ReadMessage(text, true) is { } message) { await MessageAsync(message, false); return; }
                     _ask = ask;
                 }
                 if ((_grammar ??= Build()).Resolve(text) != null) { _ask = null; await HearAsync(text, SpeechRecognitionConfidence.High); return; }
+                if (_grammar.ResolveAll(text) is { } all) { _ask = null; Learn(); StopGlide(); Wait(NextWait); await AllAsync(all, false); return; }
             }
             var sections = Modules.All.Where(m => Settings.Current.IsOn(m.Id)).ToDictionary(m => m.Title, m => m.Id);
             var answer = await ai.AskAsync(text, text == null ? wav : null, sections, ask.Token, typed, Recent(), unsure);
             if (!Current()) return;
             if (_heard.Length > 0 && _turns.Count > 0) _turns[^1].Answer = answer.Commands.Count > 0 ? "Feito." : answer.Text;
-            if (!typed) answer = new(answer.Text == OrbBrain.NotMine ? "" : OrbText.Own(answer.Text), answer.Commands.Select(c => c with { Text = OrbText.Own(c.Text) }).ToList());
+            if (!typed) answer = answer with { Text = answer.Text == OrbBrain.NotMine ? "" : OrbText.Own(answer.Text), More = OrbText.Own(answer.More), Commands = answer.Commands.Select(c => c with { Text = OrbText.Own(c.Text) }).ToList() };
             if (!typed && (answer.Commands.Count > 0 || answer.Text.Length > 0)) Learn();
             // "Abra o WhatsApp e mande…": mandar já abre, e abrir antes só o colocaria na frente.
             bool sends = answer.Commands.Any(c => c.Verb == OrbVerb.Message);
             var replies = new List<(string Title, string Text)>();
-            foreach (var command in answer.Commands)
+            string more = answer.Cut ? "Não consegui ver se faltou algo. Peça de novo o que não foi feito." : answer.More;
+            for (int i = 0; i < answer.Commands.Count; i++)
             {
+                var command = answer.Commands[i];
                 if (sends && command.Verb == OrbVerb.App && OrbGrammar.Plain(command.Arg).Contains("whats")) continue;
                 if (command.Verb == OrbVerb.Message)
                 {
                     // Daqui em diante quem manda é o envio, com o prazo dele.
                     ask.CancelAfter(Timeout.InfiniteTimeSpan);
                     replies.Add(await MessageAsync(command, typed));
+                    if (Pending != null)
+                    {
+                        // A pergunta fica na tela; o que não depende da resposta é feito agora.
+                        foreach (var rest in answer.Commands.Skip(i + 1).Where(c => c.Verb is not (OrbVerb.Message or OrbVerb.Search)))
+                            if (Current()) await PartAsync(rest);
+                    }
                     if (Pending != null) { if (Current()) _ask = null; Answered(); Changed?.Invoke(); return; }
                 }
-                else replies.Add(command.Verb == OrbVerb.Search ? await SearchAsync(ai, command, ask) : await Execute(command));
+                else replies.Add(command.Verb == OrbVerb.Search ? await SearchAsync(ai, command, ask) : answer.Commands.Count > 1 ? await PartAsync(command) : await Execute(command));
                 if (!Current()) return;
                 if (command.Verb is OrbVerb.Brightness or OrbVerb.Contrast or OrbVerb.Volume) _last = command;
             }
             // A mensagem já deu a resposta dela.
-            if (sends && replies.Count == 1) { _ask = null; Answered(); Changed?.Invoke(); return; }
+            if (sends && replies.Count == 1 && more.Length == 0) { _ask = null; Answered(); Changed?.Invoke(); return; }
             if (!typed && replies.Count == 0 && answer.Text.Length == 0) { _ask = null; Missed(); return; }
             reply = replies.Count switch
             {
                 0 => answer.Text.Length > 0 ? ("Orb", answer.Text) : ("Não entendi", "Pode repetir?"),
-                1 => replies[0],
-                _ => (string.Join(" · ", replies.Select(r => r.Title)), "")
+                _ => Joined(replies, more)
             };
         }
         catch (OrbAiException) when (!typed && text == null && spare is { Count: > 0 } && Current()) { _ask = null; await RunHeldAsync(spare); return; }

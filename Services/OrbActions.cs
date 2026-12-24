@@ -148,13 +148,25 @@ public static class OrbActions
     {
         var m = Svc.Media;
         if (!m.HasSession) return ("Nada tocando agora", "Abra um player primeiro.");
+        if (verb == OrbVerb.Next && !m.CanNext || verb == OrbVerb.Previous && !m.CanPrev)
+            return (m.Watching ? "Não dá para trocar este vídeo" : "Não dá para trocar esta música", "O player não oferece essa opção.");
         switch (verb)
         {
-            case OrbVerb.Play: if (!m.Playing) m.PlayPause(); return ("Tocando", m.Title);
-            case OrbVerb.Pause: if (m.Playing) m.PlayPause(); return ("Música pausada", m.Title);
-            case OrbVerb.Next: m.Next(); return ("Próxima música", "");
-            case OrbVerb.Previous: m.Prev(); return ("Música anterior", "");
-            default: return (m.Title, m.Artist);
+            case OrbVerb.Play: if (!m.Playing) m.PlayPause(); break;
+            case OrbVerb.Pause: if (m.Playing) m.PlayPause(); break;
+            case OrbVerb.Next: m.Next(); break;
+            case OrbVerb.Previous: m.Prev(); break;
         }
+        return Playing(verb, m.Watching, m.Title, m.Artist);
     }
+
+    /// <summary>A resposta, com o nome certo: vídeo não é música.</summary>
+    internal static (string Title, string Text) Playing(OrbVerb verb, bool video, string title, string artist) => verb switch
+    {
+        OrbVerb.Play => (video ? "Vídeo rodando" : "Tocando", title),
+        OrbVerb.Pause => (video ? "Vídeo pausado" : "Música pausada", title),
+        OrbVerb.Next => (video ? "Próximo vídeo" : "Próxima música", ""),
+        OrbVerb.Previous => (video ? "Vídeo anterior" : "Música anterior", ""),
+        _ => (title, artist)
+    };
 }

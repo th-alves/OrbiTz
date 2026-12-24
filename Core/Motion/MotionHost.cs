@@ -201,7 +201,7 @@ public static class MotionHost
         bool heavyFrame = !slowClock && fastSinks > 0 && frameP95Ms > 24;
         if (heavyWork || heavyFrame) return Math.Max(0.5, current - 0.25);
         bool lightWork = workP95Ms < 0.9;
-        bool lightFrame = slowClock || fastSinks == 0 || frameP95Ms < 15;
+        bool lightFrame = slowClock || fastSinks == 0 || frameP95Ms < 18.5;     // 60 Hz no ritmo certo dá 16,7
         if (lightWork && lightFrame && current < 1.0) return Math.Min(1.0, current + 0.25);
         return current;
     }
