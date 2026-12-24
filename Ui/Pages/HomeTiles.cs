@@ -87,6 +87,10 @@ internal abstract class HomeTile
         "sound" => new SoundTile(),
         "ambience" => new AmbienceTile(),
         "devices" => new DevicesTile(),
+        "mirror" => new MirrorTile(),
+        "inbox" => new InboxTile(),
+        "controls" => new ControlsTile(),
+        "monitors" => new MonitorsTile(),
         _ => null
     };
 }
@@ -233,7 +237,7 @@ internal sealed class CalendarTile : HomeTile
     {
         Rows = 1, Columns = 5, HorizontalAlignment = HorizontalAlignment.Right
     };
-    readonly TextBlock _next = K.T("Sem agenda hoje", 11, K.Dim), _sub = K.T("", 10, K.Muted);
+    readonly TextBlock _next = K.T("Sem agenda hoje", 11, K.Dim), _sub = K.T("", 10, K.Faint);
     readonly (TextBlock Weekday, TextBlock Number)[] _days = new (TextBlock, TextBlock)[5];
     DateTime _displayedDate;
 
@@ -362,10 +366,11 @@ internal sealed class WeatherTile : HomeTile
             Show(w.Temp, WeatherService.Label(w.Code), WeatherService.Icon(w.Code));
             return;
         }
-        var hint = K.T("O tempo precisa de uma localização.", 10.5, K.Dim);
+        bool off = !Settings.Current.WeatherOn;
+        var hint = K.T(off ? "O clima está desligado." : "Sem resposta do clima agora.", 10.5, K.Dim);
         hint.TextAlignment = TextAlignment.Center; hint.TextWrapping = TextWrapping.Wrap; hint.TextTrimming = TextTrimming.None;
         _body.Children.Add(hint);
-        var pick = AyaKit.Pill("Escolher local", () =>
+        var pick = AyaKit.Pill(off ? "Abrir ajustes" : "Conferir cidade", () =>
         {
             SettingsWindow.ShowSingle("integracoes").Activate();
         }, K.Sky, AyaKit.Soft(K.Sky), 28, 11, 12);
@@ -567,7 +572,7 @@ internal sealed class PomodoroTile : HomeTile
         pomo.SizeChanged += (_, e) =>
         {
             if (!e.WidthChanged) return;
-            _time.FontSize = e.NewSize.Width < 180 ? 15.2 : 20;
+            FitTime();
             bool compact = e.NewSize.Width < 172;
             ((TextBlock)_chipFoco.Content).Text = compact ? "F" : "Foco";
             ((TextBlock)_chipPausa.Content).Text = compact ? "P" : "Pausa";
@@ -577,6 +582,9 @@ internal sealed class PomodoroTile : HomeTile
         };
         View = pomo;
     }
+
+    /// <summary>Com hora ("1:00:00") o número precisa de mais largura para não encostar em Pausa.</summary>
+    void FitTime() => _time.FontSize = View.ActualWidth < (_time.Text.Length > 5 ? 215 : 180) ? 15.2 : 20;
 
     static Button Chip(string text, bool focus)
     {
@@ -606,6 +614,7 @@ internal sealed class PomodoroTile : HomeTile
         var pm = Svc.Focus.Pomo;
         if (_previewPhase.HasValue) return;
         _time.Text = K.Fmt(TimeSpan.FromSeconds(Math.Ceiling(Math.Max(0, pm.Remaining.TotalSeconds))));
+        if (View.ActualWidth > 0) FitTime();
         AutomationProperties.SetName(_time, $"{pm.PhaseLabel}, {_time.Text} restantes");
         bool focus = pm.Phase == FocusPhase.Focus;
         _chipFoco.Background = focus ? AyaKit.Soft(K.Orange) : K.CardStrong;
@@ -1087,7 +1096,7 @@ internal sealed class ShortcutsTile : HomeTile
     }
 
     // Mesma abertura da página Produtividade.
-    static void Run(ShortcutItem s)
+    internal static void Run(ShortcutItem s)
     {
         try { Process.Start(new ProcessStartInfo(s.Command, s.Args) { UseShellExecute = true }); }
         catch (Exception e) { Hub.Notify("Atalhos", "Não foi possível executar", s.Name + ": " + e.Message, false); }
@@ -1307,4 +1316,304 @@ internal sealed class DevicesTile : HomeTile
         BtKind.Pen => "pen-tool",
         _ => "bluetooth"
     };
+}
+
+/// <summary>Atalho para o Espelho. A câmera só liga na página dele, nunca aqui.</summary>
+internal sealed class MirrorTile : HomeTile
+{
+    public override string Id => "mirror";
+
+    public MirrorTile()
+    {
+        var face = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        var icon = Ico.Make("camera", 28, K.Violet, 1.6);
+        icon.HorizontalAlignment = HorizontalAlignment.Center;
+        face.Children.Add(icon);
+        face.Children.Add(Heading("Espelho").M(0, 6, 0, 0));
+        var open = new Button
+        {
+            Style = K.Ghost, Width = 96, Height = 96, Padding = new Thickness(0), Background = K.CardStrong, Tag = new CornerRadius(48),
+            Content = face, Cursor = Cursors.Hand, ToolTip = "Abrir Espelho",
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+        };
+        FK.Accessible(open, "Abrir Espelho");
+        Interaction.Press(open, 0.97);
+        open.Click += (_, _) => HomePage.Open("mirror");
+        View = open;
+    }
+}
+
+/// <summary>Último aviso recebido e quantos há guardados.</summary>
+internal sealed class InboxTile : HomeTile
+{
+    readonly TextBlock _source = K.T("", 10.5, K.Sky, true), _count = K.T("", 10.5, K.Faint);
+    readonly TextBlock _title = K.T("", 12, K.Fg, true), _text = K.T("", 11, K.Dim);
+
+    public override string Id => "inbox";
+
+    public InboxTile()
+    {
+        var head = K.Cols("*", "auto");
+        head.Children.Add(_source);
+        head.Children.Add(_count.At(col: 1));
+        _text.TextWrapping = TextWrapping.Wrap;
+        _text.TextTrimming = TextTrimming.CharacterEllipsis;
+        _text.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        _text.LineHeight = 15;
+        _text.MaxHeight = 30;
+        var open = AyaKit.Pill("Ver avisos", () => HomePage.Open("inbox"), K.Sky, AyaKit.Soft(K.Sky), 26, 11, 12);
+        open.HorizontalAlignment = HorizontalAlignment.Left;
+        var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        panel.Children.Add(head);
+        panel.Children.Add(_title.M(0, 4, 0, 0));
+        panel.Children.Add(_text.M(0, 2, 0, 0));
+        panel.Children.Add(open.M(0, 8, 0, 0));
+        View = panel;
+    }
+
+    protected override void OnStart() => Hub.Inbox.CollectionChanged += Arrived;
+    protected override void OnStop() => Hub.Inbox.CollectionChanged -= Arrived;
+    void Arrived(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => Update();
+
+    public override void Refresh()
+    {
+        var last = Hub.Inbox.OrderByDescending(i => i.Time).FirstOrDefault();
+        if (last == null) Show("Avisos", "", "Tudo em dia", "Nenhum aviso guardado");
+        else Show(last.Source, Hub.Inbox.Count == 1 ? "1 aviso" : $"{Hub.Inbox.Count} avisos", last.Title, last.Text);
+    }
+
+    public override void Preview()
+    {
+        Refresh();
+        if (Hub.Inbox.Count == 0) Show("Agenda", "2 avisos", "Reunião em 10 min", "Sala 2, das 15:00 às 16:00.");
+    }
+
+    void Show(string source, string count, string title, string text)
+    {
+        _source.Text = source;
+        _count.Text = count;
+        _title.Text = title;
+        _text.Text = text;
+    }
+}
+
+/// <summary>
+/// Brilho e contraste de cada tela, com um botão por monitor. Começa no secundário: é o que não tem tecla de brilho nem
+/// menu ao alcance. A tela de um notebook só tem brilho; o contraste existe nos monitores que respondem a DDC/CI.
+/// </summary>
+internal sealed class MonitorsTile : HomeTile
+{
+    readonly PillSlider _light = new PillSlider { Fill = K.Orange, Height = 18 }.Named("Brilho do monitor");
+    readonly PillSlider _contrast = new PillSlider { Fill = K.Violet, Height = 18 }.Named("Contraste do monitor");
+    readonly TextBlock _lightText = K.Num("", 11, K.Fg), _contrastText = K.Num("", 11, K.Fg);
+    readonly TextBlock _name = K.T("", 12, K.Fg, true), _role = K.T("", 11, K.Dim);
+    readonly StackPanel _screens = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+    readonly Grid _contrastLine;
+    DisplayDevice? _screen;
+    string? _built;
+    bool _own;
+
+    public override string Id => "monitors";
+
+    public MonitorsTile()
+    {
+        _light.Changed += v => Send(v, _lightText, d => Svc.Brightness.SetBrightness(d, Level(v, d.Min, d.Max)));
+        _contrast.Changed += v => Send(v, _contrastText, d => Svc.Brightness.SetContrast(d, Level(v, d.CMin, d.CMax)));
+        _name.TextTrimming = _role.TextTrimming = TextTrimming.CharacterEllipsis;
+        var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        words.Children.Add(_name);
+        words.Children.Add(_role);
+        var head = K.Cols("*", "auto");
+        head.Children.Add(words);
+        head.Children.Add(_screens.At(col: 1).M(6, 0, 0, 0));
+        var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        panel.Children.Add(head);
+        panel.Children.Add(ControlsTile.Line("sun", _light, _lightText).M(0, 10, 0, 0));
+        panel.Children.Add(_contrastLine = ControlsTile.Line("contrast", _contrast, _contrastText).M(0, 8, 0, 0));
+        View = panel;
+    }
+
+    static uint Level(double v, uint min, uint max) => (uint)Math.Round(min + v * (max - min));
+    static double Share(uint cur, uint min, uint max) => max > min ? Math.Clamp((cur - (double)min) / (max - min), 0, 1) : 0;
+
+    void Send(double v, TextBlock text, Action<DisplayDevice> set)
+    {
+        if (_screen is not { } d) return;
+        _own = true;                        // o próprio aviso não pode reposicionar a barra embaixo do mouse
+        try { set(d); }
+        finally { _own = false; }
+        text.Text = $"{v * 100:0}%";
+    }
+
+    protected override void OnStart()
+    {
+        Svc.Brightness.Changed += OnScreens;
+        _ = Svc.Brightness.EnsureAsync();
+    }
+
+    protected override void OnStop() => Svc.Brightness.Changed -= OnScreens;
+
+    void OnScreens() { if (!_own) Update(); }
+
+    public override void Refresh() => Show(Svc.Brightness.Devices.Where(d => d.Max > d.Min).ToList());
+
+    void Show(List<DisplayDevice> screens)
+    {
+        _screen = DisplayDevice.Pick(screens, Settings.Current.HomeMonitor);
+        BuildScreens(screens);
+        _name.Text = _screen?.Name ?? "Monitores";
+        _name.ToolTip = _screen?.Name;
+        _role.Text = _screen == null ? "Nenhuma tela ajustável" : _screen.Primary ? "Principal" : screens.Count > 1 ? "Secundário" : "Monitor";
+        Line(_light, _lightText, _screen != null, _screen is { } s ? Share(s.Cur, s.Min, s.Max) : 0);
+        _light.ToolTip = _screen != null ? null : "Este monitor não deixa o app mudar o brilho. Confira se o DDC/CI está ligado no menu dele";
+        bool contrast = _screen is { HasContrast: true };
+        Line(_contrast, _contrastText, contrast, contrast ? Share(_screen!.CCur, _screen.CMin, _screen.CMax) : 0);
+        _contrastLine.ToolTip = contrast ? null : _screen is { IsInternal: true } ? "A tela do notebook não tem ajuste de contraste" : "Este monitor não oferece contraste por software";
+    }
+
+    static void Line(PillSlider bar, TextBlock text, bool on, double value)
+    {
+        bar.Value = value;
+        bar.IsEnabled = on;
+        bar.Opacity = on ? 1 : 0.4;
+        text.Text = on ? $"{value * 100:0}%" : "—";
+    }
+
+    /// <summary>Um botão por tela (até três; com uma só não há o que escolher).</summary>
+    void BuildScreens(List<DisplayDevice> screens)
+    {
+        string now = string.Join("|", screens.Select(d => d.Key + d.Name)) + ">" + _screen?.Key;
+        if (now == _built) return;
+        _built = now;
+        _screens.Children.Clear();
+        if (screens.Count < 2) return;
+        foreach (var d in screens.Take(3))
+        {
+            bool on = ReferenceEquals(d, _screen);
+            string key = d.Key;
+            var b = AyaKit.Circle(d.IsInternal ? "laptop" : "monitor", "Ajustar " + d.Name, () =>
+            {
+                Settings.Current.HomeMonitor = key;
+                Settings.Save();
+                Update();
+            }, 26, on ? AyaKit.Soft(K.Violet) : K.CardStrong, on ? K.Violet : K.Dim, 14);
+            _screens.Children.Add(b.M(_screens.Children.Count == 0 ? 0 : 6, 0, 0, 0));
+        }
+    }
+
+    public override void Preview()
+    {
+        var real = Svc.Brightness.Devices.Where(d => d.Max > d.Min).ToList();
+        Show(real.Count > 0 ? real : new()
+        {
+            new DisplayDevice { Name = "Principal", Key = "p1", IsInternal = true, Primary = true, Max = 100, Cur = 80 },
+            new DisplayDevice { Name = "Monitor 2", Key = "p2", Max = 100, Cur = 45, HasContrast = true, CMax = 100, CCur = 60 }
+        });
+    }
+}
+
+/// <summary>Volume, brilho e Não perturbar no mesmo lugar.</summary>
+internal sealed class ControlsTile : HomeTile
+{
+    readonly PillSlider _volume = new PillSlider { Fill = K.AccentGradient, Height = 18 }.Named("Volume do sistema");
+    readonly PillSlider _light = new PillSlider { Fill = K.Orange, Height = 18 }.Named("Brilho da tela");
+    readonly TextBlock _volumeText = K.Num("", 11, K.Fg), _lightText = K.Num("", 11, K.Fg);
+    readonly Button _mute, _dnd;
+    DisplayDevice? _screen;
+    (bool Muted, bool Quiet)? _shown;
+    bool _own;
+
+    public override string Id => "controls";
+
+    public ControlsTile()
+    {
+        _volume.Changed += v => { Svc.Audio.Volume = (float)v; _volumeText.Text = $"{v * 100:0}%"; };
+        _light.Changed += v =>
+        {
+            if (_screen is not { } d) return;
+            _own = true;                    // o próprio aviso não pode reposicionar a barra embaixo do mouse
+            try { Svc.Brightness.SetBrightness(d, (uint)Math.Round(d.Min + v * (d.Max - d.Min))); }
+            finally { _own = false; }
+            _lightText.Text = $"{v * 100:0}%";
+        };
+        _mute = AyaKit.Circle("volume", "Silenciar", () => { Svc.Audio.Muted = !Svc.Audio.Muted; Update(); }, 30, K.CardStrong, K.Fg, 15);
+        _dnd = AyaKit.Circle("bell", "Ativar Não perturbar", () =>
+        {
+            Settings.Current.ManualDnd = !Settings.Current.ManualDnd;
+            Settings.Save();
+            Hub.EvaluateDnd();
+            Update();
+        }, 30, K.CardStrong, K.Fg, 15);
+        var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        panel.Children.Add(Line("volume", _volume, _volumeText));
+        panel.Children.Add(Line("sun", _light, _lightText).M(0, 6, 0, 0));
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        buttons.Children.Add(_mute);
+        buttons.Children.Add(_dnd.M(10, 0, 0, 0));
+        panel.Children.Add(buttons.M(0, 10, 0, 0));
+        View = panel;
+    }
+
+    internal static Grid Line(string icon, PillSlider bar, TextBlock value)
+    {
+        var line = K.Cols("auto", "*", "34");
+        line.Children.Add(Ico.Make(icon, 14, K.Dim, 1.8).Vc());
+        line.Children.Add(bar.M(8, 0, 4, 0).Vc().At(col: 1));
+        value.HorizontalAlignment = HorizontalAlignment.Right;
+        line.Children.Add(value.Vc().At(col: 2));
+        return line;
+    }
+
+    protected override void OnStart()
+    {
+        Svc.Audio.VolumeChanged += Update;
+        Settings.Changed += Update;
+        Svc.Brightness.Changed += OnScreens;
+        _ = Svc.Brightness.EnsureAsync();
+    }
+
+    protected override void OnStop()
+    {
+        Svc.Audio.VolumeChanged -= Update;
+        Settings.Changed -= Update;
+        Svc.Brightness.Changed -= OnScreens;
+    }
+
+    void OnScreens() { if (!_own) Update(); }
+
+    public override void Refresh()
+    {
+        double v = Svc.Audio.Volume;
+        _volume.Value = v;
+        _volumeText.Text = $"{v * 100:0}%";
+        _screen = Svc.Brightness.Devices.FirstOrDefault(d => d.Max > d.Min);
+        double light = _screen is { } s ? (s.Cur - (double)s.Min) / (s.Max - s.Min) : 0;
+        _light.Value = light;
+        _light.IsEnabled = _screen != null;
+        _light.Opacity = _screen != null ? 1 : 0.4;
+        _light.ToolTip = _screen != null ? null : "Esta tela não deixa o app mudar o brilho";
+        _lightText.Text = _screen != null ? $"{light * 100:0}%" : "—";
+        var state = (Svc.Audio.Muted, Settings.Current.ManualDnd);
+        if (_shown == state) return;
+        _shown = state;
+        Paint(_mute, state.Muted ? "volume-off" : "volume", state.Muted, K.Red, state.Muted ? "Ativar som" : "Silenciar");
+        Paint(_dnd, "bell", state.ManualDnd, K.Violet, state.ManualDnd ? "Desativar Não perturbar" : "Ativar Não perturbar");
+    }
+
+    public override void Preview()
+    {
+        Refresh();
+        if (_screen != null) return;
+        _light.Value = 0.7;
+        _light.Opacity = 1;
+        _lightText.Text = "70%";
+    }
+
+    static void Paint(Button button, string icon, bool on, Brush ink, string name)
+    {
+        button.Content = Ico.Make(icon, 15, on ? ink : K.Fg, 1.8);
+        button.Background = on ? AyaKit.Soft(ink) : K.CardStrong;
+        button.ToolTip = name;
+        AutomationProperties.SetName(button, name);
+    }
 }

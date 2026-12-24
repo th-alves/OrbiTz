@@ -95,10 +95,22 @@ public sealed class MediaService
     public Task StartAsync()
     {
         if (_stopped) return Task.CompletedTask;
+        if (!_started) { _covers = Settings.Current.VideoCoversOn; Settings.Changed += OnSettings; }
         _started = true;   // pedido de início: libera o supervisor a reiniciar (antes do Start não há o que reiniciar)
         // A inicialização e os reinícios do supervisor partem do mesmo Dispatcher.
         if (_startTask is { IsCompleted: false }) return _startTask;
         return _startTask = StartCoreAsync();
+    }
+
+    bool _covers;
+    /// <summary>Ligar ou desligar as capas de vídeo vale para o que já está tocando.</summary>
+    void OnSettings()
+    {
+        if (_covers == Settings.Current.VideoCoversOn) return;
+        _covers = !_covers;
+        if (_s == null || !YouTubeArt.IsBrowser(AppId)) return;
+        _coverKey = default;
+        _ = RefreshAsync();
     }
 
     async Task StartCoreAsync()
@@ -126,6 +138,7 @@ public sealed class MediaService
     {
         if (!_started || _stopped) return;
         _stopped = true;
+        Settings.Changed -= OnSettings;
         try { _lifetime.Cancel(); } catch (Exception e) { Log.Write(e); }
         InvalidateRefresh();
         if (_debT != null)

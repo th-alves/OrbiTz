@@ -12,6 +12,8 @@ public sealed partial class IslandWindow
     const double TrayRadius = 28, TrayMinHeight = 160, TrayFoot = 10, TrayRise = 14;
     // Folga embaixo do painel dentro do canvas: o halo do Flutuante precisa dela (ShadowBlur + ShadowDepth).
     const double TrayHaloRoom = ShadowBlur + ShadowDepth + 5;
+    /// <summary>Altura mínima da ilha em edição: os widgets viram cartões e continuam do tamanho que têm fora dela (196).</summary>
+    const double EditHeight = 232;
 
     readonly Grid _trayHost = new()
     {
@@ -19,7 +21,7 @@ public sealed partial class IslandWindow
         Visibility = Visibility.Collapsed, Opacity = 0, IsHitTestVisible = false
     };
     readonly Grid _trayStage = new() { IsHitTestVisible = false };      // vidro, tom e borda do painel
-    readonly Border _trayBody = new();
+    readonly Border _trayBody = new() { VerticalAlignment = VerticalAlignment.Top };
     readonly TranslateTransform _trayShift = new();
     readonly Image _trayBackdrop = new() { Stretch = Stretch.Fill };
     readonly Shapes.Rectangle _trayTint = new(), _traySheen = new() { VerticalAlignment = VerticalAlignment.Top },
@@ -34,10 +36,15 @@ public sealed partial class IslandWindow
     bool _trayPushed;             // a ilha subiu para o painel caber; volta ao lugar no fim
     Rect _trayRect;               // no canvas, em DIP
     double _trayRoom;             // altura de canvas que o painel pede
+    double _trayFull;             // altura com todos os widgets: a do vidro e a do canvas, que não mudam com o filtro
+    double _trayGoal;             // altura para onde o filtro levou o painel
+    bool _trayResizing;           // indo para _trayGoal: sem halo até chegar
+    readonly Spring _trayH = new Spring(0).Tune(0.3, 2);
+    MotionLoop? _trayLoop;
     double _photoTray;            // quanto da foto do vidro é do painel (a foto velha não estica até a próxima)
 
     /// <summary>Quanto o painel acrescenta à altura da ilha, com o vão.</summary>
-    double TraySpan => _trayOn ? RailGap + _trayRect.Height : 0;
+    double TraySpan => _trayOn ? RailGap + _trayFull : 0;
 
     void InitTray()
     {
@@ -47,6 +54,9 @@ public sealed partial class IslandWindow
         _trayInner.Stroke = InnerRimBrush;
         var stage = _trayStage;
         stage.Clip = _trayClip;
+        _trayBody.Clip = _trayClip;
+        _trayLoop = new MotionLoop(TrayFrame);
+        _trayLoop.Add(_trayH);
         foreach (var layer in new UIElement[] { photo, _trayTint, _traySheen, _trayGrain, _trayOutline, _trayInner })
             stage.Children.Add(layer);
         _trayHost.Children.Add(stage);
@@ -60,7 +70,11 @@ public sealed partial class IslandWindow
     internal void SyncTray()
     {
         if (!_closed && _st == St.Expanded && CurrentPage() is HomePage { TrayView: { } view } home) OpenTray(home, view);
-        else CloseTray();
+        else
+        {
+            CloseTray();
+            WantHeight("home", 0);
+        }
     }
 
     bool TrayMotion => S.Animate && !SystemMotion.Snap && !RenderOnly && IsVisible;
@@ -70,6 +84,7 @@ public sealed partial class IslandWindow
         bool fresh = !_trayOn;
         if (_trayBody.Child != view) { ReleaseTrayContent(); _trayBody.Child = view; }
         _trayPage = home;
+        WantHeight("home", EditHeight);     // antes do painel: o lugar dele é embaixo da ilha já crescida
         _trayOn = true; _trayLeaving = false; _trayRested = false;
         _trayHost.Visibility = Visibility.Visible;
         _trayHost.IsHitTestVisible = true;
@@ -92,7 +107,7 @@ public sealed partial class IslandWindow
 
     void RestTray()
     {
-        if (!_trayOn || _trayLeaving || _trayRested) return;
+        if (!_trayOn || _trayLeaving || _trayRested || _trayResizing) return;
         _trayRested = true;
         SyncShadowWindow(true);
     }
@@ -100,6 +115,7 @@ public sealed partial class IslandWindow
     void CloseTray()
     {
         if (!_trayOn || _trayLeaving) return;
+        EndTrayResize();
         _trayLeaving = true; _trayRested = false;
         _trayHost.IsHitTestVisible = false;
         if (!TrayMotion || (_st == St.Collapsed && S.CollapseSpeed == CollapseMode.Instant)) { DropTray(); return; }
@@ -142,23 +158,29 @@ public sealed partial class IslandWindow
     {
         if (!_trayOn || _trayLeaving || _trayPage is not { } home) return;
         double width = PageWidth - 2 * Ear, top = BodyTop + PageHeight + RailGap;
-        double height = Math.Ceiling(home.TrayHeight(width));
+        double height = Math.Ceiling(home.TrayHeight(width)), full = Math.Ceiling(home.TrayFullHeight(width));
         double dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         // O monitor é o do corpo da ilha, não o da janela: com o canvas alto, a maior parte dela pode estar no monitor de baixo.
         var screen = RenderOnly || _hwnd == IntPtr.Zero || !Native.GetWindowRect(_hwnd, out var at) ? null
             : System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point((at.Left + at.Right) / 2, at.Top + (int)((BodyTop + PageHeight / 2) * dpi)));
         if (screen != null)
-            height = Math.Max(TrayMinHeight, Math.Min(height, Math.Floor((screen.WorkingArea.Bottom - screen.Bounds.Top) / dpi - top - TrayFoot)));
-        _trayRoom = top + height + TrayHaloRoom;
+            full = Math.Max(TrayMinHeight, Math.Min(full, Math.Floor((screen.WorkingArea.Bottom - screen.Bounds.Top) / dpi - top - TrayFoot)));
+        height = Math.Min(height, full);
+        bool resizing = _trayResizing;
+        _trayResizing = false;
+        _trayLoop?.Stop();
+        _trayFull = full; _trayGoal = height;
+        _trayH.Snap(height);
+        _trayRoom = top + full + TrayHaloRoom;
         ResizeCanvas();
         _trayRect = new Rect((CanvasWidth - PageWidth) / 2 + Ear, top, width, height);
-        _trayHost.Width = width; _trayHost.Height = height;
+        _trayHost.Width = width; _trayHost.Height = _trayBody.Height = height;
         _trayHost.Margin = new Thickness(_trayRect.Left, top, 0, 0);
         _trayClip.Rect = new Rect(0, 0, width, height);
         if (screen != null && Native.GetWindowRect(_hwnd, out var rc))
         {
             // Ilha solta na parte de baixo da tela: sobe o que faltar para o painel caber.
-            int over = rc.Top + (int)Math.Ceiling((top + height) * dpi) - screen.WorkingArea.Bottom;
+            int over = rc.Top + (int)Math.Ceiling((top + full) * dpi) - screen.WorkingArea.Bottom;
             if (over > 0)
             {
                 _trayPushed = true;
@@ -171,6 +193,48 @@ public sealed partial class IslandWindow
         UpdateRegion();
         SyncShadowWindow(true);
         QueueGlassCapture();
+        if (resizing) RestTray();                  // a chegada que ligaria o halo foi interrompida aqui
+    }
+
+    /// <summary>
+    /// O filtro mudou: a altura vai até a do conteúdo novo. Só o recorte anda a cada quadro; o conteúdo e a região trocam
+    /// uma vez (a região vale a maior das duas até o fim), e o canvas e a foto do vidro já são os da altura cheia.
+    /// </summary>
+    internal void ResizeTray()
+    {
+        if (!_trayOn || _trayLeaving || _trayPage is not { } home) return;
+        if (!TrayMotion) { PlaceTray(); return; }
+        double goal = Math.Min(Math.Ceiling(home.TrayHeight(_trayRect.Width)), _trayFull);
+        if (Math.Abs(goal - _trayGoal) < 1) return;
+        _trayGoal = goal;
+        _trayResizing = true; _trayRested = false;
+        _trayRect.Height = Math.Max(_trayRect.Height, goal);
+        _trayHost.Height = _trayRect.Height;
+        _trayBody.Height = goal;
+        UpdateRegion();
+        SyncShadowWindow(true);
+        _trayH.To(goal, 0, Tz.Springs.Form);
+        _trayLoop?.Kick();
+    }
+
+    void TrayFrame()
+    {
+        // O balanço da mola não pode passar da região, que é o que o Windows deixa aparecer.
+        _trayClip.Rect = new Rect(0, 0, _trayRect.Width, Math.Clamp(_trayH.Value, 1, _trayRect.Height));
+        if (!_trayH.Settled) return;
+        EndTrayResize();
+        RestTray();
+    }
+
+    void EndTrayResize()
+    {
+        if (!_trayResizing) return;
+        _trayResizing = false;
+        _trayLoop?.Stop();
+        _trayH.Snap(_trayGoal);
+        _trayRect.Height = _trayHost.Height = _trayGoal;
+        _trayClip.Rect = new Rect(0, 0, _trayRect.Width, _trayGoal);
+        UpdateRegion();
     }
 
     /// <summary>A foto é a da ilha, no mesmo lugar da tela: começa GlassPad à esquerda do corpo e no topo dele.</summary>

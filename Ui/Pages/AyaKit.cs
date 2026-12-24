@@ -160,11 +160,12 @@ public sealed class AyaHeader : Grid
         ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         _title = K.T(title, K.CompactTitleSize, K.Fg, true);
-        // A marca é a entrada das Configurações. O alvo tem 26 e a margem devolve o desenho ao lugar que ele tinha sozinho.
+        // Engrenagem, e não a marca do OrbiTz: um logotipo ali não dizia que abre as Configurações. O alvo tem 26 e a margem
+        // devolve o desenho ao lugar que ele tinha sozinho.
         var brand = new Button
         {
             Style = K.Ghost, Width = 26, Height = 26, Padding = new Thickness(0), Tag = new CornerRadius(8),
-            Margin = new Thickness(-3, 0, -3, 0), Cursor = Cursors.Hand, Content = SettingsWindow.LogoMark(20, 5),
+            Margin = new Thickness(-3, 0, -3, 0), Cursor = Cursors.Hand, Content = Ico.Make("gear", 18, K.Fg, 1.7),
             ToolTip = "Abrir configurações"
         };
         FK.Accessible(brand, "Abrir configurações");
@@ -242,7 +243,19 @@ public sealed class AyaHeader : Grid
     {
         if (_edit == null) return;
         _editing = on;
-        _edit.Content = Ico.Make(on ? "check" : "pen", 14, on ? K.Accent : K.Faint, 1.8);
+        var icon = Ico.Make(on ? "check" : "pen", 14, on ? K.Accent : K.Faint, 1.8);
+        // Em edição o lápis vira um botão com nome: é a saída, e precisa ser achada sem procurar.
+        if (on)
+        {
+            var face = new StackPanel { Orientation = Orientation.Horizontal };
+            face.Children.Add(icon.Vc());
+            face.Children.Add(K.Lbl("Concluir", 11.5, K.Accent, true).M(6, 0, 0, 0));
+            _edit.Content = face;
+        }
+        else _edit.Content = icon;
+        _edit.Width = on ? double.NaN : 26;
+        _edit.Padding = on ? new Thickness(10, 0, 12, 0) : new Thickness(0);
+        _edit.Background = on ? K.AccentSoft : Brushes.Transparent;
         string name = on ? "Concluir edição" : "Editar widgets do Início";
         // A dica só ensina o atalho quando ele está valendo (outro programa pode ter ficado com a combinação).
         _edit.ToolTip = Hotkeys.StateOf(Hotkeys.Toggle) == HotkeyState.Active ? $"{name} ({Settings.Current.ToggleHotkey.Replace("Space", "Espaço")})" : name;

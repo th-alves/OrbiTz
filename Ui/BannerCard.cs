@@ -10,7 +10,7 @@ namespace OrbiTz;
 /// </summary>
 internal sealed class BannerCard : Grid, IFrameSink
 {
-    public const double High = 84;
+    public const double High = 84, Highest = 214;
     const double Side = 18, BadgeSize = 46, BadgeRadius = 15, ChipSize = 28;
 
     readonly TextBlock _source = K.T("", 11, K.Dim, true), _title = K.T("", 14.4, K.Fg, true), _text = K.T("", 12, K.Dim);
@@ -29,6 +29,10 @@ internal sealed class BannerCard : Grid, IFrameSink
     BannerInk _ink = BannerInk.For(((SolidColorBrush)K.Accent).Color);
     double _time = BannerIntro.Total, _left = 1, _opacity = -1;
     bool _moving, _quiet;
+
+    /// <summary>Altura deste aviso: a de sempre, ou mais quando o Orb responde com um texto longo.</summary>
+    public double Tall { get; private set; } = High;
+    readonly TextBlock _ruler = K.T("", 12);
 
     /// <summary>Onda, clarão, gota e faíscas: atrás do conteúdo.</summary>
     public FrameworkElement Back { get; }
@@ -91,17 +95,92 @@ internal sealed class BannerCard : Grid, IFrameSink
             "Água" => Of(K.Sky),
             "Agenda" or "Tarefas" => Of(K.Violet),
             "Foco" or "Timer" => Of(K.Orange),
+            "Orb" => Of(K.Accent),
             _ => Of(important ? K.Orange : K.Accent)
         };
     }
 
+    // ---------------- O Orb ouvindo ----------------
+
+    /// <summary>Os olhos do Orb (<see cref="OrbGlow.Face"/>).</summary>
+    public FrameworkElement? Face
+    {
+        set
+        {
+            _face.Children.Insert(0, value!);
+            _face.Visibility = Visibility.Collapsed;
+            _title2.HorizontalAlignment = _hint.HorizontalAlignment = HorizontalAlignment.Center;
+            _title2.TextAlignment = _hint.TextAlignment = TextAlignment.Center;
+            _hint.Margin = new Thickness(0, 2, 0, 0);
+            _hint.TextWrapping = TextWrapping.Wrap;
+            _words.Children.Add(_title2); _words.Children.Add(_hint);
+            _words.RenderTransform = _rise;
+            _face.Children.Add(_words);
+            SetColumnSpan(_face, 3);
+            Children.Add(_face);
+        }
+    }
+    readonly Grid _face = new();
+    const double WordsAt = 75, WordsSide = 26;
+    readonly StackPanel _words = new() { Margin = new Thickness(WordsSide, WordsAt, WordsSide, 0), VerticalAlignment = VerticalAlignment.Top };
+    readonly TranslateTransform _rise = new();
+
+    /// <summary>Quanto a legenda já apareceu (0 a 1): na chegada do Orb ela vem depois dos olhos.</summary>
+    public void Words(double shown)
+    {
+        if (_words.Opacity == shown) return;
+        _words.Opacity = shown;
+        _rise.Y = 9 * (1 - shown) * (1 - shown);
+    }
+    readonly TextBlock _title2 = K.T("", 14, K.Fg, true), _hint = K.T("", 12, K.Dim);
+    bool _facing;
+
+    /// <summary>Troca o conteúdo pelos olhos: sem ícone, sem seta e sem contagem no contorno.</summary>
+    public void Listen() => Swap(true);
+    /// <summary>Mostrando os olhos.</summary>
+    public bool Facing => _facing;
+
+    /// <summary>
+    /// O que o Orb está fazendo ou respondeu, embaixo dos olhos. O balão cresce com o texto. Devolve true quando é outro
+    /// assunto, e não só o número de uma contagem que andou.
+    /// </summary>
+    public bool Caption(string title, string text)
+    {
+        static string Still(string s) => string.Concat(s.Where(c => !char.IsDigit(c)));
+        bool other = Still(_title2.Text) != Still(title) || _hint.Text != text;
+        _title2.Text = title; _hint.Text = text;
+        _title2.TextTrimming = _hint.TextTrimming = TextTrimming.CharacterEllipsis;
+        _hint.TextAlignment = text.Contains('\n') ? TextAlignment.Left : TextAlignment.Center;      // uma lista se lê pela esquerda
+        _hint.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        _words.Margin = new Thickness(WordsSide, text.Length > 0 ? WordsAt : WordsAt + 9, WordsSide, 0);
+        double extra = text.Length > 0 && Width > 0 ? Lines(text, Math.Max(80, Width - 2 * WordsSide)) - Lines("A", 400) : 0;
+        Tall = Math.Clamp(Math.Ceiling(OrbGlow.FaceHigh + extra), OrbGlow.FaceHigh, Highest);
+        Height = Tall;
+        AutomationProperties.SetName(this, text.Length > 0 ? $"Orb. {title}. {text}" : "Orb. " + title);
+        return other;
+    }
+
+    void Swap(bool facing)
+    {
+        if (_facing == facing) return;
+        _facing = facing;
+        _face.Visibility = facing ? Visibility.Visible : Visibility.Collapsed;
+        foreach (UIElement child in Children)
+            if (child != _face) child.Visibility = facing ? Visibility.Collapsed : Visibility.Visible;
+        Repaint();
+    }
+
     public void Fill(InboxItem it)
     {
+        Swap(false);
         _ink = BannerInk.For(Tone(it.Source, it.Important));
         _source.Text = it.Source;
         _source.Foreground = _ink.Label;
         _title.Text = it.Title;
         _text.Text = it.Text;
+        // Só a resposta do Orb quebra linha: ela é o que o usuário pediu para ler.
+        _text.TextWrapping = it.Action == "orb" ? TextWrapping.Wrap : TextWrapping.NoWrap;
+        Height = Tall = it.Action == "orb" && Width > 0 ? Fit(it.Text) : High;
         _source.Visibility = it.Source.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         _text.Visibility = it.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         var brand = Brand.Match(it.Source);
@@ -126,6 +205,21 @@ internal sealed class BannerCard : Grid, IFrameSink
         else { _arrow.HorizontalAlignment = HorizontalAlignment.Center; _arrow.VerticalAlignment = VerticalAlignment.Center; _chip.Child = _arrow; }
         AutomationProperties.SetName(this, string.Join(". ", new[] { it.Source, it.Title, it.Text }.Where(s => s.Length > 0)));
         Repaint();
+    }
+
+    /// <summary>Altura deste texto, quebrado nesta largura.</summary>
+    double Lines(string what, double room)
+    {
+        _ruler.Text = what;
+        _ruler.TextWrapping = TextWrapping.Wrap;
+        _ruler.Measure(new Size(room, double.PositiveInfinity));
+        return _ruler.DesiredSize.Height;
+    }
+
+    double Fit(string text)
+    {
+        double extra = Lines(text, Math.Max(80, Width - 2 * Side - BadgeSize - 28 - ChipSize)) - Lines("A", 400);
+        return Math.Clamp(Math.Ceiling(High + extra), High, Highest);
     }
 
     protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
@@ -283,17 +377,17 @@ internal sealed class BannerCard : Grid, IFrameSink
 
     double Middle => Back.ActualWidth / 2;
     /// <summary>Centro do ícone nas coordenadas das camadas (o balão é centrado nelas).</summary>
-    Point Target => new(Middle - Width / 2 + Side + BadgeSize / 2, High / 2);
+    Point Target => new(Middle - Width / 2 + Side + BadgeSize / 2, Tall / 2);
 
     readonly StreamGeometry _track = new(), _lit = new();
 
     void DrawBack(DrawingContext dc)
     {
-        if (_opacity <= 0 || !(Width > 0)) return;
+        if (_opacity <= 0 || !(Width > 0) || _facing) return;
         var at = Target;
         double lit = Math.Clamp(BannerIntro.Pop(_time), 0, 1), flash = BannerIntro.Flash(_time);
         // Banho de cor que sai do ícone: fica no repouso, bem baixo, e estoura na batida.
-        Glow(dc, _ink.Wash, at, Width * .62, High * 1.25, lit);
+        Glow(dc, _ink.Wash, at, Width * .62, Tall * 1.25, lit);
         Glow(dc, _ink.Halo, at, BadgeSize * 1.5, BadgeSize * 1.5, lit);
         if (!_moving) return;
         Glow(dc, _ink.Burst, at, 60 + 150 * (1 - flash), 60 + 60 * (1 - flash), flash);
@@ -323,7 +417,7 @@ internal sealed class BannerCard : Grid, IFrameSink
     {
         // Da cauda para a cabeça; depois da batida a cauda ainda escorre para dentro do ícone.
         var from = new Point(Middle, Settings.Current.CollapsedHeight / 2);
-        double floor = High - 14;
+        double floor = Tall - 14;
         for (int k = Tz.Banner.Tail - 1; k >= 0; k--)
         {
             double newer = BannerIntro.Travel(_time - Tz.Banner.TailSpan * k / Tz.Banner.Tail),
@@ -357,14 +451,14 @@ internal sealed class BannerCard : Grid, IFrameSink
     internal (double From, double To, double Part) Light()
     {
         double len = Path.Length, grown = BannerIntro.Edge(_time), f = grown * _left;
-        double anchor = Path.Nearest(new Point(grown < 1 ? Target.X : Middle, High));
+        double anchor = Path.Nearest(new Point(grown < 1 ? Target.X : Middle, Tall));
         return Path.Closed ? (anchor - len / 2 * f, anchor + len / 2 * f, f) : (anchor * (1 - f), anchor + (len - anchor) * f, f);
     }
 
     void DrawFront(DrawingContext dc)
     {
         double len = Path.Length;
-        if (_opacity <= 0 || len <= 0) return;
+        if (_opacity <= 0 || len <= 0 || _facing) return;
         var (from, to, f) = Light();
         if (f > .002)
         {
@@ -384,7 +478,7 @@ internal sealed class BannerCard : Grid, IFrameSink
             }
             dc.Pop();
         }
-        if (_moving && !_quiet && BannerIntro.Gleam(_time) is > 0 and var g)
+        if (_moving && !_quiet && Tall == High && BannerIntro.Gleam(_time) is > 0 and var g)
         {
             double wide = 120, x = Middle - Width / 2 - wide + (Width + 2 * wide) * g;
             dc.PushOpacity(Math.Sin(Math.PI * g));

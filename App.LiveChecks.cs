@@ -364,8 +364,567 @@ public partial class App
     }
 
     /// <summary>
+    /// --tray: na tela de verdade, o painel de widgets encolhe e cresce com o filtro sem mudar a janela de tamanho, e a
+    /// ilha volta à altura de antes. Não mexe no mouse, no teclado nem no foco: pode rodar com o PC em uso.
+    /// </summary>
+    async void RunTray(string dir)
+    {
+        int code = 1;
+        try
+        {
+            Directory.CreateDirectory(dir);
+            var s = Settings.Current;
+            s.PinIsland = true; s.HomeDaily = null; s.HomeWork = null;
+            var win = new IslandWindow();
+            win.Show();
+            await Task.Delay(1200);
+            bool ok = true;
+            void Say(bool good, string what) { ok &= good; Console.WriteLine($"{(good ? "ok    " : "FALHOU")} {what}"); }
+            var handle = new WindowInteropHelper(win).Handle;
+            double dpi = VisualTreeHelper.GetDpi(win).DpiScaleX;
+            async Task Photo(string name)
+            {
+                var area = System.Windows.Forms.Screen.FromHandle(handle).Bounds;
+                int cw = Math.Min(area.Width, (int)(1000 * dpi));
+                for (int i = 0; i < 40 && win.GlassBusy; i++) await Task.Delay(15);
+                await Task.Run(() => Shot.CaptureRect(new System.Drawing.Rectangle(area.Left + (area.Width - cw) / 2, area.Top, cw, area.Height), dir, name));
+            }
+            bool Mine(Point p) { var at = win.PointToScreen(p); return Native.WindowFromPoint(new Native.POINT { X = (int)at.X, Y = (int)at.Y }) == handle; }
+
+            win.OpenPage("home");
+            await Task.Delay(1200);
+            double rest = win.CycleBox().Height;
+            win.ShotEdit(false);
+            await Task.Delay(1500);
+            var full = win.TrayBox();
+            double canvas = win.Height, grown = win.CycleBox().Height;
+            Say(grown > rest + 20 * dpi, $"em edição a ilha cresce: {rest:0} para {grown:0} px");
+            Say(full.Top >= grown / dpi, "e o painel fica abaixo dela");
+            await Photo("1-tudo");
+
+            var pace = System.Diagnostics.Stopwatch.StartNew();
+            var gaps = new List<double>();
+            void Beat(object? o, EventArgs e) { gaps.Add(pace.Elapsed.TotalMilliseconds); pace.Restart(); }
+            CompositionTarget.Rendering += Beat;
+            foreach (var kind in HomeBoard.Categories)
+            {
+                win.ShotKind(kind.Id);
+                await Task.Delay(kind.Id == "plan" ? 90 : 700);      // uma troca no meio da outra
+            }
+            CompositionTarget.Rendering -= Beat;
+            gaps.Sort();
+            var small = win.TrayBox();
+            Say(small.Height < full.Height * .7 && small.Top == full.Top, $"o filtro encolhe o painel: {full.Height:0} para {small.Height:0}");
+            Say(win.Height == canvas, "sem mudar a janela de tamanho");
+            Say(gaps.Count > 60 && gaps[(int)(gaps.Count * .95)] < 40, $"p95 de {gaps[(int)(gaps.Count * .95)]:0.0} ms em {gaps.Count} quadros");
+            var below = new Point(small.X + small.Width / 2, small.Bottom + 40);
+            Say(Mine(new Point(small.X + small.Width / 2, small.Y + 12)) && !Mine(below), "o que ele deixou volta a ser do app de baixo");
+            await Photo("2-filtro");
+            win.ShotKind(null);
+            await Task.Delay(900);
+            Say(Math.Abs(win.TrayBox().Height - full.Height) < 1 && Mine(below), "Tudo devolve a altura e o clique");
+
+            win.ShotEditEnd();
+            await Task.Delay(1500);
+            Say(win.TrayBox().IsEmpty && Math.Abs(win.CycleBox().Height - rest) < 2, $"ao concluir, a ilha volta a {win.CycleBox().Height:0} px");
+            Say(win.Height < canvas, "e a janela encolhe");
+            await Photo("3-concluido");
+            code = ok ? 0 : 1;
+        }
+        catch (Exception e) { Log.Write(e); Console.WriteLine(e); }
+        finally { ExitHarness(code); }
+    }
+
+    /// <summary>
+    /// --voice: carregar o reconhecimento de voz não pode segurar a ilha, desistir no meio tem de ser imediato e, depois
+    /// de carregado, tem de ficar pronto. Também lê os monitores (sem mudar nada). NÃO abre o microfone.
+    /// </summary>
+    async void RunVoice()
+    {
+        int code = 1;
+        try
+        {
+            bool ok = true;
+            void Say(bool good, string what) { ok &= good; Console.WriteLine($"{(good ? "ok    " : "FALHOU")} {what}"); }
+            var beat = System.Diagnostics.Stopwatch.StartNew();
+            double worst = 0;
+            var pulse = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(15) };
+            pulse.Tick += (_, _) => { worst = Math.Max(worst, beat.Elapsed.TotalMilliseconds); beat.Restart(); };
+            pulse.Start();
+            await Task.Delay(200);
+            worst = 0;
+
+            var load = System.Diagnostics.Stopwatch.StartNew();
+            Svc.Orb.Execute = c => Task.FromResult(("teste", c.Verb.ToString()));     // nenhum pedido vira ação aqui
+            var first = Svc.Orb.PrepareAsync();
+            await Task.Delay(400);
+            if (first.IsCompleted) Console.WriteLine("aviso  o Windows já estava com a voz carregada: a desistência não foi testada");
+            else
+            {
+                Svc.Orb.Talk();
+                await Task.Delay(300);
+                Say(Svc.Orb is { Requested: true, Awake: true, Preparing: true, Listening: false }, "tocar no microfone durante a carga mostra que está preparando");
+                var quit = System.Diagnostics.Stopwatch.StartNew();
+                Svc.Orb.Talk();
+                while (Svc.Orb is not { Requested: false, Preparing: false } && quit.ElapsedMilliseconds < 2000) await Task.Delay(10);
+                Say(quit.ElapsedMilliseconds < 500 && Svc.Orb is { Requested: false, Awake: false, Preparing: false, Listening: false }, $"desistir no meio volta em {quit.ElapsedMilliseconds} ms");
+            }
+            await first;
+            long cold = load.ElapsedMilliseconds;
+            load.Restart();
+            await Svc.Orb.PrepareAsync();
+            Say(load.ElapsedMilliseconds < 200, $"carga: {cold} ms na primeira vez, {load.ElapsedMilliseconds} ms depois");
+            Say(worst < 250, $"maior pausa da interface: {worst:0} ms");
+
+            // Os programas instalados entram na lista: ela tem de continuar rápida de preparar e achar os nomes.
+            worst = 0;
+            load.Restart();
+            var apps = await AppCatalog.LoadAsync();
+            long read = load.ElapsedMilliseconds;
+            Say(apps.Count > 0 && worst < 250, $"{apps.Count} programas lidos do menu Iniciar em {read} ms; maior pausa {worst:0} ms");
+            var lines = OrbService.Build().Lines();
+            load.Restart();
+            var status = await Task.Run(async () =>
+            {
+                using var rec = new global::Windows.Media.SpeechRecognition.SpeechRecognizer(new global::Windows.Globalization.Language(SpeechHelp.Language));
+                rec.Constraints.Add(new global::Windows.Media.SpeechRecognition.SpeechRecognitionListConstraint(lines, "orb"));
+                return (await rec.CompileConstraintsAsync()).Status;
+            });
+            Say(status == global::Windows.Media.SpeechRecognition.SpeechRecognitionResultStatus.Success && load.ElapsedMilliseconds < 1500, $"{lines.Count} frases preparadas em {load.ElapsedMilliseconds} ms ({status})");
+            worst = 0;
+            await Svc.Brightness.EnsureAsync();
+            foreach (var d in Svc.Brightness.Devices)
+                Console.WriteLine($"tela   {d.Name} · {(d.Primary ? "principal" : "secundária")} · brilho {d.Cur}/{d.Max}{(d.HasContrast ? $" · contraste {d.CCur}/{d.CMax}" : "")}");
+            Say(Svc.Brightness.Devices.All(d => d.Key.Length > 0) && worst < 250, $"telas lidas com identidade; maior pausa {worst:0} ms");
+            Console.WriteLine($"widget começa em: {DisplayDevice.Pick(Svc.Brightness.Devices, null)?.Name ?? "nenhuma"}");
+            code = ok ? 0 : 1;
+        }
+        catch (Exception e) { Log.Write(e); Console.WriteLine(e); }
+        finally { ExitHarness(code); }
+    }
+
+    /// <summary>
+    /// --voice ouvir: abre o microfone de verdade por cerca de um minuto. A escuta constante tem de atravessar o silêncio, não pode
+    /// contar como chamada para o Não perturbar, e o pedido pelo atalho tem de fechar o microfone sozinho. Nenhuma frase é
+    /// executada, mostrada ou guardada.
+    /// </summary>
+    /// <summary>
+    /// Mede o chamado pela voz em silêncio (dev): as vozes do Windows dizem o chamado e outras frases direto na memória, em
+    /// ritmos e tons diferentes, com e sem ruído. Não abre o microfone nem toca som. <c>--voice chamado</c>
+    /// </summary>
+    async void RunCall()
+    {
+        int code = 1;
+        try
+        {
+            var rng = new Random(7);
+            bool ok = true;
+            void Say(bool good, string what) { ok &= good; Console.WriteLine($"{(good ? "ok    " : "FALHOU")} {what}"); }
+            string[] calls = { "E aí, Orb", "E aí Orb!", "E aí, órbi", "e aí orbe" };
+            string[] others =
+            {
+                "e aí, tudo bem?", "e aí, beleza?", "e aí, pessoal, tudo certo com vocês hoje?", "eu acho que a hora de sair é agora", "agora não dá, depois eu vejo isso", "e agora, o que a gente faz?",
+                "a órbita do planeta é bem longa", "ele absorve muito rápido o conteúdo", "o jogo de ontem foi muito bom, você viu o gol no final?", "preciso comprar arroz, feijão, café e pão", "e aí ele foi embora sem falar nada",
+                "e aí o Jorge chegou atrasado", "ei, olha só isso aqui", "que horas são? acho que já são quase nove horas", "o Orlando mora em Olinda", "e aí, amor, chegou bem?", "hoje eu vou dormir mais cedo porque amanhã acordo às seis", "ai, que dor de cabeça"
+            };
+            var voices = global::Windows.Media.SpeechSynthesis.SpeechSynthesizer.AllVoices.Where(v => v.Language == "pt-BR").ToList();
+            if (voices.Count == 0) { Console.WriteLine("aviso  sem voz em português no Windows: nada para medir"); ExitHarness(0); return; }
+            async Task<byte[]> Speak(global::Windows.Media.SpeechSynthesis.VoiceInformation voice, string text, double rate, double pitch, double noise)
+            {
+                using var synth = new global::Windows.Media.SpeechSynthesis.SpeechSynthesizer { Voice = voice };
+                string ssml = string.Create(CultureInfo.InvariantCulture, $"<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='pt-BR'><prosody rate='{rate}' pitch='{pitch:+0;-0}%'>{text}</prosody></speak>");
+                using var made = await synth.SynthesizeSsmlToStreamAsync(ssml);
+                using var ms = new MemoryStream();
+                await made.AsStreamForRead().CopyToAsync(ms);
+                var wav = ms.ToArray();
+                if (BitConverter.ToInt32(wav, 24) != CallPrint.Rate) throw new InvalidOperationException("a voz do Windows não veio em 16 kHz");
+                const int lead = 24000;
+                var pcm = new byte[wav.Length - 44 + lead + 32000];
+                double gain = .25 + rng.NextDouble() * .7;
+                for (int i = 0; i + 1 < pcm.Length; i += 2)
+                {
+                    int k = i - lead + 44;
+                    double v = (k >= 44 && k + 1 < wav.Length ? BitConverter.ToInt16(wav, k) / 32768.0 * gain : 0) + noise * (rng.NextDouble() * 2 - 1);
+                    BitConverter.TryWriteBytes(pcm.AsSpan(i), (short)Math.Clamp(v * 32767, -32767, 32767));
+                }
+                return pcm;
+            }
+            foreach (var me in voices)
+            {
+                var lesson = new CallLesson();
+                var into = new CallFrames((t, l) => lesson.Push(t, l));
+                foreach (var (text, rate, pitch) in new[] { (0, 1.0, 0.0), (0, .88, 6.0), (1, 1.12, -5.0), (0, 1.05, 10.0), (2, 1.0, -8.0), (1, .95, 3.0) }) into.Push(await Speak(me, calls[text], rate, pitch, .003));
+                foreach (string other in CallLesson.Others) into.Push(await Speak(me, other, 1, 0, .003));
+                if (lesson.Profile is not { } profile) { Say(false, $"{me.DisplayName}: a lição não terminou ({lesson.Kept} chamados, {lesson.Told} frases)"); continue; }
+                async Task<(double Alone, double Backed)> Rate(IEnumerable<(global::Windows.Media.SpeechSynthesis.VoiceInformation Who, string Text, double Rate, double Pitch)> said, double noise)
+                {
+                    var heard = new List<byte[]>();
+                    foreach (var s in said) heard.Add(await Speak(s.Who, s.Text, s.Rate, s.Pitch, noise));
+                    var far = await Task.Run(() => heard.AsParallel().WithDegreeOfParallelism(4).Select(pcm =>
+                    {
+                        var spot = new CallSpotter { Profile = profile };
+                        double best = double.PositiveInfinity;
+                        new CallFrames((t, l) => best = Math.Min(best, spot.Push(t, l))).Push(pcm);
+                        return best;
+                    }).ToList());
+                    return ((double)far.Count(f => f <= profile.Strict) / far.Count, (double)far.Count(f => f <= profile.Loose) / far.Count);
+                }
+                var ways = (from c in calls from r in new[] { .85, 1.0, 1.2 } from p in new[] { -10.0, 8 } select (me, c, r, p)).ToList();
+                var (quiet, _) = await Rate(ways, .003);
+                var (noisy, backed) = await Rate(ways, .008);
+                var (glued, _) = await Rate(new[] { "E aí, Orb, manda mensagem para o Daniel", "E aí, Orb, aumenta o volume", "então tá bom. E aí, Orb!" }.Select(t => (me, t, 1.0, 0.0)), .004);
+                var (wrong, close) = await Rate(from o in others from r in new[] { .95, 1.15 } select (me, o, r, 2.0), .004);
+                var strangers = voices.Where(v => v.Id != me.Id).ToList();
+                var (foreign, _) = strangers.Count == 0 ? (0, 0) : await Rate(from v in strangers from t in others.Concat(calls) select (v, t, 1.0, 0.0), .004);
+                Say(quiet >= .9 && glued >= .9, $"{me.DisplayName}: atende {quiet:P0} dos chamados, {noisy:P0} com ruído ({backed:P0} se o Windows também ouvir) e {glued:P0} colados a um pedido");
+                Say(wrong <= .03 && foreign <= .03, $"{me.DisplayName}: confunde {wrong:P0} das outras frases ({close:P0} só se o Windows também errar) e {foreign:P0} do que outra pessoa diz");
+            }
+            code = ok ? 0 : 1;
+        }
+        catch (Exception e) { Log.Write(e); Console.WriteLine(e); }
+        finally { ExitHarness(code); }
+    }
+
+    async void RunListen()
+    {
+        int code = 1;
+        try
+        {
+            bool ok = true;
+            void Say(bool good, string what) { ok &= good; Console.WriteLine($"{(good ? "ok    " : "FALHOU")} {what}"); }
+            async Task<long> Until(Func<bool> when, int limit)
+            {
+                var t = System.Diagnostics.Stopwatch.StartNew();
+                while (!when() && t.ElapsedMilliseconds < limit) await Task.Delay(20);
+                return t.ElapsedMilliseconds;
+            }
+            static List<string> Holders()
+            {
+                using var en = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+                var names = new List<string>();
+                foreach (var dev in en.EnumerateAudioEndPoints(NAudio.CoreAudioApi.DataFlow.Capture, NAudio.CoreAudioApi.DeviceState.Active))
+                    for (int i = 0; i < dev.AudioSessionManager.Sessions.Count; i++)
+                        if (dev.AudioSessionManager.Sessions[i] is { State: NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive } s && s.GetProcessID != 0)
+                            names.Add(System.Diagnostics.Process.GetProcessById((int)s.GetProcessID).ProcessName);
+                return names;
+            }
+            int asked = 0;
+            Svc.Orb.Execute = _ => { asked++; return Task.FromResult(("teste", "")); };
+            MicStall.Old = 12_000;
+            OrbService.FirstWait = TimeSpan.FromSeconds(8);
+            Svc.Audio.Start();
+            var quiet = await Task.Run(Holders);
+            Console.WriteLine($"microfone antes: {(quiet.Count == 0 ? "livre" : string.Join(", ", quiet))}");
+
+            Settings.Current.OrbAlways = true;
+            Svc.Orb.Start();
+            long first = await Until(() => Svc.Orb.Listening || Svc.Orb.Error != null, 20000);
+            Say(Svc.Orb is { Listening: true, Awake: false }, $"\"Escutar sempre\" abre o microfone em {first} ms, sem atender ninguém {Svc.Orb.Error}");
+            // Quanto do tempo a escuta fica fechada nas renovações, visto de fora a cada 5 ms.
+            var span = System.Diagnostics.Stopwatch.StartNew();
+            var self = System.Diagnostics.Process.GetCurrentProcess();
+            double Cpu() { self.Refresh(); return self.TotalProcessorTime.TotalMilliseconds + System.Diagnostics.Process.GetProcessesByName("SpeechRuntime").Sum(p => p.TotalProcessorTime.TotalMilliseconds); }
+            double cpu = Cpu(), shut = 0, last = 0;
+            while (span.ElapsedMilliseconds < 24000)
+            {
+                await Task.Delay(5);
+                double now = span.Elapsed.TotalMilliseconds;
+                if (!Svc.Orb.Listening) shut += now - last;
+                last = now;
+            }
+            Say(Svc.Orb.Listening && shut < 2000, $"continua ouvindo depois de 24 s; {Svc.Orb.Renewals} renovações, {shut:0} ms fechado, processador {(Cpu() - cpu) / span.ElapsedMilliseconds * 100:0.0}% de um núcleo");
+            Console.WriteLine($"microfone agora: {string.Join(", ", await Task.Run(Holders))}");
+            Say(Svc.Audio.MicApps.Except(quiet).Count() == 0, $"a escuta do Orb não conta como chamada (vistos: {string.Join(", ", Svc.Audio.MicApps)})");
+
+            // A lição usa o ouvido do chamado, e não o reconhecedor do Windows. Aqui ninguém fala: basta entrar som e desistir.
+            int heard = 0;
+            bool shown = false;
+            Svc.Orb.Teach();
+            for (int i = 0; i < 40; i++) { await Task.Delay(100); if (Svc.Orb.Ear.Hears) heard++; shown |= Svc.Orb.Reply.Title.StartsWith("Diga ", StringComparison.Ordinal) && Svc.Orb.Mood is OrbMood.Waiting or OrbMood.Hearing; }
+            Say(Svc.Orb.Teaching && shown && heard > 5 && (await Task.Run(Holders)).Contains(self.ProcessName), $"ensinar a voz abre o microfone e pede o chamado (som em {heard} de 40 medidas; {(Svc.Orb.Teaching ? "ensinando" : "parado")}, \"{Svc.Orb.Reply.Title}\", {Svc.Orb.Mood})");
+            Svc.Orb.Teach();
+            long after = await Until(() => Svc.Orb.Listening, 15000);
+            Say(!Svc.Orb.Teaching && Svc.Orb is { Listening: true, Awake: false } && !(await Task.Run(Holders)).Contains(self.ProcessName), $"desistir fecha a lição, e a escuta volta em {after} ms");
+
+            // A gravação para a IA divide o microfone com a escuta. O que ela ouvir aqui é descartado.
+            var clip = new VoiceClip(() => { }, _ => { });
+            await Task.Delay(1500);
+            bool shared = !clip.Failed && Svc.Orb.Listening && (await Task.Run(Holders)).Contains(self.ProcessName);
+            clip.Stop();
+            await Task.Delay(400);
+            Say(shared && !(await Task.Run(Holders)).Contains(self.ProcessName), "a gravação para a IA abre junto com a escuta e fecha ao parar");
+
+            // O defeito que obrigava a religar a chave: a sessão renovada no meio de um pedido desligava o vigia. Agora o
+            // fim de cada pedido troca a sessão, e o vigia segue ligado com ou sem alguém falando.
+            await Until(() => !Svc.Orb.Awake, 60000);
+            int fresh = Svc.Orb.Renewals;
+            Svc.Orb.Talk();
+            await Until(() => Svc.Orb.Listening, 5000);
+            _ = Svc.Orb.StartAsync();
+            await Until(() => !Svc.Orb.Listening, 1000);
+            await Until(() => Svc.Orb.Listening, 5000);
+            bool kept = Svc.Orb is { Awake: true, Watched: true };
+            long ended = await Until(() => !Svc.Orb.Awake, 60000);
+            await Task.Delay(300);
+            await Until(() => Svc.Orb.Listening, 5000);
+            Say(kept && Svc.Orb is { Listening: true, Watched: true } && Svc.Orb.Renewals > fresh, $"renovada no meio do pedido, segue vigiada; o pedido acabou em {ended} ms e a escuta recomeçou");
+            int later = Svc.Orb.Renewals;
+            await Until(() => Svc.Orb.Renewals > later, 20000);
+            Say(Svc.Orb.Renewals > later, "sem ninguém falar, a sessão volta a ser trocada sozinha");
+
+            // Alguém falou com o Orb durante o teste: atendendo, ele fica aberto de propósito. Espera terminar.
+            if (Svc.Orb.Awake) Console.WriteLine($"atendendo um pedido de verdade; terminou em {await Until(() => !Svc.Orb.Awake, 12000)} ms");
+            Settings.Current.OrbAlways = false;
+            Settings.Apply(SettingsChange.Behavior);
+            long off = await Until(() => Svc.Orb is { Listening: false, Requested: false }, 5000);
+            Say(!Svc.Orb.Listening && off < 500, $"desligar fecha o microfone em {off} ms");
+            Svc.Orb.Talk();
+            long tap = await Until(() => Svc.Orb is { Listening: true, Reply.Title: "Pode falar" }, 5000);
+            Say(Svc.Orb is { Listening: true, Awake: true, Reply.Title: "Pode falar" }, $"o atalho está pronto para ouvir em {tap} ms");
+            long rest = await Until(() => Svc.Orb is { Listening: false, Awake: false }, 20000);      // só sem escuta seria a troca de sessão
+            Say(!Svc.Orb.Listening && !Svc.Orb.Awake && (asked > 0 || Svc.Orb.Reply.Title == "Não entendi" || rest is > 7000 and < 10000), $"sem pedido, o microfone fecha sozinho em {rest} ms{(Svc.Orb.Awake ? "; seguia atendendo" : "")} \"{Svc.Orb.Reply.Title}\"");
+            Console.WriteLine($"pedidos entendidos durante o teste (não executados): {asked}");
+            code = ok ? 0 : 1;
+        }
+        catch (Exception e) { Log.Write(e); Console.WriteLine(e); }
+        finally { ExitHarness(code); }
+    }
+
+    /// <summary>
+    /// --voice whatsapp-ilha "Nome": ENVIA de verdade quatro mensagens de teste a essa pessoa pelo caminho da ilha (o
+    /// pedido escrito): texto comum, uma lista com emoji, passos numerados e parágrafos.
+    /// </summary>
+    async void RunWhatsAppChat(string name)
+    {
+        int code = 1;
+        try
+        {
+            WhatsApp.Search = (find, exact, text, open, token) => WhatsAppSearch.RunAsync(find, exact, text, open, token);
+            WhatsApp.Launch = link => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(link) { UseShellExecute = true })?.Dispose();
+            var orb = Svc.Orb;
+            bool ok = true;
+            WhatsAppSearch.Trace = (shown, want) => Console.WriteLine($"  campo: {JsonSerializer.Serialize(shown)}\n  texto: {JsonSerializer.Serialize(want)}");
+            foreach (string text in new[] { $"teste pela ilha às {DateTime.Now:HH:mm:ss}", "lista de compras: arroz, feijão, café 😀 e pão 100%", "primeiro acordar, segundo tomar café e terceiro ir trabalhar", "Prezado,\n\nConfirmo a reunião.\n\nAtenciosamente." })
+            {
+                var time = System.Diagnostics.Stopwatch.StartNew();
+                await orb.WriteAsync($"manda mensagem pro {name}");
+                await orb.WriteAsync(text);
+                ok &= orb.Turns[^1].Sent && !WhatsAppSearch.Joined;
+                if (WhatsAppSearch.Joined) Console.WriteLine("FALHOU as linhas se juntaram no campo");
+                Console.WriteLine($"{(orb.Turns[^1].Sent ? "ok    " : "FALHOU")} {time.ElapsedMilliseconds} ms: {orb.Turns[^1].Title}. {orb.Turns[^1].Text.Replace("\n", " / ")}");
+            }
+            code = ok ? 0 : 1;
+        }
+        catch (Exception e) { Log.Write(e); Console.WriteLine(e); }
+        finally { ExitHarness(code); }
+    }
+
+    /// <summary>
+    /// --voice whatsapp "Nome": no WhatsApp de verdade, faz tudo menos apertar Enviar, e fecha a tela. Com "enviar" no
+    /// fim, ENVIA "Teste do Orb às …" para essa pessoa.
+    /// </summary>
+    async void RunWhatsApp(string name, bool send)
+    {
+        int code = 1;
+        try
+        {
+            var time = System.Diagnostics.Stopwatch.StartNew();
+            string text = $"Teste do Orb às {DateTime.Now:HH:mm:ss}";
+            // Quem fica na frente, a cada 10 ms: o WhatsApp deve aparecer só por um instante.
+            IntPtr first = Native.GetForegroundWindow();
+            using var stop = new CancellationTokenSource();
+            var fronts = Task.Run(() =>
+            {
+                var seen = new List<(IntPtr Window, long At)>();
+                while (!stop.IsCancellationRequested)
+                {
+                    IntPtr now = Native.GetForegroundWindow();
+                    if (seen.Count == 0 || seen[^1].Window != now) seen.Add((now, time.ElapsedMilliseconds));
+                    Thread.Sleep(5);
+                }
+                return seen;
+            });
+            var found = await WhatsAppSearch.RunAsync(name, null, text, () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(WhatsApp.Link(null, text)!) { UseShellExecute = true })?.Dispose(), CancellationToken.None, press: send);
+            Console.WriteLine($"{found.Pick}{(send ? "" : " (sem apertar)")}, {found.Rows.Count} resultado(s), em {time.ElapsedMilliseconds} ms");
+            await Task.Delay(300);
+            stop.Cancel();
+            foreach (var (window, at) in await fronts)
+            {
+                Native.GetWindowThreadProcessId(window, out uint pid);
+                string who = "ninguém";
+                try { using var p = System.Diagnostics.Process.GetProcessById((int)pid); if (pid != 0) who = p.ProcessName; } catch (ArgumentException) { }
+                Console.WriteLine($"  +{at} ms na frente: {who}{(window == first ? " (a de antes)" : "")}");
+            }
+            code = found.Pick is WhatsAppPick.Unseen or WhatsAppPick.Unsure ? 1 : 0;
+        }
+        catch (Exception e) { Log.Write(e); Console.WriteLine(e); }
+        finally { ExitHarness(code); }
+    }
+
+    /// <summary>
+    /// --voice troca: em silêncio, compara a sessão aberta do zero com a que substitui outra: o microfone chega nas duas?
+    /// Abre o microfone por cerca de um minuto. Não executa nem mostra o que ouvir.
+    /// </summary>
+    async void RunSwap()
+    {
+        int code = 1;
+        try
+        {
+            var orb = Svc.Orb;
+            orb.Execute = _ => Task.FromResult(("teste", ""));
+            Settings.Current.OrbAlways = true;
+            MicStall.Old = 600_000;
+            var events = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            orb.Trace = events.Enqueue;
+            orb.Raw = (_, sure) => events.Enqueue("resultado " + sure);
+            async Task Until(Func<bool> when, int limit) { for (int w = 0; w < limit && !when(); w += 20) await Task.Delay(20); }
+            static List<(NAudio.CoreAudioApi.AudioSessionControl Session, string Name)> Speech()
+            {
+                using var en = new NAudio.CoreAudioApi.MMDeviceEnumerator();
+                var list = new List<(NAudio.CoreAudioApi.AudioSessionControl, string)>();
+                foreach (var dev in en.EnumerateAudioEndPoints(NAudio.CoreAudioApi.DataFlow.Capture, NAudio.CoreAudioApi.DeviceState.Active))
+                    for (int i = 0; i < dev.AudioSessionManager.Sessions.Count; i++)
+                    {
+                        var s = dev.AudioSessionManager.Sessions[i];
+                        try { if (System.Diagnostics.Process.GetProcessById((int)s.GetProcessID).ProcessName == "SpeechRuntime") list.Add((s, dev.FriendlyName)); } catch { }
+                    }
+                return list;
+            }
+            async Task Observe(string what)
+            {
+                var began = System.Diagnostics.Stopwatch.StartNew();
+                await Until(() => orb.Listening, 5000);
+                long opened = began.ElapsedMilliseconds;
+                await Task.Delay(700);
+                var found = await Task.Run(Speech);
+                var peaks = new List<float>();
+                for (int i = 0; i < 60; i++)
+                {
+                    peaks.Add(found.Select(f => { try { return f.Session.AudioMeterInformation.MasterPeakValue; } catch { return -1f; } }).DefaultIfEmpty(-2).Max());
+                    await Task.Delay(50);
+                }
+                Console.WriteLine($"{what}: ouvindo em {opened} ms; fluxos {string.Join(", ", found.Select(f => f.Session.State.ToString().Replace("AudioSessionState", "")))}; "
+                    + $"nível {peaks.Average():0.0000} (máx {peaks.Max():0.0000}, {peaks.Distinct().Count()} valores); {string.Join(", ", events)}");
+                events.Clear();
+            }
+            orb.Start();
+            await Until(() => orb.Listening, 30000);
+            await Observe("primeira   ");
+            for (int round = 0; round < 3; round++)
+            {
+                await orb.StartAsync();
+                await Observe("substituta ");
+                await orb.StopAsync();
+                await Task.Delay(1000);
+                events.Clear();
+                await orb.StartAsync();
+                await Observe("do zero    ");
+            }
+            code = 0;
+        }
+        catch (Exception e) { Log.Write(e); Console.WriteLine(e); }
+        finally { ExitHarness(code); }
+    }
+
+    /// <summary>
+    /// --voice leitura: as frases aparecem na tela e quem lê é a pessoa, com a voz e o microfone dela; sai o placar de
+    /// acertos. Nada é executado.
+    /// </summary>
+    async void RunReading()
+    {
+        int code = 1;
+        try
+        {
+            OrbCommand? got = null;
+            Settings.Current.OrbAlways = true;
+            Settings.Current.OrbFollow = false;
+            Svc.Orb.Execute = c => { got = c; return Task.FromResult(("teste", "")); };
+            Svc.Orb.Start();
+            async Task<bool> Until(Func<bool> when, int limit)
+            {
+                for (int waited = 0; waited < limit; waited += 50) { if (when()) return true; await Task.Delay(50); }
+                return when();
+            }
+            if (!await Until(() => Svc.Orb.Listening, 30000)) { Console.WriteLine("FALHOU o microfone não abriu: " + Svc.Orb.Error); return; }
+            var raw = new List<string>();
+            Svc.Orb.Raw = (text, sure) => raw.Add($"\"{text}\" ({sure})");
+            var grammar = OrbService.Build();
+            int right = 0, wrong = 0, missed = 0;
+            foreach (var said in new[] { "diminuir o brilho do segundo monitor", "brilho do notebook em trinta por cento", "aumentar o brilho do monitor externo", "volume em quarenta por cento",
+                "timer de quarenta e cinco segundos", "próxima música", "abrir o espelho" })
+            {
+                await Until(() => Svc.Orb is { Awake: false, Listening: true }, 9000);
+                got = null; raw.Clear();
+                Console.WriteLine($"\nLEIA: \"E aí, Orb, {said}\"");
+                await Until(() => got != null, 9000);
+                var wanted = grammar.Resolve(said)!.Value.Command;
+                bool hit = got == wanted;
+                if (hit) right++; else if (got == null) missed++; else wrong++;
+                Console.WriteLine($"{(hit ? "ok    " : got == null ? "nada  " : "ERRADO")} \"{said}\"{(hit || got == null ? "" : " → ouviu \"" + Svc.Orb.Heard + "\"")} [{string.Join(", ", raw)}]");
+                if (Svc.Orb.Awake) Svc.Orb.Rest();
+            }
+            Console.WriteLine($"certos {right}, sem resposta {missed}, errados {wrong}");
+            code = wrong == 0 && right > 0 ? 0 : 1;
+        }
+        catch (Exception e) { Log.Write(e); Console.WriteLine(e); }
+        finally { ExitHarness(code); }
+    }
+
+    /// <summary>
+    /// --voice brilho: a frase entra como se tivesse sido ouvida (sem microfone) e muda as telas de verdade; o valor é lido
+    /// de volta do aparelho e o original volta no fim.
+    /// </summary>
+    async void RunVoiceBrightness()
+    {
+        int code = 1;
+        var before = new Dictionary<string, uint>();
+        try
+        {
+            bool ok = true;
+            void Say(bool good, string what) { ok &= good; Console.WriteLine($"{(good ? "ok    " : "FALHOU")} {what}"); }
+            async Task<Dictionary<string, uint>> Read() { await Svc.Brightness.RefreshAsync(); return Svc.Brightness.Devices.ToDictionary(d => d.Key, d => d.Cur); }
+            string Show(Dictionary<string, uint> v) => string.Join(", ", Svc.Brightness.Devices.Select(d => $"{d.Name} {v[d.Key]}"));
+            await Svc.Brightness.EnsureAsync();
+            before = await Read();
+            Console.WriteLine("antes  " + Show(before));
+            foreach (var said in new[] { "e aí orb brilho do segundo monitor em oitenta por cento", "e aí orb brilho de todos os monitores em noventa por cento" })
+            {
+                await Svc.Orb.HearAsync(said, global::Windows.Media.SpeechRecognition.SpeechRecognitionConfidence.High);
+                await Task.Delay(900);
+                var now = await Read();
+                bool all = said.Contains("todos");
+                Say(Svc.Brightness.Devices.All(d => now[d.Key] == (all ? 90 : ReferenceEquals(d, DisplayDevice.Seconds(Svc.Brightness.Devices).FirstOrDefault()) ? 80u : before[d.Key])), $"\"{said}\" → {Svc.Orb.Reply.Title}: {Show(now)}");
+            }
+            // Contínuo na tela secundária: anda sozinho e para na hora.
+            var sure = global::Windows.Media.SpeechRecognition.SpeechRecognitionConfidence.High;
+            await Svc.Orb.HearAsync("vai diminuindo o brilho do segundo monitor", sure);
+            await Task.Delay(2500);
+            await Svc.Orb.HearAsync("para", sure);
+            string reply = Svc.Orb.Reply.Title;
+            await Task.Delay(900);
+            var held = await Read();
+            var side = DisplayDevice.Seconds(Svc.Brightness.Devices).First();
+            Say(held[side.Key] is > 50 and < 85 && reply == $"Brilho em {held[side.Key]}%" && Svc.Brightness.Devices.All(d => d == side || held[d.Key] == 90), $"\"vai diminuindo\" por 2,5 s e \"para\" → {reply}: {Show(held)}");
+            await Svc.Orb.HearAsync("mais", sure);
+            await Task.Delay(900);
+            var more = await Read();
+            Say(more[side.Key] == held[side.Key] - 20, $"\"mais\" → {Svc.Orb.Reply.Title}: {Show(more)}");
+            code = ok ? 0 : 1;
+        }
+        catch (Exception e) { Log.Write(e); Console.WriteLine(e); }
+        finally
+        {
+            foreach (var d in Svc.Brightness.Devices) if (before.TryGetValue(d.Key, out uint was)) Svc.Brightness.SetBrightness(d, was);
+            await Task.Delay(900);
+            await Svc.Brightness.RefreshAsync();
+            Console.WriteLine("depois " + string.Join(", ", Svc.Brightness.Devices.Select(d => $"{d.Name} {d.Cur}")));
+            ExitHarness(code);
+        }
+    }
+
+    /// <summary>
     /// --home-edit: o que o Ctrl+Alt+E faz, na tela e com o teclado de verdade da janela: abre no Início em
-    /// edição, Esc volta um passo por vez, clicar em outra janela encerra, e a marca do topo abre as Configurações.
+    /// edição, Esc volta um passo por vez, clicar em outra janela encerra, e a engrenagem do topo abre as Configurações.
     /// </summary>
     async void RunHomeEdit(string dir)
     {
@@ -564,7 +1123,7 @@ public partial class App
             Settings.Apply(SettingsChange.Layout);
             await Task.Delay(500);
             var brand = Named("Abrir configurações");
-            Say(brand != null && brand.ToolTip is string, $"a marca do topo tem dica: {brand?.ToolTip}");
+            Say(brand != null && brand.ToolTip is string, $"a engrenagem do topo tem dica: {brand?.ToolTip}");
             // Ponteiro de verdade em cima do ícone (volta para onde estava): a ilha nunca é ativada, e a dica precisa sair assim mesmo.
             var at = brand!.PointToScreen(new Point(brand.ActualWidth / 2, brand.ActualHeight / 2));
             System.Windows.Forms.Cursor.Position = new System.Drawing.Point((int)at.X - 3, (int)at.Y);
@@ -575,10 +1134,10 @@ public partial class App
                 .Any(h => h.RootVisual is FrameworkElement { Parent: System.Windows.Controls.Primitives.Popup { Child: ToolTip { IsOpen: true } } });
             await Photo("3-dica");
             System.Windows.Forms.Cursor.Position = away;
-            Say(tip, "parar o ponteiro na marca mostra a dica");
+            Say(tip, "parar o ponteiro na engrenagem mostra a dica");
             brand.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             await Task.Delay(900);
-            Say(Windows.OfType<SettingsWindow>().Any(w => w.IsVisible), "clicar na marca abre as Configurações");
+            Say(Windows.OfType<SettingsWindow>().Any(w => w.IsVisible), "clicar na engrenagem abre as Configurações");
             Say(Buttons(win).All(b => System.Windows.Automation.AutomationProperties.GetName(b) != "Configurações"), "a barra lateral não tem mais a engrenagem");
             code = ok ? 0 : 1;
         }

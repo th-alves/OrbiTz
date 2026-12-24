@@ -56,7 +56,7 @@ sealed class VoiceWave : FrameworkElement, IFrameSink
 
     protected override void OnRender(DrawingContext dc)
     {
-        var brush = _live ? K.Red : K.Muted;
+        var brush = _live ? K.Accent : K.Muted;
         double h = ActualHeight;
         for (int i = 0; i < Bars; i++)
         {

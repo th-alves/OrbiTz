@@ -320,8 +320,9 @@ public static class YouTubeArt
     }
 
     /// <summary>Busca o vídeo pelo título no YouTube quando a sessão/barra de endereço não dá o id.</summary>
-    static async Task<string?> SearchVideoIdAsync(string title, CancellationToken token)
+    internal static async Task<string?> SearchVideoIdAsync(string title, CancellationToken token)
     {
+        if (!Settings.Current.VideoCoversOn) return null;
         string norm = NormalizeTitle(title);
         if (norm.Length < 8) return null;   // títulos genéricos ("Netflix") não viram busca
         using var response = await Http.GetAsync(
@@ -370,7 +371,7 @@ public static class YouTubeArt
     /// <summary>
     /// Resolve a plataforma do navegador e tenta a miniatura dela. YouTube usa i.ytimg.com; as demais
     /// plataformas leem a imagem oficial da própria página (og:image/twitter:image) e nunca caem na busca
-    /// do YouTube. <c>Seen</c> evita busca por título quando a janela/sessão já apontava para outro site.
+    /// do YouTube. Com as capas de vídeo desligadas só o nome da plataforma é descoberto, sem rede. <c>Seen</c> evita busca por título quando a janela/sessão já apontava para outro site.
     /// </summary>
     internal static async Task<(VideoPlatform Platform, BitmapImage? Cover)> ResolveAsync(
         string? title, CancellationToken token = default)
@@ -436,8 +437,9 @@ public static class YouTubeArt
     public static async Task<BitmapImage?> CoverAsync(string? title, CancellationToken token = default)
         => (await ResolveAsync(title, token).ConfigureAwait(false)).Cover;
 
-    static async Task<BitmapImage?> FetchYouTubeAsync(string id, CancellationToken token)
+    internal static async Task<BitmapImage?> FetchYouTubeAsync(string id, CancellationToken token)
     {
+        if (!Settings.Current.VideoCoversOn) return null;
         try
         {
             // 16:9 limpos, do maior para o menor: maxresdefault/hq720 (1280x720) cobrem os vídeos HD;
@@ -459,8 +461,9 @@ public static class YouTubeArt
     }
 
     /// <summary>Imagem oficial da página da plataforma (metatag og:image/twitter:image), com limites de tempo/tamanho.</summary>
-    static async Task<BitmapImage?> FetchPlatformThumbAsync(string pageUrl, CancellationToken token)
+    internal static async Task<BitmapImage?> FetchPlatformThumbAsync(string pageUrl, CancellationToken token)
     {
+        if (!Settings.Current.VideoCoversOn) return null;
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);

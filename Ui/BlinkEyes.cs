@@ -40,21 +40,25 @@ internal sealed class EyeInk
     }
 
     /// <summary>Desenha o par em volta do centro do rosto. Parâmetros como em <see cref="EyeBall.Contour"/>.</summary>
+    /// <param name="ghost">Só a forma, nesta cor: os reflexos coloridos da chegada do Orb.</param>
+    /// <param name="left">Quanto cada olho se abre em relação ao par: um maior que o outro é dúvida ou curiosidade.</param>
     /// <param name="squeeze">Aperto só na horizontal, para a tinta caber num elemento estreito.</param>
     public void Draw(DrawingContext dc, double faceX, double faceY, double lookX, double lookY, double openness,
-        double happy, double squint, double scale, double squeeze = 1)
+        double happy, double squint, double scale, double squeeze = 1, Brush? ghost = null, double left = 1, double right = 1)
     {
         Span<Point> points = stackalloc Point[EyeBall.Points];
         double wide = Math.Clamp((openness - 1) / 0.4, 0, 1);
         double glow = Math.Min(1, EmberShut + (EmberOpen - EmberShut) * Math.Clamp(openness, 0, 1)
-            + (1 - EmberOpen) * Math.Max(wide, happy));
+            + (1 - EmberOpen) * Math.Max(wide, Math.Min(1, happy)));
         for (int side = 0; side < 2; side++)
         {
-            EyeBall.Contour(side, lookX, lookY, openness, happy, squint, points, _face);
+            EyeBall.Contour(side, lookX, lookY, openness * (side == 0 ? left : right), happy, squint, points, _face);
             for (int i = 0; i < EyeBall.Points; i++)
                 points[i] = new Point(faceX + points[i].X * scale * squeeze, faceY + points[i].Y * scale);
             Shape(side, points);
         }
+
+        if (ghost != null) { foreach (var shape in _shapes) dc.DrawGeometry(ghost, null, shape); return; }
 
         // As duas brasas antes dos dois olhos: a de um não pode tingir o branco do outro.
         dc.PushOpacity(glow);

@@ -29,7 +29,9 @@ public static class Svc
     static readonly Lazy<NotesStore> _notes = L<NotesStore>();
     static readonly Lazy<TasksStore> _tasks = L<TasksStore>();
     static readonly Lazy<CameraService> _camera = L<CameraService>();
-    static readonly Lazy<DictationService> _dictation = L<DictationService>();
+    static readonly Lazy<OrbService> _orb = L<OrbService>();
+    static readonly Lazy<OrbAi> _orbAi = L<OrbAi>();
+    static readonly Lazy<ContactsStore> _contacts = L<ContactsStore>();
     static readonly Lazy<AgentMonitor> _agents = L<AgentMonitor>();
     static readonly Lazy<SpectrumService> _spectrum = L<SpectrumService>();
     static readonly Lazy<NetworkService> _network = L<NetworkService>();
@@ -55,7 +57,11 @@ public static class Svc
     public static NotesStore Notes => _notes.Value;
     public static TasksStore Tasks => _tasks.Value;
     public static CameraService Camera => _camera.Value;
-    public static DictationService Dictation => _dictation.Value;
+    public static OrbService Orb => _orb.Value;
+    public static OrbAi OrbAi => _orbAi.Value;
+    public static ContactsStore Contacts => _contacts.Value;
+    /// <summary>O microfone está aberto por conta do Orb (sem criar o serviço só para perguntar).</summary>
+    public static bool OrbListening => _orb.IsValueCreated && Orb.Requested;
     public static AgentMonitor Agents => _agents.Value;
     public static SpectrumService Spectrum => _spectrum.Value;
     public static NetworkService Network => _network.Value;
@@ -146,6 +152,7 @@ public static class Svc
             list.Add(("weather", () => Weather.Start(), 300));
             if (Settings.Current.IsOn("ai")) list.Add(("agents", () => Agents.Start(), 450));
             list.Add(("updates", () => Updates.Start(), 600));
+            list.Add(("orb", () => Orb.Start(), 900));
         }
         // O vigia por último: quando ele fizer a primeira volta (1 min), quem ele reinicia já está iniciado.
         list.Add(("health", Health.Start, 0));
@@ -233,7 +240,7 @@ public static class Svc
     {
         var tasks = new List<Task>(3);
         if (_camera.IsValueCreated) tasks.Add(Camera.ShutdownAsync());
-        if (_dictation.IsValueCreated) tasks.Add(Dictation.ShutdownAsync());
+        if (_orb.IsValueCreated) tasks.Add(Orb.ShutdownAsync());
         if (_brightness.IsValueCreated) tasks.Add(Brightness.StopAsync());
         return tasks.Count == 0 ? Task.CompletedTask : Task.WhenAll(tasks);
     }

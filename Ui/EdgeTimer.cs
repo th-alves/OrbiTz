@@ -1,7 +1,8 @@
 namespace OrbiTz;
 
 /// <summary>
-/// Borda laranja da pílula recolhida: a luz percorre a silhueta junto com o tempo decorrido (quando fecha, acabou).
+/// Borda laranja da pílula recolhida: a luz nasce no meio da base, embaixo da hora, e cresce igual para os dois lados
+/// com o tempo decorrido (quando fecha, acabou). Começando num canto, os primeiros minutos eram só uma mancha nele.
 /// O traço é centrado no contorno e o recorte da ilha corta a metade de fora: o que se vê é metade da caneta.
 /// </summary>
 internal sealed class EdgeTimer : FrameworkElement, IFrameSink
@@ -46,8 +47,9 @@ internal sealed class EdgeTimer : FrameworkElement, IFrameSink
 
     public double MinInterval => Tz.Edge.Pace;
 
-    // Clarão da ponta: um degradê radial que anda com ela, então a luz não tem emenda. Um para a ponta, outro para o acender.
-    readonly Beam _tipBeam = new(Tz.Edge.Tip), _sparkBeam = new(Tz.Edge.Comet);
+    // Clarão da ponta: um degradê radial que anda com ela, então a luz não tem emenda. Um par para as pontas, outro para o
+    // acender: o pincel é mutável, e o mesmo não serve a dois lugares no mesmo desenho.
+    readonly Beam _tipL = new(Tz.Edge.Tip), _tipR = new(Tz.Edge.Tip), _sparkL = new(Tz.Edge.Comet), _sparkR = new(Tz.Edge.Comet);
 
     /// <summary>Luz que se concentra num ponto do contorno: pincéis mutáveis em coordenadas absolutas, sem criar nada por quadro.</summary>
     sealed class Beam
@@ -55,14 +57,15 @@ internal sealed class EdgeTimer : FrameworkElement, IFrameSink
         readonly RadialGradientBrush _hot, _soft;
         readonly Pen _line, _glow;
         readonly double _reach;
+        readonly StreamGeometry _shape = new();
 
         public Beam(double reach)
         {
             _reach = reach;
             _hot = Radial(.62, reach, (.92, 0), (.6, .3), (0, 1));
             _soft = Radial(.2, 15, (.42, 0), (.2, .4), (0, 1));       // raio menor que meia caneta: some antes do corte dela
-            _line = new Pen(_hot, 4.4) { EndLineCap = PenLineCap.Round };
-            _glow = new Pen(_soft, 32) { EndLineCap = PenLineCap.Round };
+            _line = new Pen(_hot, 4.4) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            _glow = new Pen(_soft, 32) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
         }
 
         static RadialGradientBrush Radial(double light, double radius, params (double Alpha, double At)[] stops)
@@ -74,19 +77,20 @@ internal sealed class EdgeTimer : FrameworkElement, IFrameSink
             return brush;
         }
 
-        public void Draw(DrawingContext dc, EdgePath path, StreamGeometry shape, double head)
+        /// <summary>Ponta a <paramref name="far"/> DIPs de <paramref name="mid"/>, para o lado de <paramref name="side"/> (+1 ou -1).</summary>
+        public void Draw(DrawingContext dc, EdgePath path, double mid, double far, int side)
         {
+            double head = mid + side * far, tail = mid + side * Math.Max(0, far - _reach);
             var at = path.At(head);
             _hot.Center = _hot.GradientOrigin = _soft.Center = _soft.GradientOrigin = at;
-            using (var ctx = shape.Open()) path.Trace(ctx, Math.Max(0, head - _reach), head);
-            dc.DrawGeometry(null, _glow, shape);
-            dc.DrawGeometry(null, _line, shape);
+            using (var ctx = _shape.Open()) path.Trace(ctx, Math.Min(head, tail), Math.Max(head, tail));
+            dc.DrawGeometry(null, _glow, _shape);
+            dc.DrawGeometry(null, _line, _shape);
         }
     }
 
     // Uma geometria por trecho: o DrawingContext guarda a referência, então não dá para reabrir a mesma no mesmo desenho.
-    readonly StreamGeometry _track = new(), _ghost = new(), _lit = new(), _tip = new(),
-        _spark = new(), _flash = new();
+    readonly StreamGeometry _track = new(), _ghost = new(), _lit = new(), _flash = new();
     LiveKind _kind;
     double _value, _seconds, _mini, _banner, _drawn;
     bool _smooth;
@@ -266,26 +270,29 @@ internal sealed class EdgeTimer : FrameworkElement, IFrameSink
         {
             dc.PushOpacity(alpha);
             double sweep = Math.Clamp(Sweep, 0, 1);
-            double head = sweep * (len + Tz.Edge.Comet);
-            double reach = sweep >= 1 ? len : Math.Min(head, len);
-            Line(dc, _track, 0, reach, null, Track);
+            // As duas formas são simétricas, então a metade do contorno é o meio da base. As medidas daqui são por lado.
+            double mid = len / 2, head = sweep * (mid + Tz.Edge.Comet);
+            double reach = sweep >= 1 ? mid : Math.Min(head, mid);
+            Line(dc, _track, mid - reach, mid + reach, null, Track);
             if (Lap > 0)
             {
                 dc.PushOpacity(Math.Clamp(Lap, 0, 1));
                 Line(dc, _ghost, 0, len, Halo, Core);
                 dc.Pop();
             }
-            double lit = Math.Min(_drawn, reach);
+            double lit = Math.Min(_drawn / 2, reach);
             if (lit > .01)
             {
-                Line(dc, _lit, 0, lit, Halo, Core);
-                _tipBeam.Draw(dc, Path, _tip, lit);
+                Line(dc, _lit, mid - lit, mid + lit, Halo, Core);
+                _tipL.Draw(dc, Path, mid, lit, -1);
+                _tipR.Draw(dc, Path, mid, lit, 1);
             }
             if (sweep < 1)
             {
                 // Ao sair pelo fim a luz se apaga no lugar, em vez de encolher contra a ponta.
-                dc.PushOpacity(Math.Clamp((len + Tz.Edge.Comet - head) / Tz.Edge.Comet, 0, 1));
-                _sparkBeam.Draw(dc, Path, _spark, Math.Min(head, len));
+                dc.PushOpacity(Math.Clamp((mid + Tz.Edge.Comet - head) / Tz.Edge.Comet, 0, 1));
+                _sparkL.Draw(dc, Path, mid, Math.Min(head, mid), -1);
+                _sparkR.Draw(dc, Path, mid, Math.Min(head, mid), 1);
                 dc.Pop();
             }
             dc.Pop();

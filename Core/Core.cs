@@ -128,8 +128,26 @@ public class AppSettings
     public bool ExpandOnClick { get; set; } = true;
     /// <summary>Ilha fixa: fica aberta e não recolhe sozinha (clique fora, Esc, mouse fora e inatividade não a fecham).</summary>
     public bool PinIsland { get; set; }
-    /// <summary>Cartão de boas-vindas do Início: some para sempre depois do primeiro "Entendi".</summary>
-    public bool WelcomeDone { get; set; }
+    /// <summary>A pessoa já respondeu, no Início, se a ilha pode buscar clima, letras e capas na internet.</summary>
+    public bool OnlineAsked { get; set; }
+    public bool WeatherEnabled { get; set; } = true;
+    public bool VideoCoversEnabled { get; set; } = true;
+    // Só isto libera a rede. Sem resposta nada sai do PC, mesmo com o ajuste ligado de uma versão antiga.
+    [JsonIgnore] public bool WeatherOn => OnlineAsked && WeatherEnabled;
+    [JsonIgnore] public bool VideoCoversOn => OnlineAsked && VideoCoversEnabled;
+    [JsonIgnore] public bool LyricsOn => OnlineAsked && LyricsEnabled;
+    /// <summary>Permitir mantém desligado o que a pessoa já tinha desligado; negar desliga os três.</summary>
+    public void AnswerOnline(bool allow)
+    {
+        if (!allow) WeatherEnabled = VideoCoversEnabled = LyricsEnabled = false;
+        OnlineAsked = true;
+    }
+    /// <summary>Mexer num botão antes de responder vale como resposta só para ele: os outros ficam desligados.</summary>
+    public void ChooseOnline(Action<AppSettings> set)
+    {
+        if (!OnlineAsked) AnswerOnline(false);
+        set(this);
+    }
     /// <summary>Versão do arquivo de configurações (usada para migrar valores antigos uma única vez).</summary>
     public int SettingsVersion { get; set; }
 
@@ -247,8 +265,24 @@ public class AppSettings
     public bool MonitorMicrophone { get; set; } = true;
     /// <summary>Microfone em uso (chamada, reunião) liga o Não perturbar e segura os banners até o app soltar o microfone.</summary>
     public bool MicDnd { get; set; } = true;
-    public string DictationLanguage { get; set; } = "pt-BR";
-    public string DictationHotkey { get; set; } = "Ctrl+Alt+D";
+    /// <summary>O Orb fica ouvindo o chamado "E aí, Orb". Desligado, só ouve quando o usuário aperta o atalho ou o microfone.</summary>
+    public bool OrbAlways { get; set; }
+    /// <summary>Depois de responder a um pedido falado, ouve mais um pouco sem precisar do chamado.</summary>
+    public bool OrbFollow { get; set; } = true;
+    /// <summary>As mensagens que o Orb escreve começam com minúscula, e sem ponto final (ver OrbText).</summary>
+    public bool OrbLower { get; set; }
+    public bool OrbNoStop { get; set; }
+    /// <summary>IA que atende o que a lista do Orb não entende: "" (nenhuma), "groq", "gemini" ou "custom". A chave não fica aqui (ver OrbAi).</summary>
+    public string OrbAi { get; set; } = "";
+    public string OrbAiUrl { get; set; } = "";
+    public string OrbAiModel { get; set; } = "";
+    /// <summary>Modelo de transcrição da IA do usuário; vazio = o modelo principal ouve o áudio.</summary>
+    public string OrbAiVoice { get; set; } = "";
+    /// <summary>Tela escolhida no widget Monitores (<see cref="DisplayDevice.Key"/>); null = o primeiro secundário.</summary>
+    public string? HomeMonitor { get; set; }
+    /// <summary>No arquivo continua com o nome do Ditado, que o Orb substituiu: quem trocou a combinação fica com a dele.</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("DictationHotkey")]
+    public string OrbHotkey { get; set; } = "Ctrl+Alt+D";
     public string ToggleHotkey { get; set; } = "Ctrl+Alt+E";
     /// <summary>Atalho global da captura rápida (nova nota sem abrir a ilha por inteiro). Vazio desliga.</summary>
     public string CaptureHotkey { get; set; } = "Ctrl+Alt+N";
@@ -278,6 +312,10 @@ public enum SettingsChange
 
 public static class Settings
 {
+    /// <summary>Falta a resposta sobre a internet. Nas ferramentas só aparece com --welcome (ShowOnline).</summary>
+    public static bool OnlinePending => !Current.OnlineAsked && (!Ephemeral || ShowOnline);
+    internal static bool ShowOnline;
+
     // A medição antiga podia gravar media=false. Após a migração vale a escolha do usuário.
     public static bool RepairMedia(AppSettings settings)
     {
@@ -436,9 +474,9 @@ public static class Settings
         if (Current.SettingsVersion < 8)
         {
             // Ctrl+Alt+Espaço é de outros programas em muitos PCs. Só quem ainda está no padrão antigo muda, e só
-            // se não deu Ctrl+Alt+E ao ditado ou à captura rápida.
+            // se não deu Ctrl+Alt+E ao Orb ou à captura rápida.
             const string now = "Ctrl+Alt+E";
-            if (Current.ToggleHotkey == "Ctrl+Alt+Space" && Current.DictationHotkey != now && Current.CaptureHotkey != now)
+            if (Current.ToggleHotkey == "Ctrl+Alt+Space" && Current.OrbHotkey != now && Current.CaptureHotkey != now)
                 Current.ToggleHotkey = now;
             Current.SettingsVersion = 8;
             dirty = true;
@@ -461,6 +499,7 @@ public static class Settings
         catch (Exception e) { Log.Write(e); }
         // Itens que ainda não existem na ordem salva entram no fim, na ordem padrão (módulos novos aparecem para todo mundo).
         Modules.MigrateShelf(Current);
+        Modules.MigrateOrb(Current);
         var known = Current.NavOrder.Where(id => Modules.All.Any(m => m.Id == id)).Distinct().ToList();
         known.AddRange(Modules.All.Select(m => m.Id).Where(id => !known.Contains(id)));
         Current.NavOrder = known;
@@ -628,7 +667,7 @@ public static class Settings
         catch (FileNotFoundException) { return; }
         catch (DirectoryNotFoundException) { return; }
         var stores = new[] { "notes.json", "tasks.json", "events.json", "tray.json", "water.json",
-            "focus-history.json", "clipboard.json", "clipboard.bin" };
+            "focus-history.json", "clipboard.json", "clipboard.bin", ContactsStore.FileName, OrbiTz.OrbAi.FileName, CallEar.FileName };
         var names = stores.Concat(new[] { "restore.pending.zip", "restore.journal", "restore.journal.tmp",
             "log.txt", "log.txt.1", "log.txt.2", "log.1.txt", "log.2.txt", "doctor.txt" }).ToArray();
         var errors = new List<Exception>();
@@ -897,7 +936,7 @@ public static class Modules
         new("system", "\uE772", "Sistema"),
         new("ai", "AI", "Agentes de IA"),
         new("mirror", "\uE722", "Mirror"),
-        new("dictation", "\uE720", "Ditado"),
+        new("orb", "\uE720", "E aí, Orb"),
     };
 
     internal static void MigrateShelf(AppSettings s)
@@ -908,6 +947,13 @@ public static class Modules
         s.Modules["clipboard"] = s.IsOn("clipboard") || !s.Modules.TryGetValue("files", out var enabled) || enabled;
         s.Modules.Remove("files");
         s.NavOrder = s.NavOrder.Select(id => id == "files" ? "clipboard" : id).Distinct().ToList();
+    }
+
+    /// <summary>O Orb entrou no lugar do Ditado: mesma posição na barra, ligado ou desligado como estava.</summary>
+    internal static void MigrateOrb(AppSettings s)
+    {
+        if (s.Modules.Remove("dictation", out var on)) s.Modules.TryAdd("orb", on);
+        s.NavOrder = s.NavOrder.Select(id => id == "dictation" ? "orb" : id).Distinct().ToList();
     }
 
     public static string Title(string id) => All.FirstOrDefault(m => m.Id == (id == "files" ? "clipboard" : id))?.Title ?? id;

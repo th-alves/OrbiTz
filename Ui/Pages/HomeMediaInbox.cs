@@ -264,7 +264,7 @@ public sealed class MediaPage : PollingPage
     {
         Settings.Changed += OnSettings;
         Game.Changed += SyncSpin;
-        _lyricsEnabled = Settings.Current.LyricsEnabled;
+        _lyricsEnabled = Settings.Current.LyricsOn;
         _header.Start();
         Svc.Media.Changed += OnMedia;
         Svc.Lyrics.Changed += OnLyrics;
@@ -298,8 +298,8 @@ public sealed class MediaPage : PollingPage
         SyncSpin();
         Svc.Media.RefreshAccent();
         SyncLook();
-        if (_lyricsEnabled == Settings.Current.LyricsEnabled) return;
-        _lyricsEnabled = Settings.Current.LyricsEnabled;
+        if (_lyricsEnabled == Settings.Current.LyricsOn) return;
+        _lyricsEnabled = Settings.Current.LyricsOn;
         if (_lyricsOn) RequestLyrics();
     }
 
@@ -356,7 +356,7 @@ public sealed class MediaPage : PollingPage
     void RequestLyrics()
     {
         var m = Svc.Media;
-        if (Settings.Current.LyricsEnabled && !Settings.Ephemeral)
+        if (Settings.Current.LyricsOn && !Settings.Ephemeral)
         {
             var (_, d) = m.Timeline();
             Svc.Lyrics.Request(m.HasSession ? m.Title : "", m.Artist, m.Album, d);
@@ -369,7 +369,7 @@ public sealed class MediaPage : PollingPage
         if (!_lyricsOn) return;
         _lt.Stop();
         var l = Svc.Lyrics;
-        bool enabled = Settings.Current.LyricsEnabled && !Settings.Ephemeral;
+        bool enabled = Settings.Current.LyricsOn && !Settings.Ephemeral;
         bool plain = enabled && l.State == LyricsState.Plain;
         _plain.Visibility = plain ? Visibility.Visible : Visibility.Collapsed;
         _pane.Visibility = plain ? Visibility.Collapsed : Visibility.Visible;

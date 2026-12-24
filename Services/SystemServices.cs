@@ -183,6 +183,8 @@ public sealed class AudioService
                 catch (Exception e) { Log.Write(e); }
                 return set.ToList();
             });
+            // O Orb ouve pelo serviço de fala do Windows: contar isso como chamada ligaria o Não perturbar para sempre.
+            if (Svc.OrbListening) apps.RemoveAll(a => a is "SpeechRuntime" or "OrbiTz");
             if (!_stopped && !apps.SequenceEqual(MicApps)) { MicApps = apps; MicChanged?.Invoke(); }
         }
         finally { _busy = false; }
@@ -192,11 +194,45 @@ public sealed class AudioService
 public sealed class DisplayDevice
 {
     public string Name = "";
+    /// <summary>Identidade que sobrevive a uma nova varredura (os objetos são trocados a cada uma).</summary>
+    public string Key = "";
+    /// <summary>Monitor principal do Windows; os outros são os secundários.</summary>
+    public bool Primary;
     public bool IsInternal;
     public IntPtr Handle;
     public uint Min, Max, Cur;
     public bool HasContrast;
     public uint CMin, CMax, CCur;
+
+    /// <summary>"\\?\DISPLAY#AOC2702#5&amp;4c&amp;0&amp;UID4357#{…}" → "AOC2702\5&amp;4c&amp;0&amp;UID4357", a mesma chave do WMI.</summary>
+    public static string KeyOfInterface(string id)
+    {
+        var parts = (id ?? "").Split('#');
+        return parts.Length >= 3 ? parts[1] + "\\" + parts[2] : "";
+    }
+
+    /// <summary>"DISPLAY\AOC2702\5&amp;4c&amp;0&amp;UID4357_0" → "AOC2702\5&amp;4c&amp;0&amp;UID4357".</summary>
+    public static string KeyOfInstance(string id)
+    {
+        var parts = (id ?? "").Split('\\');
+        if (parts.Length < 3) return "";
+        int end = parts[2].LastIndexOf('_');
+        return parts[1] + "\\" + (end > 0 ? parts[2][..end] : parts[2]);
+    }
+
+    /// <summary>
+    /// O que as pessoas chamam de "segundo monitor". Num notebook é o monitor ligado nele, mesmo quando o Windows usa esse
+    /// monitor como principal; sem tela interna, é qualquer um que não seja o principal.
+    /// </summary>
+    public static List<DisplayDevice> Seconds(IReadOnlyList<DisplayDevice> all) =>
+        all.Any(d => d.IsInternal) ? all.Where(d => !d.IsInternal).OrderBy(d => d.Primary).ToList() : all.Where(d => !d.Primary).ToList();
+
+    /// <summary>A tela que o widget Monitores mostra: a última escolhida; sem escolha, o segundo monitor.</summary>
+    public static DisplayDevice? Pick(IReadOnlyList<DisplayDevice> all, string? key)
+    {
+        var usable = all.Where(d => d.Max > d.Min).ToList();
+        return usable.FirstOrDefault(d => d.Key.Length > 0 && d.Key == key) ?? Seconds(usable).FirstOrDefault() ?? usable.FirstOrDefault();
+    }
 }
 
 /// <summary>Brilho: tela interna via WMI; monitores externos via DDC/CI (dxva2).</summary>
@@ -206,6 +242,22 @@ public sealed class BrightnessService
     readonly List<Native.PHYSICAL_MONITOR[]> _handles = new();
     readonly SemaphoreSlim _gate = new(1, 1);
     volatile bool _stopping;
+
+    /// <summary>Lista relida ou valor pedido: quem mostra a mesma tela em outro lugar acompanha. Sempre na thread da ilha.</summary>
+    public event Action? Changed;
+    void NotifyChanged() => CaptureRequests.Notify(() => Changed?.Invoke());
+
+    // Uma varredura por vez e só de vez em quando: o DDC/CI de um monitor externo leva centenas de ms.
+    const long ScanEvery = 60_000;
+    long _scanned = -ScanEvery;
+    Task _scan = Task.CompletedTask;
+    /// <summary>Relê os monitores se a última leitura já passou de um minuto. Chamar da thread da ilha.</summary>
+    public Task EnsureAsync()
+    {
+        if (!_scan.IsCompleted || Environment.TickCount64 - _scanned < ScanEvery) return _scan;
+        _scanned = Environment.TickCount64;
+        return _scan = RefreshAsync();
+    }
 
     void ReleaseHandles()
     {
@@ -249,6 +301,36 @@ public sealed class BrightnessService
             try { if (!_stopping) Devices = ScanDevices(); }
             finally { _gate.Release(); }
         });
+        NotifyChanged();
+    }
+
+    /// <summary>Nome de fábrica de cada monitor ("27G2WG3-"): a descrição do DDC/CI é quase sempre "Generic PnP Monitor".</summary>
+    static Dictionary<string, string> FriendlyNames()
+    {
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            using var s = new ManagementObjectSearcher(@"root\WMI", "SELECT InstanceName, UserFriendlyName FROM WmiMonitorID");
+            foreach (ManagementObject o in s.Get())
+                using (o)
+                    if (o["UserFriendlyName"] is ushort[] raw)
+                    {
+                        string name = new string(raw.TakeWhile(c => c != 0).Select(c => (char)c).ToArray()).Trim(' ', '-');
+                        if (name.Length > 0) names[DisplayDevice.KeyOfInstance(o["InstanceName"] as string ?? "")] = name;
+                    }
+        }
+        catch { /* sem WMI de monitor: fica a descrição do driver */ }
+        return names;
+    }
+
+    /// <summary>Chave de cada monitor físico de uma tela e se ela é a principal.</summary>
+    static (string Key, bool Primary) Identify(IntPtr monitor, uint index)
+    {
+        var info = new Native.MONITORINFOEX { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<Native.MONITORINFOEX>() };
+        if (!Native.GetMonitorInfoEx(monitor, ref info)) return ("", false);
+        var device = new Native.DISPLAY_DEVICE { cb = System.Runtime.InteropServices.Marshal.SizeOf<Native.DISPLAY_DEVICE>() };
+        const uint interfaceName = 1;
+        return (Native.EnumDisplayDevices(info.szDevice, index, ref device, interfaceName) ? DisplayDevice.KeyOfInterface(device.DeviceID) : "", (info.dwFlags & 1) != 0);
     }
 
     List<DisplayDevice> ScanDevices()
@@ -257,10 +339,10 @@ public sealed class BrightnessService
         ReleaseHandles();
         try
         {
-            using var s = new ManagementObjectSearcher(@"root\WMI", "SELECT CurrentBrightness FROM WmiMonitorBrightness");
+            using var s = new ManagementObjectSearcher(@"root\WMI", "SELECT InstanceName, CurrentBrightness FROM WmiMonitorBrightness");
             foreach (ManagementObject o in s.Get())
             {
-                l.Add(new DisplayDevice { Name = "Tela interna", IsInternal = true, Min = 0, Max = 100, Cur = Convert.ToUInt32(o["CurrentBrightness"]) });
+                l.Add(new DisplayDevice { Name = "Tela interna", Key = DisplayDevice.KeyOfInstance(o["InstanceName"] as string ?? ""), IsInternal = true, Min = 0, Max = 100, Cur = Convert.ToUInt32(o["CurrentBrightness"]) });
                 break;
             }
         }
@@ -268,20 +350,28 @@ public sealed class BrightnessService
 
         var mons = new List<IntPtr>();
         Native.EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (h, _, _, _) => { mons.Add(h); return true; }, IntPtr.Zero);
+        var names = mons.Count > 0 ? FriendlyNames() : new();
         foreach (var hm in mons)
         {
             try
             {
+                var (first, primary) = Identify(hm, 0);
+                foreach (var own in l)
+                    if (own.IsInternal && own.Key.Length > 0 && own.Key.Equals(first, StringComparison.OrdinalIgnoreCase)) own.Primary = primary;
                 if (!Native.GetNumberOfPhysicalMonitorsFromHMONITOR(hm, out uint n) || n == 0) continue;
                 var arr = new Native.PHYSICAL_MONITOR[n];
                 if (!Native.GetPhysicalMonitorsFromHMONITOR(hm, n, arr)) continue;
                 _handles.Add(arr);
-                foreach (var pm in arr)
+                for (uint i = 0; i < arr.Length; i++)
                 {
+                    var pm = arr[i];
                     if (!Native.GetMonitorBrightness(pm.hPhysicalMonitor, out uint mn, out uint cur, out uint mx)) continue;
+                    string key = i == 0 ? first : Identify(hm, i).Key;
                     var d = new DisplayDevice
                     {
-                        Name = string.IsNullOrWhiteSpace(pm.szPhysicalMonitorDescription) ? "Monitor externo" : pm.szPhysicalMonitorDescription,
+                        Name = names.TryGetValue(key, out var known) ? known : string.IsNullOrWhiteSpace(pm.szPhysicalMonitorDescription)
+                            || pm.szPhysicalMonitorDescription.StartsWith("Generic", StringComparison.OrdinalIgnoreCase) ? "Monitor externo" : pm.szPhysicalMonitorDescription,
+                        Key = key, Primary = primary,
                         Handle = pm.hPhysicalMonitor, Min = mn, Max = mx, Cur = cur
                     };
                     if (Native.GetMonitorContrast(pm.hPhysicalMonitor, out uint cmn, out uint ccur, out uint cmx))
@@ -296,29 +386,30 @@ public sealed class BrightnessService
 
     public void SetBrightness(DisplayDevice d, uint v)
     {
-        // O slider dispara a cada movimento: um worker único envia o ÚLTIMO valor pedido, com 90 ms entre gravações.
+        // O slider dispara a cada movimento: um worker único envia o ÚLTIMO valor pedido de cada tela, com 90 ms entre gravações.
         // Antes cada gravação criava um ManagementObjectSearcher e o throttle descartava o valor final — soltar o
         // slider dentro da janela deixava a tela num brilho que não era o do controle.
         d.Cur = v;
-        Volatile.Write(ref _pending, new Pending(d, v));
+        _pending[d] = v;
         // Troca atômica do trabalho: só existe um worker, e quem chega depois de ele decidir sair assume no finally.
         if (Interlocked.CompareExchange(ref _pumping, 1, 0) == 0) _ = Task.Run(PumpBrightness);
+        NotifyChanged();
     }
 
-    sealed record Pending(DisplayDevice D, uint V);
-
-    Pending? _pending;
+    // Por tela: com um lugar só, pedir brilho em duas telas seguidas perdia a primeira.
+    readonly System.Collections.Concurrent.ConcurrentDictionary<DisplayDevice, uint> _pending = new();
     int _pumping;                      // 1 = worker ativo (só via Interlocked)
 
     async Task PumpBrightness()
     {
         try
         {
-            // Exchange em vez de ler e depois zerar: ler e zerar podia apagar um valor que chegou no meio.
-            while (Interlocked.Exchange(ref _pending, null) is { } p)
+            while (_pending.Keys.FirstOrDefault() is { } d)
             {
+                // Retirar e ler de uma vez: ler e depois apagar podia perder um valor que chegou no meio.
+                if (!_pending.TryRemove(d, out uint v)) continue;
                 await _gate.WaitAsync().ConfigureAwait(false);
-                try { if (!_stopping && Devices.Contains(p.D)) Write(p.D, p.V); }
+                try { if (!_stopping && Devices.Contains(d)) Write(d, v); }
                 finally { _gate.Release(); }
                 await Task.Delay(90);
             }
@@ -326,8 +417,8 @@ public sealed class BrightnessService
         finally
         {
             Volatile.Write(ref _pumping, 0);
-            // Último valor pedido entre o Exchange e a saída não pode ficar parado até o próximo clique.
-            if (Volatile.Read(ref _pending) != null && Interlocked.CompareExchange(ref _pumping, 1, 0) == 0)
+            // Último valor pedido entre a retirada e a saída não pode ficar parado até o próximo clique.
+            if (!_pending.IsEmpty && Interlocked.CompareExchange(ref _pumping, 1, 0) == 0)
                 _ = Task.Run(PumpBrightness);
         }
     }
@@ -343,7 +434,7 @@ public sealed class BrightnessService
                 if (!_wmiTried) { _wmiTried = true; _wmi = FindWmiMethods(); }
                 if (_wmi != null) foreach (var o in _wmi) o.InvokeMethod("WmiSetBrightness", new object[] { (uint)1, (byte)v });
             }
-            else Native.SetMonitorBrightness(d.Handle, v);
+            else if (!Native.SetMonitorBrightness(d.Handle, v)) Log.Write("Falha ao ajustar o brilho do monitor externo.");
         }
         catch (Exception e)
         {
@@ -375,6 +466,7 @@ public sealed class BrightnessService
         d.CCur = v;
         // Mesmo com o semáforo livre, DDC/CI pode bloquear por centenas de ms.
         _ = Task.Run(() => ApplyContrastAsync(d, v));
+        NotifyChanged();
     }
 
     async Task ApplyContrastAsync(DisplayDevice d, uint v)

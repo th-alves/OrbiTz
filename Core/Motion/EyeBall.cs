@@ -38,6 +38,11 @@ public static class EyeBall
         new(27.4, -7.2), new(19.5, -3.8), new(10.5, .4), new(2.6, 6), new(7.4, 4), new(11.8, 2.1), new(16.6, 2.1), new(22, 2.1), new(26.4, 3.8)
     ];
 
+    static readonly Point[] Joy =    // alegria de verdade: meia-lua, com o canto de fora ainda um pouco mais alto
+    [
+        new(27.4, .6), new(23.4, -13.2), new(9, -12.2), new(2.8, 4.8), new(6.6, -.6), new(10.6, -2.6), new(15, -2.6), new(20, -2.6), new(24.2, -1.6)
+    ];
+
     /// <summary>
     /// Para onde o rosto aponta quando algo está a (dx, dy): centrado em cima do alvo e cada vez mais virado com a
     /// distância, sem nunca dar as costas.
@@ -66,7 +71,7 @@ public static class EyeBall
     /// <param name="lookX">Olhar horizontal, -1 a 1.</param>
     /// <param name="lookY">Olhar vertical, -1 (cima) a 1 (baixo); reduza por <see cref="Rise"/> numa faixa baixa.</param>
     /// <param name="openness">0 fechado, 1 aberto, até 1,4 arregalado.</param>
-    /// <param name="happy">1 = risada malvada.</param>
+    /// <param name="happy">1 = risada malvada; daí até 2, a meia-lua de quem comemora.</param>
     /// <param name="squint">1 = desconfiado: o olho direito estreita e o esquerdo acompanha um pouco.</param>
     /// <param name="into">Pelo menos <see cref="Points"/> posições.</param>
     public static void Contour(int side, double lookX, double lookY, double openness, double happy, double squint, Span<Point> into)
@@ -77,13 +82,16 @@ public static class EyeBall
     {
         double open = Math.Clamp(openness, 0, 1.4), wide = Math.Max(0, open - 1) / 0.4;
         open = Math.Min(1, open) * (1 - (side == 1 ? 0.6 : 0.18) * squint);
-        double mirror = side == 0 ? -1 : 1;
+        double mirror = side == 0 ? -1 : 1, joy = Math.Clamp(happy - 1, 0, 1);
+        happy = Math.Clamp(happy, 0, 1);
         for (int i = 0; i < Points - 1; i++)
         {
             double x = Shut[i].X + (Open[i].X - Shut[i].X) * open + (Wide[i].X - Open[i].X) * wide * open;
             double y = Shut[i].Y + (Open[i].Y - Shut[i].Y) * open + (Wide[i].Y - Open[i].Y) * wide * open;
             x += (Grin[i].X - x) * happy;
             y += (Grin[i].Y - y) * happy;
+            x += (Joy[i].X - x) * joy;
+            y += (Joy[i].Y - y) * joy;
             into[i] = Project(mirror * x, y, lookX, lookY, face);
         }
         into[Points - 1] = into[0];

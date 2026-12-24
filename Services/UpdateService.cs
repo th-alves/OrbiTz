@@ -75,6 +75,7 @@ public sealed class UpdateService
         if (_started || _stopped) return;
         _started = true;
         NoteRun();
+        if (Packaged.Is) { SetStatus("As atualizações chegam pela Microsoft Store."); return; }
         try
         {
             // AllowVersionDowngrade: um release pode ser retirado publicando-se a versão boa como mais

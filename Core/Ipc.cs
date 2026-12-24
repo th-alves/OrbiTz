@@ -215,7 +215,12 @@ public static class Autostart
     const string ApprovedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     const string ValueName = "OrbiTz";
 
-    public static void Set(bool on) => Set(RunKey, ApprovedKey, Environment.ProcessPath, on);
+    public static void Set(bool on)
+    {
+        // No pacote da Store o registro é uma cópia particular do app: a chave Run não valeria.
+        if (Packaged.Is) _ = Packaged.StartupAsync(on);
+        else Set(RunKey, ApprovedKey, Environment.ProcessPath, on);
+    }
 
     /// <summary>Passa o início com o Windows do valor do nome antigo para o novo.</summary>
     public static void MigrateValue() => MigrateValue(RunKey, ApprovedKey, Environment.ProcessPath);

@@ -24,7 +24,8 @@ static class Demo
             new BtDevice("d1", "Galaxy Buds2", 82, BtKind.Earbuds), new BtDevice("d2", "MX Master 3S", 45, BtKind.Mouse),
             new BtDevice("d3", "Controle Xbox", 14, BtKind.Gamepad)
         });
-        Svc.Brightness.Devices.Add(new DisplayDevice { Name = "Tela interna", IsInternal = true, Max = 100, Cur = 70 });
+        Svc.Brightness.Devices.Add(new DisplayDevice { Name = "Tela interna", Key = "demo-1", IsInternal = true, Primary = true, Max = 100, Cur = 70 });
+        Svc.Brightness.Devices.Add(new DisplayDevice { Name = "AOC 27G2", Key = "demo-2", Max = 100, Cur = 45, HasContrast = true, CMax = 100, CCur = 60 });
 
         MixerApp App(string key, string name, float volume, bool active, bool muted = false, bool system = false) =>
             new() { Key = key, Name = name, Volume = volume, Active = active, Muted = muted, IsSystem = system };
@@ -34,6 +35,7 @@ static class Demo
             App("c", "Discord", .9f, false, true), App("#system", "Sons do sistema", .35f, false, system: true)
         }, new[] { new MixerDevice("1", "Alto-falantes (Realtek Audio)", true), new MixerDevice("2", "Fones (Galaxy Buds2)", false) });
 
+        Svc.Contacts.Replace(new[] { new Contact { Name = "Marina Costa", Phone = "" }, new Contact { Name = "Trabalho", Phone = "" } });
         Settings.Current.AmbienceLevels["rain"] = .7;
         Settings.Current.AmbienceFadeMinutes = 30;
         Svc.Ambience.Fixture("rain", "fire");
@@ -64,7 +66,8 @@ static class Demo
         Svc.Calendar.AddLocal(new CalEvent { Title = "Reunião de equipe", Start = now.Date.AddHours(14.5), End = now.Date.AddHours(15.5), Location = "Sala 2" });
         Svc.Calendar.AddLocal(new CalEvent { Title = "Dentista", Start = now.Date.AddDays(1).AddHours(10), End = now.Date.AddDays(1).AddHours(11) });
 
-        Svc.Dictation.Fixture("Bom dia, segue o resumo da reunião de hoje com os próximos passos", "e as datas de entrega");
+        Svc.Orb.Fixture("diminuir o brilho do segundo monitor", "Brilho em 35%", "Tela interna");
+        Svc.Orb.Fixture("manda um oi pra Marina no whatsapp", "Mensagem enviada para Marina Costa", "Enviei \"Oi\" para Marina Costa.", sent: true);
     }
 
     static readonly InboxItem[] Notices =
@@ -75,7 +78,9 @@ static class Demo
         new() { Source = "Água", Title = "Hora de beber água", Text = "3 de 8 copos hoje." },
         new() { Source = "Agenda", Title = "Reunião de equipe em 10 min", Text = "Sala 2, 14:30 às 15:30.", Important = true },
         new() { Source = "Atualização", Title = "Nova versão v4.3.0 disponível", Text = "Toque para instalar agora.", Action = "update-sample" },   // só o desenho: "update" instalaria de verdade
-        new() { Source = "Timer", Title = "Timer finalizado", Text = "25:00 concluídos.", Important = true }
+        new() { Source = "Timer", Title = "Timer finalizado", Text = "25:00 concluídos.", Important = true },
+        new() { Source = "Orb", Title = "Brilho em 35%", Text = "Tela interna", Action = "orb" },
+        new() { Source = "Orb", Title = "Quem descobriu o Brasil?", Text = "A expedição de Pedro Álvares Cabral chegou à costa da Bahia em 22 de abril de 1500. Milhões de indígenas já viviam aqui quando os portugueses desembarcaram.", Action = "orb" }
     };
     public static int NoticeCount => Notices.Length;
     /// <summary>Avisos de exemplo para fotografar o balão.</summary>

@@ -25,7 +25,7 @@ sealed partial class SettingsPage
         var tiles = new Grid { Margin = new Thickness(-4, 0, -4, 0) };
         var list = Row(section, "Módulos na barra",
             "Arraste para ordenar, ou use o botão direito e as setas do teclado. Desligados não gastam CPU nem memória.",
-            null, "arrastar ordem câmera espelho ditado " + names);
+            null, "arrastar ordem câmera espelho voz " + names);
         list.Below(tiles);
 
         // "Desfazer": o gesto já terminou, então a volta precisa de um botão.
@@ -256,7 +256,10 @@ sealed partial class SettingsPage
             () => S.DynamicCoverColor, v => S.DynamicCoverColor = v, SettingsChange.Service, "cor dinâmica");
         Switch(media, "Letras sincronizadas",
             "Busca no LRCLIB com a página de Mídia aberta. São enviados título, artista, álbum e duração da faixa.",
-            () => S.LyricsEnabled, v => S.LyricsEnabled = v, SettingsChange.Service, "música lrclib internet");
+            () => S.LyricsOn, v => S.ChooseOnline(s => s.LyricsEnabled = v), SettingsChange.Service, "música lrclib internet");
+        Switch(media, "Capas de vídeo",
+            "Busca a miniatura do que toca no navegador. Vai o título para o YouTube, ou o endereço do vídeo para o site dele.",
+            () => S.VideoCoversOn, v => S.ChooseOnline(s => s.VideoCoversEnabled = v), SettingsChange.Service, "miniatura youtube internet");
 
         var sound = Section("Sons");
         Switch(sound, "Sons das notificações", "", () => S.SoundsEnabled, v => S.SoundsEnabled = v, SettingsChange.Service, "som áudio");
@@ -327,15 +330,153 @@ sealed partial class SettingsPage
         Folder(folders, "Capturas", "Monitorar capturas de tela", () => S.WatchScreenshots, v => S.WatchScreenshots = v,
             () => S.ScreenshotsPath, v => S.ScreenshotsPath = v, Path.Combine(pictures, "Screenshots"));
 
-        var speech = Section("Ditado");
-        var language = Field("Idioma do ditado", () => S.DictationLanguage, v => S.DictationLanguage = v.Trim());
-        language.Width = 140;
-        Row(speech, "Idioma do ditado", "Código do idioma, por exemplo pt-BR ou en-US.", language, "idioma voz fala");
+        var voice = Section("E aí, Orb");
+        Switch(voice, "Escutar sempre",
+            "O microfone fica aberto esperando \"E aí, Orb\". O chamado é reconhecido neste PC. Desligado, o Orb só ouve quando você aperta o atalho.",
+            () => S.OrbAlways, v => S.OrbAlways = v, SettingsChange.Behavior, "voz fala microfone comando assistente", () => S.IsOn("orb"));
+        const string teachKeys = "voz ensinar treinar chamado reconhecer microfone sozinho orb";
+        var forget = SettingsUi.MakeButton("Esquecer", () => Svc.Orb.Unteach());
+        var teach = SettingsUi.MakeButton("Ensinar minha voz", () => Svc.Orb.Teach());
+        teach.Margin = new Thickness(8, 0, 0, 0);
+        var lesson = new StackPanel { Orientation = Orientation.Horizontal };
+        lesson.Children.Add(forget);
+        lesson.Children.Add(teach);
+        var own = Row(voice, "Sua voz", "", lesson, teachKeys);
+        void Voice()
+        {
+            bool on = S.IsOn("orb"), knows = Svc.Orb.Knows, busy = Svc.Orb.Teaching;
+            own.SetHelp(busy ? "Siga o que a ilha pede. Fale com a sala quieta."
+                : knows ? "O Orb conhece a sua voz e só atende a ela. Trocou de microfone ou ele voltou a errar? Ensine de novo."
+                : "Diga \"E aí, Orb\" seis vezes, e ele passa a reconhecer você: ouve melhor e não ativa sozinho. Leva um minuto e nada sai deste PC.");
+            string act = busy ? "Parar" : knows ? "Ensinar de novo" : "Ensinar minha voz";
+            ((TextBlock)teach.Content).Text = act;
+            FK.Accessible(teach, act);
+            own.SetActive(on);
+            forget.Visibility = knows && !busy ? Visibility.Visible : Visibility.Collapsed;
+        }
+        _show.Add(() => { Svc.Orb.Changed += Voice; Voice(); });
+        _hide.Add(() => Svc.Orb.Changed -= Voice);
+        _syncs.Add(Voice);
+        Switch(voice, "Continuar ouvindo depois de responder",
+            "Por uns 8 segundos dá para emendar outro pedido sem chamar de novo. A ilha mostra \"Ouvindo…\" enquanto isso.",
+            () => S.OrbFollow, v => S.OrbFollow = v, SettingsChange.Behavior, "voz fala microfone conversa seguida", () => S.IsOn("orb"));
+        OrbAiRows(voice);
+
+        var style = Section("Como o Orb escreve");
+        const string styleKeys = "mensagem whatsapp texto estilo jeito digitar letra ponto orb";
+        SettingsRow lower = null!, stop = null!;
+        void Sample()
+        {
+            string shown = OrbText.Style("Oi, tudo bem? Já fiz o PIX. Chego às 8.");
+            lower.SetHelp("As frases começam com letra minúscula, como quem digita no celular. Siglas ficam como estão.");
+            stop.SetHelp($"Vírgulas, interrogações e exclamações ficam; no meio do texto, o ponto vira vírgula. Exemplo: \"{shown}\"");
+        }
+        lower = Switch(style, "Começar com letra minúscula", "", () => S.OrbLower, v => { S.OrbLower = v; Sample(); }, SettingsChange.Behavior, styleKeys, () => S.IsOn("orb"));
+        stop = Switch(style, "Sem ponto final", "", () => S.OrbNoStop, v => { S.OrbNoStop = v; Sample(); }, SettingsChange.Behavior, styleKeys, () => S.IsOn("orb"));
+        Sample();
+
+        var people = Section("WhatsApp");
+        const string how = "Pessoas para quem você já escreveu pela ilha, uma por linha. O número é opcional: com Nome|número, se a busca não achar a pessoa, a conversa abre com o texto pronto. Fica guardado neste PC.";
+        SettingsRow list = null!;
+        void Check()
+        {
+            var wrong = Svc.Contacts.Items.FirstOrDefault(c => c.Phone.Length > 0 && WhatsApp.Phone(c.Phone) == null);
+            list.SetHelp(wrong == null ? how : $"Confira o número de {wrong.Name}: DDD e celular, ou + e o código do país.", wrong == null ? null : K.Orange);
+        }
+        var names = Field("Contatos do WhatsApp, um por linha, com número opcional no formato Nome|número", () => WhatsApp.Lines(Svc.Contacts.Items),
+            v => { Svc.Contacts.Replace(WhatsApp.Parse(v)); Check(); }, multiline: true);
+        list = Row(people, "Contatos", how, keys: "whatsapp mensagem telefone celular orb");
+        list.Below(names);
+        Check();
+    }
+
+    /// <summary>A IA opcional do Orb: qual usar, a chave do usuário e um teste.</summary>
+    void OrbAiRows(SettingsSection voice)
+    {
+        const string keys = "ia inteligência artificial groq gemini openai chatgpt chave api assistente orb";
+        var pick = Segmented(voice, "IA do Orb", "Entende pedidos do seu jeito e responde perguntas. Há opções grátis.", new[] { ("Nenhuma", ""), ("Groq", "groq"), ("Gemini", "gemini"), ("Outra", "custom") },
+            () => S.OrbAi, v => S.OrbAi = v, SettingsChange.Behavior, keys, () => S.IsOn("orb"));
+
+        Action<string> status = _ => { };
+        SettingsRow Text(string title, string help, Func<string> get, Action<string> set)
+        {
+            var field = Field(title, get, v => set(v.Trim()));
+            field.Width = 260;
+            return Row(voice, title, help, field, keys);
+        }
+        var custom = new[]
+        {
+            Text("Endereço da IA", "Qualquer serviço compatível com a API da OpenAI, até um no seu PC.", () => S.OrbAiUrl, v => S.OrbAiUrl = v),
+            Text("Modelo", "Precisa saber usar ferramentas.", () => S.OrbAiModel, v => S.OrbAiModel = v),
+            Text("Modelo de transcrição", "Vazio: o modelo acima ouve o áudio.", () => S.OrbAiVoice, v => S.OrbAiVoice = v)
+        };
+
+        var secret = new PasswordBox
+        {
+            Background = K.Clear, BorderThickness = new Thickness(0), Foreground = K.Fg, CaretBrush = K.Fg, FontSize = K.Snap(13),
+            VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(10, 0, 10, 0)
+        };
+        AutomationProperties.SetName(secret, "Chave da IA");
+        void Save()
+        {
+            string typed = secret.Password;
+            secret.Clear();
+            if (typed.Trim().Length == 0) { status("Cole a chave antes de salvar."); return; }
+            try
+            {
+                if (OrbAi.Provider == null) { status("Preencha antes um endereço https e o modelo."); return; }
+                Svc.OrbAi.SetKey(typed);
+                Test();
+            }
+            catch (Exception e) { Log.Write("orb: chave não salva: " + e.GetType().Name); status("Não foi possível salvar a chave."); }
+            Changed(SettingsChange.Behavior);
+        }
+        async void Test()
+        {
+            status("Testando…");
+            string result = await Svc.OrbAi.TestAsync();
+            if (!Dead) status(result);
+        }
+        secret.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Save(); } };
+        var save = SettingsUi.MakeButton("Salvar", Save);
+        save.Margin = new Thickness(8, 0, 0, 0);
+        var panel = new StackPanel { Orientation = Orientation.Horizontal };
+        panel.Children.Add(SettingsUi.Pill(secret, 210));
+        panel.Children.Add(save);
+        var key = Row(voice, "Sua chave", "Crie a sua no site e cole aqui. Fica cifrada neste PC.", panel, keys);
+
+        var create = SettingsUi.MakeButton("Criar chave grátis", () => { if (OrbAi.Provider is { KeyPage.Length: > 0 } p) OpenShell(p.KeyPage, status); });
+        var test = SettingsUi.MakeButton("Testar", Test);
+        var remove = SettingsUi.MakeButton("Remover chave", () => { Svc.OrbAi.SetKey(""); status("Chave removida."); Changed(SettingsChange.Behavior); });
+        var buttons = Actions(voice, "Testar a IA do Orb", keys, create, test, remove);
+        status = voice.Status();
+
+        string shown = S.OrbAi;
+        _syncs.Add(() =>
+        {
+            static Visibility If(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
+            if (shown != S.OrbAi) { shown = S.OrbAi; status(""); }
+            bool any = S.OrbAi.Length > 0, own = S.OrbAi == "custom", saved = any && Svc.OrbAi.HasKey;
+            pick.SetHelp(S.OrbAi switch
+            {
+                "groq" => "Grátis, com limite diário. Entende o que a lista não entende, responde perguntas e pesquisa na internet.",
+                "gemini" => "Grátis, com limite diário. No plano grátis o Google usa o que você fala para melhorar os produtos dele. A pesquisa abre no navegador.",
+                "custom" => "Use a sua própria IA. O custo, se houver, é com ela.",
+                _ => "Entende pedidos do seu jeito e responde perguntas. Há opções grátis."
+            } + (any ? " Só vai para a IA o que você escreve para o Orb ou fala depois do chamado ou de uma resposta dele, quando a lista não entende." : ""));
+            foreach (var row in custom) row.Visibility = If(own);
+            key.Visibility = buttons.Visibility = If(any);
+            key.SetHelp(saved ? "Salva e cifrada neste PC. Cole outra para trocar." : own ? "Se a sua IA pedir uma. Fica cifrada neste PC." : "Crie a sua no site e cole aqui. Fica cifrada neste PC.");
+            create.Visibility = If(any && !own && !saved);
+            remove.Visibility = If(saved);
+        });
     }
 
     void CitySection()
     {
         var weather = Section("Clima");
+        Switch(weather, "Buscar o clima", "Vão o nome da cidade e as coordenadas dela para o Open-Meteo. Sua localização não é usada.",
+            () => S.WeatherOn, v => S.ChooseOnline(s => s.WeatherEnabled = v), SettingsChange.Service, "tempo previsão internet");
         var city = K.Box("Nome da cidade");
         city.Width = 220;
         city.Height = 34;
@@ -347,7 +488,7 @@ sealed partial class SettingsPage
         async void Save()
         {
             string name = city.Text.Trim();
-            if (name.Length == 0 || !save.IsEnabled) return;
+            if (name.Length == 0 || !save.IsEnabled || !S.WeatherOn) return;
             try
             {
                 save.IsEnabled = false;
@@ -378,7 +519,8 @@ sealed partial class SettingsPage
         var panel = new StackPanel { Orientation = Orientation.Horizontal };
         panel.Children.Add(city);
         panel.Children.Add(save);
-        Row(weather, "Cidade", "Usada na previsão do tempo. Enter também salva.", panel, "clima tempo localidade");
+        var cityRow = Row(weather, "Cidade", "Usada na previsão do tempo. Enter também salva.", panel, "clima tempo localidade");
+        _syncs.Add(() => cityRow.SetActive(S.WeatherOn));
         status = weather.Status();
         _syncs.Add(() => { if (!city.IsKeyboardFocused && city.Text.Length == 0) city.Text = S.City; });
     }

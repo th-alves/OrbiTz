@@ -11,7 +11,7 @@ public enum HotkeyState { Active, Off, Invalid, Busy, Repeated, ModuleOff, Unkno
 /// </summary>
 public static class Hotkeys
 {
-    public const string Toggle = "toggle", Dictation = "dictation", Capture = "capture";
+    public const string Toggle = "toggle", Orb = "orb", Capture = "capture";
 
     /// <summary>Fixos: medidor de quadro e "Trazer a ilha de volta". Os Ajustes mostram este mesmo texto.</summary>
     public const string Stats = "Ctrl+Shift+M", Rescue = "Ctrl+Alt+Home";

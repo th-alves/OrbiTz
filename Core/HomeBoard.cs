@@ -5,26 +5,42 @@ public static class HomeBoard
 {
     public const int Max = 4;
 
-    public readonly record struct Item(string Id, string Title, string Icon, string Hint);
+    /// <summary>Kind é o id de um <see cref="Category"/>.</summary>
+    public readonly record struct Item(string Id, string Title, string Icon, string Hint, string Kind);
+    public readonly record struct Category(string Id, string Title, string Icon);
 
-    /// <summary>Ordem da galeria. Icon é um id de <c>Ui/Icons.cs</c>.</summary>
+    /// <summary>Filtros da galeria, na ordem em que aparecem. A cor de cada um é de <c>WidgetInk</c>.</summary>
+    public static readonly Category[] Categories =
+    {
+        new("media", "Mídia", "music"),
+        new("plan", "Organização", "calendar"),
+        new("focus", "Foco", "hourglass"),
+        new("day", "Dia a dia", "sun"),
+        new("system", "Sistema", "cpu"),
+    };
+
+    /// <summary>Ordem da galeria, por categoria. Icon é um id de <c>Ui/Icons.cs</c>.</summary>
     public static readonly Item[] All =
     {
-        new("media", "Mídia", "music", "O que está tocando"),
-        new("calendar", "Calendário", "calendar", "Semana e próximo compromisso"),
-        new("weather", "Tempo", "cloud", "Clima de agora"),
-        new("water", "Água", "drop", "Copos do dia"),
-        new("pomodoro", "Pomodoro", "hourglass", "Foco e pausa"),
-        new("tasks", "Tarefas", "check", "Próxima tarefa"),
-        new("shelf", "Prateleira", "clipboard", "Itens copiados"),
-        new("worldclock", "Relógio mundial", "globe", "Três cidades"),
-        new("system", "Sistema", "cpu", "CPU, memória e disco"),
-        new("timer", "Timer rápido", "timer", "5, 10 ou 25 minutos"),
-        new("notes", "Notas", "pen", "Última anotação"),
-        new("shortcuts", "Atalhos", "zap", "Abrir apps e pastas"),
-        new("sound", "Som", "volume", "Volume do PC"),
-        new("ambience", "Ambientação", "waves", "Sons de fundo"),
-        new("devices", "Bateria", "battery", "PC e Bluetooth"),
+        new("media", "Mídia", "music", "O que está tocando", "media"),
+        new("sound", "Som", "volume", "Volume do PC", "media"),
+        new("mirror", "Espelho", "camera", "Abre a câmera", "media"),
+        new("calendar", "Calendário", "calendar", "Semana e agenda", "plan"),
+        new("tasks", "Tarefas", "check", "Próxima tarefa", "plan"),
+        new("notes", "Notas", "pen", "Última anotação", "plan"),
+        new("shelf", "Prateleira", "clipboard", "Itens copiados", "plan"),
+        new("pomodoro", "Pomodoro", "hourglass", "Foco e pausa", "focus"),
+        new("timer", "Timer rápido", "timer", "5, 10 ou 25 min", "focus"),
+        new("ambience", "Ambientação", "waves", "Sons de fundo", "focus"),
+        new("weather", "Tempo", "cloud", "Clima de agora", "day"),
+        new("water", "Água", "drop", "Copos do dia", "day"),
+        new("worldclock", "Relógio mundial", "globe", "Três cidades", "day"),
+        new("inbox", "Avisos", "bell", "Última notificação", "day"),
+        new("system", "Sistema", "cpu", "CPU, RAM, disco", "system"),
+        new("controls", "Controles", "sliders", "Volume e brilho", "system"),
+        new("monitors", "Monitores", "monitor", "Brilho e contraste", "system"),
+        new("shortcuts", "Atalhos", "zap", "Apps e pastas", "system"),
+        new("devices", "Bateria", "battery", "PC e Bluetooth", "system"),
     };
 
     static readonly string[] DailyDefault = { "media", "calendar", "weather", "water" };
@@ -41,6 +57,14 @@ public static class HomeBoard
     {
         var taken = used.ToHashSet();
         return All.Where(w => !taken.Contains(w.Id)).ToList();
+    }
+
+    /// <summary>Troca o widget de lugar com o que estiver no destino (que pode ser uma vaga). false = nada mudou.</summary>
+    public static bool Swap(string?[] slots, int from, int to)
+    {
+        if (from == to || from < 0 || to < 0 || from >= slots.Length || to >= slots.Length || slots[from] == null) return false;
+        (slots[from], slots[to]) = (slots[to], slots[from]);
+        return true;
     }
 
     public static void Save(int tab, IEnumerable<string?> slots)

@@ -53,7 +53,7 @@ public sealed class LyricsService
         _ = Task.Run(() => Fetch(request, key, t, a, album, durationSec));
     }
 
-    bool Enabled => !_stopped && !Settings.Ephemeral && Settings.Current.LyricsEnabled;
+    bool Enabled => !_stopped && !Settings.Ephemeral && Settings.Current.LyricsOn;
 
     void OnSettings() { if (!Enabled) ResetRequest(); }
 

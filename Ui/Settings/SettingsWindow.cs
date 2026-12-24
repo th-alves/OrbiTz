@@ -39,6 +39,7 @@ public sealed class SettingsWindow : Window
         new("notificacoes", Content_, "Notificações", "O que a ilha avisa e quando fica quieta.", "\uE715", p => p.Notifications()),
         new("integracoes", Content_, "Integrações", "Serviços e pastas que alimentam a ilha.", "\uE71B", p => p.Integrations()),
         new("geral", App_, "Geral", "Inicialização, atualizações e versão.", "\uE80F", p => p.General()),
+        new("novidades", App_, "Novidades", "O que mudou em cada versão.", "\uE789", p => p.News()),
         new("atalhos", App_, "Atalhos e rotinas", "Teclas que chamam a ilha de qualquer lugar.", "\uE765", p => p.Shortcuts()),
         new("jogos", App_, "Jogos e energia", "O que a ilha corta quando o computador precisa de fôlego.", "\uE7FC", p => p.Games()),
         new("privacidade", App_, "Privacidade e dados", "O que fica guardado e o que sai do computador.", "\uE72E", p => p.Privacy()),

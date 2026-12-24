@@ -7,8 +7,10 @@ namespace OrbiTz;
 internal sealed class RailLight : FrameworkElement
 {
     // Degradê radial centrado no trecho: as pontas somem sem emenda, também nas curvas e durante a volta de entrada.
-    readonly RadialGradientBrush _line = Radial(0xFF), _soft = Radial(0x14);
+    readonly RadialGradientBrush _line = Radial(0xFF), _soft = Radial(0x0A);
     readonly Pen _core;
+    // Um passo por pixel. Eram cinco traços de larguras bem diferentes, e cada diferença aparecia como uma faixa vertical.
+    const int Glow = 11;
     readonly Pen[] _halo;
 
     static RadialGradientBrush Radial(byte alpha) => new(new GradientStopCollection
@@ -32,7 +34,7 @@ internal sealed class RailLight : FrameworkElement
     {
         IsHitTestVisible = false;
         _core = new Pen(_line, 4.4);
-        _halo = new Pen[] { new(_soft, 22), new(_soft, 17.5), new(_soft, 13.5), new(_soft, 10), new(_soft, 7) };
+        _halo = Enumerable.Range(1, Glow).Select(i => new Pen(_soft, 2 * i)).ToArray();
     }
 
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)

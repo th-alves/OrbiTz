@@ -67,7 +67,7 @@ public static class Backup
     {
         ["settings.json"] = typeof(AppSettings), ["notes.json"] = typeof(List<Note>),
         ["tasks.json"] = typeof(List<TaskItem>), ["events.json"] = typeof(List<CalEvent>),
-        ["water.json"] = typeof(WaterData), ["tray.json"] = typeof(List<TrayFile>),
+        ["water.json"] = typeof(WaterData), [ContactsStore.FileName] = typeof(List<Contact>), ["tray.json"] = typeof(List<TrayFile>),
         ["focus-history.json"] = typeof(FocusLog), ["clipboard.json"] = typeof(List<ClipItem>)
     };
 

@@ -92,6 +92,9 @@ public sealed partial class IslandWindow
         // Rotinas salvas (Configurações → Atalhos): cada uma é um comando na paleta.
         foreach (var r in Routine.Saved(Settings.Current.Routines)) _palCmds.Add(new("Rotina: " + r.Name, "Rotina", () => Hub.RunRoutine(r.Name)));
         if (Settings.Current.IsOn("home")) _palCmds.Add(new("Editar widgets do Início", "App", EditHome));
+        if (Settings.Current.IsOn("orb")) _palCmds.Add(new("Falar com o Orb", "Voz", () => Svc.Orb.Talk()));
+        if (Settings.Current.IsOn("orb")) _palCmds.Add(new("Escrever para o Orb", "Orb", () => OpenOrb()));
+        if (Settings.Current.IsOn("orb")) _palCmds.Add(new("Mensagem no WhatsApp", "Orb", () => OpenOrb("Manda mensagem pra ")));
         _palCmds.Add(new("Editar cartões", "App", () => EnterEdit()));
         _palCmds.Add(new("Verificar atualizações", "App", () => _ = Svc.Updates.CheckAsync(true)));
         _palCmds.Add(new("Abrir Configurações", "App", () => OpenSettings()));

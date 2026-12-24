@@ -3,7 +3,7 @@ using System.Windows.Controls.Primitives;
 
 namespace OrbiTz;
 
-/// <summary>Grupo APLICATIVO: geral, atalhos, jogos, privacidade e diagnóstico.</summary>
+/// <summary>Grupo APLICATIVO: geral, novidades, atalhos, jogos, privacidade e diagnóstico.</summary>
 sealed partial class SettingsPage
 {
     readonly List<HotkeyButton> _captures = new();
@@ -41,9 +41,51 @@ sealed partial class SettingsPage
             }, danger: true), "padrão fábrica restaurar reset");
     }
 
+    // ---------------- Novidades ----------------
+
+    public void News()
+    {
+        var culture = SettingsUi.Br;
+        foreach (var release in Changelog.All)
+        {
+            string title = release.Date is { } date ? $"Versão {release.Version} · {date.ToString("d 'de' MMMM 'de' yyyy", culture)}" : release.Version;
+            if (release.Version == UpdateService.CurrentText) title += " · instalada";
+            var section = Section(title);
+            void List(string name, string[] items)
+            {
+                if (items.Length == 0) return;
+                // Fora da busca, uma a uma: procurar "brilho" deve achar o ajuste, não uma nota antiga.
+                var row = Row(section, name, index: false);
+                var list = new StackPanel();
+                foreach (var item in items)
+                {
+                    var line = K.Cols("auto", "*");
+                    line.Margin = new Thickness(0, 0, 0, 6);
+                    var dot = K.T("•", 12.8, K.Accent);
+                    dot.VerticalAlignment = VerticalAlignment.Top;
+                    line.Children.Add(dot.M(0, 0, 8, 0));
+                    line.Children.Add(SettingsUi.Wrapped(item, 12.8, K.Dim).At(col: 1));
+                    list.Children.Add(line);
+                }
+                row.Below(list);
+            }
+            List("Novidades", release.News);
+            List("Correções e melhorias", release.Fixes);
+        }
+        var older = Section("Versões anteriores");
+        Row(older, "Histórico completo", "Todas as versões publicadas, na página do projeto.",
+            SettingsUi.MakeButton("Abrir página", () => OpenShell(UpdateService.RepoUrl + "/releases")), "changelog novidades correções o que mudou versão notas lançamento");
+    }
+
     void UpdatesSection()
     {
         var updates = Section("Atualizações");
+        if (Packaged.Is)
+        {
+            Row(updates, "Situação", $"Versão {UpdateService.CurrentText}. As atualizações chegam pela Microsoft Store.",
+                SettingsUi.MakeButton("Abrir a Store", () => OpenShell("ms-windows-store://downloadsandupdates")), "procurar atualizar versão instalar atualização");
+            return;
+        }
         Switch(updates, "Procurar automaticamente", "Consulta as versões publicadas no GitHub.",
             () => S.UpdateCheckEnabled, v => { S.UpdateCheckEnabled = v; Svc.Updates.ApplyInterval(); }, SettingsChange.Service, "atualização versão");
         Slider(updates, "Intervalo entre as buscas", "", 1, 24, () => S.UpdateHours,
@@ -111,8 +153,8 @@ sealed partial class SettingsPage
         var global = Section("Em qualquer app");
         Hotkey(global, "Editar o Início", "Abre a ilha já na edição dos widgets. De novo, conclui.", Hotkeys.Toggle,
             () => S.ToggleHotkey, v => S.ToggleHotkey = v, "abrir a ilha editar widgets adicionar");
-        Hotkey(global, "Ditado", "Começa ou pausa o ditado por voz.", Hotkeys.Dictation,
-            () => S.DictationHotkey, v => S.DictationHotkey = v, "voz fala");
+        Hotkey(global, "Falar com o Orb", "Aperte e fale o pedido, sem o \"E aí, Orb\". De novo, desiste.", Hotkeys.Orb,
+            () => S.OrbHotkey, v => S.OrbHotkey = v, "voz fala microfone comando");
         Hotkey(global, "Captura rápida", "Abre uma nota nova, com o cursor pronto.", Hotkeys.Capture,
             () => S.CaptureHotkey, v => S.CaptureHotkey = v, "anotação nota");
 
@@ -160,7 +202,7 @@ sealed partial class SettingsPage
                 HotkeyState.Repeated => ("Já usado pela ilha", K.Orange),
                 HotkeyState.Invalid => ("Inválido", K.Orange),
                 HotkeyState.Off => ("Desligado", K.Label),
-                HotkeyState.ModuleOff => ("Ligue o módulo Ditado", K.Orange),
+                HotkeyState.ModuleOff => ("Ligue o módulo E aí, Orb", K.Orange),
                 _ => ("", K.Label)
             };
             state.Text = text;
@@ -329,11 +371,15 @@ sealed partial class SettingsPage
         clipStatus = clipboard.Status();
 
         var net = Section("O que usa a internet");
-        Online(net, "Clima", "O nome da cidade, para achar as coordenadas, e as coordenadas, para a previsão.");
-        Online(net, "Letras", "Título, artista, álbum e duração da faixa.");
-        Online(net, "Capas de vídeo", "Quando um navegador toca algo, o título é procurado no YouTube para buscar a miniatura.");
+        Switch(net, "Clima", "Open-Meteo: o nome da cidade e as coordenadas dela.",
+            () => S.WeatherOn, v => S.ChooseOnline(s => s.WeatherEnabled = v), SettingsChange.Service, "internet rede envio privacidade");
+        Switch(net, "Letras", "LRCLIB: título, artista, álbum e duração da faixa.",
+            () => S.LyricsOn, v => S.ChooseOnline(s => s.LyricsEnabled = v), SettingsChange.Service, "internet rede envio privacidade");
+        Switch(net, "Capas de vídeo", "O título do que toca no navegador vai para o YouTube, ou o endereço do vídeo para o site dele.",
+            () => S.VideoCoversOn, v => S.ChooseOnline(s => s.VideoCoversEnabled = v), SettingsChange.Service, "internet rede envio privacidade miniatura");
         Online(net, "Calendários e agentes de IA", "Só os endereços que você cadastrou.");
-        Online(net, "Atualizações", "Consulta e download no GitHub.");
+        Online(net, "IA do Orb", "Só se você ligar uma: a fala que os comandos prontos não entenderam e a pergunta a pesquisar.");
+        Online(net, "Atualizações", Packaged.Is ? "Pela Microsoft Store." : "Consulta e download no GitHub.");
 
         BackupSection();
         LocalDataSection();
@@ -415,7 +461,7 @@ sealed partial class SettingsPage
         Row(data, "Excluir dados e backups", "Apaga o que você guardou no app e o fecha. Os ajustes ficam.",
             SettingsUi.MakeButton("Excluir dados e backups…", () =>
             {
-                if (Confirm("Apagar permanentemente notas, tarefas, agenda local, histórico de foco e água, bandeja, itens fixados, letras em cache, registros e backups automáticos? Os ajustes serão mantidos. O aplicativo será fechado.",
+                if (Confirm("Apagar permanentemente notas, tarefas, agenda local, histórico de foco e água, bandeja, itens fixados, contatos do WhatsApp, letras em cache, registros e backups automáticos? Os ajustes serão mantidos. O aplicativo será fechado.",
                         MessageBoxImage.Warning) && Application.Current is App app)
                 {
                     app.DeleteDataOnExit = true;

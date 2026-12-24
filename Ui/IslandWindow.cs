@@ -53,7 +53,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     readonly Image _headerBlur = new() { Stretch = Stretch.Fill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
     readonly Grid _headerFrost = new() { IsHitTestVisible = false, ClipToBounds = true, VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed };
     /// <summary>Altura da captura guardada para a faixa do cabeçalho (só o topo, não a ilha inteira).</summary>
-    const double HeaderBand = BannerHeight + 26;
+    const double HeaderBand = BannerCard.High + 26;
     readonly Shapes.Rectangle _tint = new(), _sheen = new() { IsHitTestVisible = false };
     readonly Shapes.Path _outline = new() { IsHitTestVisible = false, StrokeThickness = 0.8 };
     // Borda interna: mesmo contorno da externa, traço 2× e recortada pelo preenchimento → só a metade de dentro aparece,
@@ -70,6 +70,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
     // A barra é uma COLUNA FLUTUANTE separada do corpo: o vão (RailGap) é o que a desgruda da ilha, como na referência.
     // O raio é menor que metade da largura de propósito: canto arredondado de retângulo, não cápsula oval.
     const double RailW = 48, RailGap = 6, RailRadius = 20;
+    // 18 de 24 é 3/4: as linhas dos ícones caem em pixel inteiro ou no meio dele, e 2 de traço viram 1,5 px. Em 16 com
+    // traço 1,6 tudo ficava em terços de pixel, e a linha saía fraca e tremida num monitor em 100%.
+    const double RailIcon = 18, RailInk = 2;
     static double RailFoot => RailW + RailGap;
     // A barra encolhe até o conteúdo: com poucos módulos, uma cápsula da altura inteira da ilha deixava um vão
     // vazio embaixo dos ícones. Com muitos módulos ela para na altura da ilha e a lista rola, como antes.
@@ -106,7 +109,10 @@ public sealed partial class IslandWindow : Window, IFrameSink
     readonly TranslateTransform _railPhotoShift = new();
     readonly Shapes.Rectangle _railTint = new(), _railSheen = new() { VerticalAlignment = VerticalAlignment.Top },
                               _railGrain = new() { Fill = GrainBrush };
-    readonly Shapes.Path _railOutline = new() { StrokeThickness = 0.8 }, _railInner = new() { StrokeThickness = 1.6 };
+    readonly Shapes.Path _railOutline = new() { StrokeThickness = 1 }, _railInner = new() { StrokeThickness = 1.6 };
+    // O fio da borda corre POR DENTRO do contorno. Centrado nele, o recorte da cápsula cortava o traço ao meio e as duas
+    // suavizações se multiplicavam: a curva virava uma fileira de pontos.
+    readonly RectangleGeometry _railRim = new();
     readonly RectangleGeometry _railClip = new() { RadiusX = RailRadius, RadiusY = RailRadius };
     readonly RailLight _railLight = new() { Radius = RailRadius };
     readonly StackPanel _navFoot = new() { Orientation = Orientation.Vertical, HorizontalAlignment = HorizontalAlignment.Center };
@@ -137,7 +143,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     readonly Canvas _carry = new() { IsHitTestVisible = false };
 
     // Mini (collapsed pill): horário ao centro e, nas bordas, a faixa ao vivo — mídia (capa + espectro) e/ou
-    // timer em andamento (tempo pequeno à esquerda; o andamento é a borda laranja, ver _edge).
+    // timer em andamento (tempo pequeno à direita; o andamento é a borda laranja, ver _edge).
     internal enum Live { None, Media, Timer, Both, Download, Agenda }
 
     /// <summary>
@@ -305,9 +311,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
 
     static AppSettings S => Settings.Current;
 
-    /// <summary>Balão de alerta: largura mínima e altura fixa (é o conteúdo, não o canvas).</summary>
+    /// <summary>Balão de alerta: largura mínima e a altura que o aviso pede (é o conteúdo, não o canvas).</summary>
     static double BannerWidth => Math.Max(S.CollapsedWidth + 180, 420);
-    const double BannerHeight = BannerCard.High;
+    double BannerHeight => _banner.Tall;
     bool Floating => S.Style == IslandStyle.Floating;
     double Ear => Floating ? 0 : 11;
     double MiniEar => Floating ? 0 : Math.Min(11, S.CollapsedHeight * 0.3);
@@ -402,6 +408,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         Action onCometPreview = () => Dispatcher.InvokeAsync(PreviewCometIntro, DispatcherPriority.Background);
         _onCometPreview = onCometPreview; Settings.PreviewComet += onCometPreview;
         Hub.Banner += ShowBanner;
+        BuildOrb();
         System.Collections.Specialized.NotifyCollectionChangedEventHandler onInbox = (_, _) => UpdateBadge();
         _onInbox = onInbox; Hub.Inbox.CollectionChanged += onInbox;
         Svc.Media.Changed += RefreshMini; Svc.Focus.Tick += RefreshMini;   // as únicas entradas do UpdateLive
@@ -431,6 +438,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
                 if (LiveBanner) _banner.Countdown(rest);
                 return;
             }
+            if (OrbOn) { ShowOrb(); return; }       // o Orb estava em cena antes deste aviso
             SetState(St.Collapsed);
         };
         _previewT.Tick += (_, _) => { _previewT.Stop(); if (_st == St.Expanded && !CursorOnIsland()) Collapse(); };
@@ -532,6 +540,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _layers.Children.Add(_outline);
         _layers.Children.Add(_innerRim);
         _layers.Children.Add(_banner.Front);
+        _layers.Children.Add(_glow.Rim);
         _layers.Children.Add(_edge);          // por cima da borda de vidro e do HUD: o tempo continua à vista
         _edge.Source = EdgeValue;
         _innerRim.Stroke = InnerRimBrush;
@@ -544,7 +553,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // Mini: horário centralizado (e a faixa ao vivo, quando há atividade)
         _mini.HorizontalAlignment = HorizontalAlignment.Center; _mini.VerticalAlignment = VerticalAlignment.Top;
         // Compensa a linha de base dos algarismos.
-        _tText.Margin = new Thickness(0, -.6, 0, .6);
+        _tText.Margin = new Thickness(0, .4, 0, -.4);       // centro dos números na linha do relógio
         _tText.VerticalAlignment = VerticalAlignment.Center; _tExtra.VerticalAlignment = VerticalAlignment.Center; _tExtra.Margin = new Thickness(4, 1, 0, 0); _tExtra.Visibility = Visibility.Collapsed;
         // O horário segue a tipografia do app (Inter SemiBold, algarismos tabulares), não a fonte padrão do Windows.
         _miniClock.HorizontalAlignment = HorizontalAlignment.Center; _miniClock.VerticalAlignment = VerticalAlignment.Center;
@@ -622,7 +631,10 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // vidro da barra não é recortado pela silhueta do corpo. Ela entra depois da ilha na raiz para ficar por cima.
         _railBackdrop.RenderTransform = _railPhotoShift;
         _railPhoto.Children.Add(_railBackdrop);
-        _railOutline.Data = _railInner.Data = _railClip;
+        _railOutline.Data = _railInner.Data = _railRim;
+        // O granulado do vidro serve para o degradê não formar faixas numa área grande. Nesta coluna estreita lia como
+        // pixel solto: fica só o bastante para a cor não formar degraus.
+        _railGrain.Opacity = 0.3;
         _railInner.Stroke = InnerRimBrush;
         foreach (var layer in new UIElement[] { _railPhoto, _railTint, _railSheen, _railGrain, _railOutline, _railInner })
             _railStage.Children.Add(layer);
@@ -792,7 +804,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // A pílula recolhida não projeta halo: ele sobe pela margem do topo (10 px) e, sobre um fundo claro, lia
         // como uma segunda forma escura atrás da pílula. O halo continua no painel aberto e no banner, onde é ele
         // que descola o cartão do fundo.
-        if (!(Floating && S.WindowShadow && IsVisible && _st != St.Collapsed)) { HideShadow(); return; }
+        // Com a aura do Orb em volta, a sombra só a escureceria.
+        if (!(Floating && S.WindowShadow && IsVisible && _st != St.Collapsed) || _glow.Lit) { HideShadow(); return; }
         ApplyShadowBitmap();                     // cache: só desenha quando a geometria muda
         if (!_shadowWin.IsVisible)
         {
@@ -853,11 +866,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         {
             handled = true;
             if (w.ToInt32() == 1) ToggleHomeEdit();
-            else if (w.ToInt32() == 2 && S.IsOn("dictation") && (!_noExpand || Svc.Dictation.Requested))
-            {
-                if (!_noExpand) OpenPage("dictation");
-                _ = Svc.Dictation.ToggleAsync();
-            }
+            else if (w.ToInt32() == 2) Svc.Orb.Talk();     // responde no balão: não abre a ilha nem tira o foco do que está na frente
             else if (w.ToInt32() == 3) ToggleStats();
             else if (w.ToInt32() == 4) TogglePalette();
             else if (w.ToInt32() == 5) Recenter();
@@ -931,14 +940,14 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (_hwnd == IntPtr.Zero || Settings.Ephemeral || RenderOnly || _hotkeysPaused) return;
         Native.UnregisterHotKey(_hwnd, 1); Native.UnregisterHotKey(_hwnd, 2); Native.UnregisterHotKey(_hwnd, 3);
         Native.UnregisterHotKey(_hwnd, 5); Native.UnregisterHotKey(_hwnd, 6);
-        var before = (Toggle: Hotkeys.StateOf(Hotkeys.Toggle), Dictation: Hotkeys.StateOf(Hotkeys.Dictation), Capture: Hotkeys.StateOf(Hotkeys.Capture));
+        var before = (Toggle: Hotkeys.StateOf(Hotkeys.Toggle), Orb: Hotkeys.StateOf(Hotkeys.Orb), Capture: Hotkeys.StateOf(Hotkeys.Capture));
         Hotkeys.Clear();
         RegisterFixedHotkeys();
         SyncPaletteHotkey();
         Hotkeys.Register(Hotkeys.Toggle, S.ToggleHotkey, true,
             (mod, vk) => Native.RegisterHotKey(_hwnd, 1, mod | 0x4000, vk), before.Toggle);
-        Hotkeys.Register(Hotkeys.Dictation, S.DictationHotkey, S.IsOn("dictation"),
-            (mod, vk) => Native.RegisterHotKey(_hwnd, 2, mod | 0x4000, vk), before.Dictation);
+        Hotkeys.Register(Hotkeys.Orb, S.OrbHotkey, S.IsOn("orb"),
+            (mod, vk) => Native.RegisterHotKey(_hwnd, 2, mod | 0x4000, vk), before.Orb);
         // Captura rápida: não depende de módulo ligado.
         Hotkeys.Register(Hotkeys.Capture, S.CaptureHotkey, true,
             (mod, vk) => Native.RegisterHotKey(_hwnd, 6, mod | 0x4000, vk), before.Capture);
@@ -995,6 +1004,20 @@ public sealed partial class IslandWindow : Window, IFrameSink
             if (_closed || CurrentPage() != prod) return;
             prod.Capture();
             if (CanPollPages && _pageActive) EnableKeyboard();
+        }, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>A conversa com o Orb, com o cursor na caixa. <paramref name="start"/> já fica escrito.</summary>
+    public void OpenOrb(string start = "")
+    {
+        if (!S.IsOn("orb")) return;
+        OpenPage("orb");
+        if (GetPage("orb") is not OrbPage orb) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (_closed || CurrentPage() != orb) return;
+            if (CanPollPages && _pageActive) EnableKeyboard();
+            orb.Write(start);
         }, DispatcherPriority.Loaded);
     }
 
@@ -1139,6 +1162,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         {
             ("home", false) when availableWidth >= 800 => (800, 196),
             ("media", false) when availableWidth >= 560 => (560, 196),
+            ("orb", false) => (settings.ExpandedWidth, Math.Max(settings.ExpandedHeight, 300)),      // a conversa e a caixa de texto
             _ => (settings.ExpandedWidth, settings.ExpandedHeight)
         };
 
@@ -1151,7 +1175,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     double PageWidth => PageSize(S, _pageId, AvailableBody).w;
     double BaseHeight => PageSize(S, _pageId, AvailableBody).h;
     double PageHeight => _wantPage != null && _wantPage == _pageId ? Math.Max(BaseHeight, _wantHeight) : BaseHeight;
-    string? _wantPage;            // página que pediu altura (o Espelho, com a câmera ligada)
+    string? _wantPage;            // página que pediu altura (o Espelho, com a câmera ligada, e o Início em edição)
     double _wantHeight, _wantRoom;    // a pedida e a que o canvas ainda reserva até a ilha assentar
     bool _wantPushed;             // a ilha subiu para a altura pedida caber; volta ao lugar no fim
 
@@ -1161,9 +1185,16 @@ public sealed partial class IslandWindow : Window, IFrameSink
     internal void RequestHeight(string page, double? extra)
     {
         if (_closed || _pageId != page || _st != St.Expanded || !(_exp.ActualHeight > 0)) return;
+        WantHeight(page, extra is { } more ? _exp.ActualHeight + more : 0);
+    }
+
+    /// <summary>Altura total que a página aberta quer; 0 volta ao padrão.</summary>
+    void WantHeight(string page, double want)
+    {
+        if (_closed || _pageId != page || _st != St.Expanded) return;
         var (area, dpi, _) = IslandArea();
         double most = Math.Max(BaseHeight, area.Height / dpi - BodyTop - 2 * TrayFoot);
-        double want = extra is { } more ? Math.Min(most, Math.Round(_exp.ActualHeight + more)) : 0;
+        want = Math.Min(most, Math.Round(want));
         if (want <= BaseHeight) want = 0;
         if (_wantPage == page && Math.Abs(want - _wantHeight) < 1 || _wantPage == null && want == 0) return;
         _wantPage = want > 0 ? page : null;
@@ -1245,6 +1276,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _railHost.Height = RailDip;
         _railHost.Margin = new Thickness(RailLeft, RailTop, 0, 0);
         _railClip.Rect = new Rect(0, 0, RailW, RailDip);
+        double rim = _railOutline.StrokeThickness / 2;
+        _railRim.Rect = new Rect(rim, rim, RailW - 2 * rim, Math.Max(0, RailDip - 2 * rim));
+        _railRim.RadiusX = _railRim.RadiusY = RailRadius - rim;
         SyncRailGlass();
     }
 
@@ -1286,6 +1320,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     void OnDropMoved()
     {
         PaintNavIcons();
+        UpdateNavFade();
         _railLight.InvalidateVisual();
     }
 
@@ -1294,7 +1329,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     /// recolhida, só a pílula mais a folga do halo. A janela inteira é a superfície que o DWM compõe, então
     /// mantê-la na altura da expandida custava RAM e banda sem aparecer em nada — a altura é o que se encolhe.
     /// </summary>
-    (double w, double h) CanvasSize() => (CanvasWidth, Math.Max(Math.Max(Math.Max(S.ExpandedHeight, _wantRoom), BannerHeight) + 12 + 76, _trayRoom));
+    (double w, double h) CanvasSize() => (CanvasWidth, Math.Max(Math.Max(Math.Max(PageSize(S, "orb", AvailableBody).h, _wantRoom), BannerHeight) + 12 + 76, _trayRoom));
 
     /// <summary>
     /// Mantém a janela no tamanho do canvas. Na prática só muda quando o tamanho da expandida muda (ajustes):
@@ -1915,11 +1950,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
                 if (_pages.GetValueOrDefault("mirror") is MirrorPage mirror) mirror.DisconnectAndCloseFullscreen();
                 if (Svc.Camera.Requested) _ = Svc.Camera.StopAsync();
             }
-            if (!S.IsOn("dictation"))
-            {
-                if (_pages.GetValueOrDefault("dictation") is DictationPage dictation) PageHidden("dictation", dictation);
-                if (Svc.Dictation.Requested) _ = Svc.Dictation.StopAsync();
-            }
+            if (!S.IsOn("orb") && _pages.GetValueOrDefault("orb") is OrbPage orb) PageHidden("orb", orb);     // o serviço para sozinho
             BuildNav();
             if (_st == St.Expanded && !_pageActive && _pageId is { } restored)
             {
@@ -2204,8 +2235,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
             b.Tag = new CornerRadius(11); b.Margin = new Thickness(0, 2, 0, 2);
             var ink = new SolidColorBrush(((SolidColorBrush)K.Dim).Color);      // no vidro, o cinza de rótulo sumia sobre fundo claro
             var sc = new ScaleTransform(1, 1);
-            if (id == "ai") { var sp = Brand.Sparkle(16, ink); sp.Fill = ink; b.Content = sp; }   // faísca de IA no lugar do texto "AI"
-            else b.Content = Ico.Module(id, 16, ink, 1.6);
+            if (id == "ai") { var sp = Brand.Sparkle(RailIcon, ink); sp.Fill = ink; b.Content = sp; }   // faísca de IA no lugar do texto "AI"
+            else b.Content = Ico.Module(id, RailIcon, ink, RailInk);
             if (b.Content is FrameworkElement ce) { ce.RenderTransformOrigin = new Point(0.5, 0.5); ce.RenderTransform = sc; }
             _navBrush[id] = ink; _navScale[id] = sc;
             _navBtns[id] = b;
@@ -2220,14 +2251,14 @@ public sealed partial class IslandWindow : Window, IFrameSink
             if (_edit) DragList.DragSource(shown, NavDrag, id);   // o ícone muda de lugar no modo de edição
         }
         _navFoot.Children.Clear();
-        // As Configurações abrem pela marca do OrbiTz no topo da página. Com todos os módulos desligados não há página
-        // nem marca: só nesse caso a engrenagem fica na barra, para a ilha não virar um beco sem saída.
+        // As Configurações abrem pela engrenagem no topo da página. Com todos os módulos desligados não há página
+        // nem topo: só nesse caso a engrenagem fica na barra, para a ilha não virar um beco sem saída.
         if (_nav.Children.Count == 0)
         {
             _navFoot.Children.Add(new Border { Height = 8, Background = Brushes.Transparent, IsHitTestVisible = false });
             var gear = K.IconBtn("\uE713", "Configurações", () => OpenSettings(), 14, LensW, LensH, K.Label);
             gear.Tag = new CornerRadius(11);
-            gear.Content = Ico.Make("settings", 16, K.Dim, 1.6);
+            gear.Content = Ico.Make("gear", RailIcon, K.Dim, RailInk);
             _navFoot.Children.Add(gear);
         }
         // A altura da cápsula segue a lista montada (poucos módulos = barra curta) e ela fica centrada na ilha.
@@ -2241,20 +2272,31 @@ public sealed partial class IslandWindow : Window, IFrameSink
     }
 
     /// <summary>Quando há mais seções do que cabem na altura, as bordas da barra esmaecem (indicando que dá para rolar).</summary>
+    /// <summary>
+    /// Quanto um ícone aparece perto do corte da lista: 0 encostado nele, 1 a partir de 20 DIP. Só esmaece o lado que tem
+    /// mais ícones escondidos.
+    /// </summary>
+    internal static double NavFade(double center, double viewport, double offset, double hidden)
+    {
+        double fade = 1, y = center - offset;
+        if (offset > 0.5) fade = Math.Min(fade, (y - 4) / 16);
+        if (offset < hidden - 0.5) fade = Math.Min(fade, (viewport - y - 4) / 16);
+        return Math.Clamp(fade, 0, 1);
+    }
+
+    /// <summary>
+    /// Os ícones do fim da lista somem aos poucos, na própria tinta. Com OpacityMask a barra inteira passava por uma imagem
+    /// intermediária reamostrada: todo traço ganhava uma cópia no pixel vizinho e os ícones saíam borrados.
+    /// </summary>
     void UpdateNavFade()
     {
         if (_navScroll == null) return;
         double h = _navScroll.ActualHeight, off = _navScroll.VerticalOffset, max = _navScroll.ScrollableHeight;
-        if (h <= 0 || max <= 0.5) { _navScroll.OpacityMask = null; return; }
-        double f = Math.Min(0.14, 22 / h);
-        var top = off > 0.5 ? 0.0 : 1.0; var bot = off < max - 0.5 ? 0.0 : 1.0;
-        _navScroll.OpacityMask = new LinearGradientBrush(new GradientStopCollection
-        {
-            new GradientStop(Color.FromArgb((byte)(255 * top), 0, 0, 0), 0),
-            new GradientStop(Colors.Black, f),
-            new GradientStop(Colors.Black, 1 - f),
-            new GradientStop(Color.FromArgb((byte)(255 * bot), 0, 0, 0), 1)
-        }, 90);
+        double At(double center) => h > 0 ? NavFade(center, h, off, max) : 1;
+        foreach (var (id, center) in _navCenter)
+            if (_navBrush.TryGetValue(id, out var ink)) ink.Opacity = At(center);
+        _badgeBox.Opacity = _navCenter.TryGetValue("inbox", out double mail) ? At(mail) : 1;
+        _drop.Opacity = _drop.Placed ? At(_drop.Head + LensH / 2) : 1;
     }
 
     void UpdateBadge()
@@ -2274,7 +2316,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         }
     }
 
-    void OpenSettings() => OpenSettings(null);
+    internal void OpenSettings() => OpenSettings(null);
     /// <summary>Abre os Ajustes, opcionalmente numa página (ids de <c>SettingsWindow.PageIds</c>).</summary>
     internal void OpenSettings(string? page) => SettingsWindow.ShowSingle(page).Activate();
 
@@ -2305,7 +2347,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         {
             "home" => new HomePage(), "media" => new MediaPage(), "focus" => new FocusPage(), "ambience" => new AmbiencePage(), "inbox" => new InboxPage(), "productivity" => new ProductivityPage(), "mixer" => new MixerPage(),
             "clipboard" => new ShelfPage(),
-            "system" => new SystemPage(), "ai" => new AiPage(), "mirror" => new MirrorPage(), "dictation" => new DictationPage(),
+            "system" => new SystemPage(), "ai" => new AiPage(), "mirror" => new MirrorPage(), "orb" => new OrbPage(),
             _ => null
         };
     }
@@ -2554,6 +2596,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             // Os centros acabaram de ser (re)medidos: os ícones precisam ser repintados, mesmo que a gota já esteja
             // parada no lugar certo.
             _lastLensC = double.NaN;
+            UpdateNavFade();
             // --shot: sem animar, a gota e os ícones ficam no estado final.
             _drop.To(y, S.Animate && !RenderOnly && !instant);
             PaintNavIcons();
@@ -2797,6 +2840,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     void SyncMotionPause()
     {
         MotionHost.Paused = _asleep || Visibility != Visibility.Visible;
+        if (MotionHost.Paused && _glow.Lit) _glow.Stop();      // a aura mora noutra janela: não pode sobrar sozinha
         foreach (var page in _pages.Values)
             if (page is PollingPage polling) polling.SyncPolling(CanPollPages);
         _hereT.IsEnabled = CanPollPages && _st == St.Expanded;
@@ -2828,6 +2872,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         SyncMiniActivity();
         if (asleep) _fsWatch.Stop();
         else { CheckFullscreen(); GlassBehindChanged(); }
+        if (!Settings.Ephemeral) Svc.Orb.Sleep(asleep);
     }
 
     // ---------------- Verificação visual (--shot) ----------------
@@ -2916,6 +2961,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     /// <summary>Widgets do Início escolhidos para o PNG (modo --shot --tiles) e o modo de edição (--edit).</summary>
     internal void ShotTiles(int tab, string[] ids) { if (CurrentPage() is HomePage hp) { hp.ShotTiles(tab, ids); UpdateLayout(); } }
     internal void ShotEdit(bool gallery) { if (CurrentPage() is HomePage hp) { hp.ShotEdit(gallery); UpdateLayout(); } }
+    internal void ShotKind(string? kind) { if (CurrentPage() is HomePage hp) { hp.ShowKind(kind); UpdateLayout(); } }
     internal void ShotEditEnd() { if (CurrentPage() is HomePage hp) { hp.FinishEdit(); UpdateLayout(); } }
 
     /// <summary>Medida do cartão do relógio no PNG (modo --shot).</summary>
@@ -3048,7 +3094,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     internal string? CurrentPageId => _pageId;
 
     void Expand() { if (_noExpand) return; SetState(St.Expanded); }
-    void Collapse() => SetState(St.Collapsed);
+    internal void Collapse() => SetState(St.Collapsed);
     /// <summary>Atalho (Ctrl+Alt+E): abre a ilha no Início já editando os widgets; de novo, conclui.</summary>
     internal void ToggleHomeEdit()
     {
@@ -3431,6 +3477,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             _roundClip.Rect = new Rect(dx, 0, w, h);
             _roundClip.RadiusX = _roundClip.RadiusY = HitRegion.Radius(_r.Value, w, h);
             _edge.Body(dx, w, h, _roundClip.RadiusX);
+            _glow.Body(w, h, _roundClip.RadiusX);
             _banner.Body(dx, w, h, _roundClip.RadiusX);
         }
         else
@@ -3444,6 +3491,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             bool closed = shoulder < 0 && !((_bonding || _hopping) && _bond.Linked);
             _notch.Update(w, h, ear, bottom, dx, shoulder, closed);
             _edge.Notch(w, h, ear, bottom, dx, shoulder, closed);
+            _glow.Notch(w, h, ear, bottom, shoulder, closed);
             _banner.Notch(w, h, ear, bottom, dx, shoulder, closed);
             if (!ReferenceEquals(_island.Clip, _notch.Fill)) { _island.Clip = _notch.Fill; _outline.Data = _notch.Line; }
         }
@@ -3629,7 +3677,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         {
             _bannerT.Stop();
             if (_bannerItem?.Action == "update") { SetState(St.Collapsed); _ = Svc.Updates.InstallAsync(); }
-            else { ShowPage("inbox", false); Expand(); }
+            else { ShowPage(_bannerItem?.Action == "orb" ? "orb" : "inbox", false); Expand(); }
         }
     }
 
@@ -3842,14 +3890,28 @@ public sealed partial class IslandWindow : Window, IFrameSink
     DateTime _bannerHoldUntil;      // hora em que o balão sai mesmo se o cursor continuar em cima
     internal void ShowBanner(InboxItem it)
     {
+        // Um aviso qualquer não toma o lugar do Orb no meio de um pedido: ele está nos Avisos. O importante passa.
+        if (it.Action != "orb" && !it.Important && _orbStuck && _st == St.Banner && OrbOn) return;
         _bannerItem = it;
-        _banner.Fill(it);
+        bool ear = FillOrb(it);
+        if (!ear) _banner.Fill(it);
+        _orbStuck = ear;
         if (_st == St.Expanded || Visibility != Visibility.Visible) return;
         bool open = _st == St.Banner;
-        SetState(St.Banner);
+        SetState(St.Banner, open && Math.Abs(_h.Target - BannerHeight) > .5 && !S.Animate);
+        if (open) FitBanner();
         _banner.Stop();          // uma contagem anterior não vale para este aviso
+        if (ear)
+        {
+            // Quem tira este balão é o fim da escuta (OnOrbMood), não o relógio nem o mouse.
+            _bannerT.Stop();
+            _bannerHeld = false;
+            _bannerHoldUntil = _bannerEnd = DateTime.MinValue;
+            return;
+        }
         if (LiveBanner) _banner.Play(!open);
         double dur = it.Important ? S.BannerSeconds + 3 : S.BannerSeconds;
+        if (it.Action == "orb") dur = Math.Max(dur, 2 + it.Text.Length / 15.0);      // dá tempo de ler a resposta
         _bannerT.Interval = TimeSpan.FromSeconds(dur);
         _bannerHoldUntil = DateTime.Now.AddSeconds(dur * 3);   // teto: nem sob o cursor passa disto
         _bannerT.Stop(); _bannerT.Start();
@@ -3857,6 +3919,16 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _bannerEnd = DateTime.Now.AddSeconds(dur);
         if (LiveBanner) _banner.Countdown(dur);
         if (!RenderOnly && CursorOnIsland()) HoldBanner();     // nasceu embaixo do mouse: não haverá MouseEnter
+    }
+
+    /// <summary>O texto mudou de tamanho com o balão já aberto: a forma acompanha.</summary>
+    void FitBanner()
+    {
+        if (_st != St.Banner || Math.Abs(_h.Target - BannerHeight) <= .5) return;
+        if (!S.Animate) { SetState(St.Banner, true); return; }
+        _h.To(BannerHeight);
+        UpdateHeaderFrost();
+        _loop.Kick();
     }
 
     bool LiveBanner => S.Animate && (!RenderOnly || StressTransitions);
@@ -4165,13 +4237,13 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _liveR.Margin = m == Live.None ? new Thickness(0, 0, 18, 0) : new Thickness(0, 0, 10, 0);
         _miniEq.Margin = new Thickness(both ? 8 : 0, 0, 0, 0);
         if (m == Live.Media) { _liveL.Children.Add(_mIcon); _liveR.Children.Add(_miniEq); }
-        else if (m == Live.Timer) AddTimer(_liveL);
+        else if (m == Live.Timer) AddTimer(_liveR);
         else if (m == Live.Agenda) { _liveL.Children.Add(_aIcon); _liveL.Children.Add(_aTitle); _liveR.Children.Add(_aTime); }
         else if (m == Live.Download) { _liveL.Children.Add(_dIcon); _liveR.Children.Add(_dText); }
         // Com os dois, a mídia fica inteira à esquerda (capa e espectro) e o tempo à direita.
         else if (both) { _liveL.Children.Add(_mIcon); _liveL.Children.Add(_miniEq); AddTimer(_liveR); }
 
-        // Sozinho, o tempo vai no canto esquerdo; o tipo e o andamento são da borda.
+        // O tempo fica sempre no canto direito, com mídia ou sozinho; o tipo e o andamento são da borda.
         void AddTimer(Panel side)
         {
             side.Children.Add(_tText);
@@ -4541,6 +4613,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             Settings.PreviewAnimation -= _onPreview;
             Settings.PreviewComet -= _onCometPreview;
             Hub.Banner -= ShowBanner;
+            DropOrb();
             Hub.Inbox.CollectionChanged -= _onInbox;
             Hub.HeldChanged -= _onRefresh;
             Eco.Changed -= _onEco;

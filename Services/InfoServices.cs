@@ -42,17 +42,28 @@ public sealed class WeatherService
     public void Resume() { if (_stopped || !_started) return; if (!_t.IsEnabled) _t.Start(); _ = RefreshAsync(); }
 
     double _lat, _lon;
+    bool _on;
     int _request;    // a resposta de uma cidade antiga não pode cobrir a da cidade nova
     void OnSettings()
     {
         var s = Settings.Current;
-        if (Math.Abs(s.Latitude - _lat) > 0.001 || Math.Abs(s.Longitude - _lon) > 0.001) _ = RefreshAsync();
+        if (s.WeatherOn != _on || Math.Abs(s.Latitude - _lat) > 0.001 || Math.Abs(s.Longitude - _lon) > 0.001) _ = RefreshAsync();
     }
 
     public async Task RefreshAsync()
     {
-        if (_stopped || Settings.Ephemeral) return;
         var s = Settings.Current;
+        _on = s.WeatherOn;
+        if (!_on)
+        {
+            _request++;              // uma resposta a caminho não pode religar o cartão
+            bool had = Ok;
+            Ok = false;
+            Days = new();
+            if (had) Changed?.Invoke();
+            return;
+        }
+        if (_stopped || Settings.Ephemeral) return;
         _lat = s.Latitude; _lon = s.Longitude;
         int request = ++_request;
         var url = string.Format(CultureInfo.InvariantCulture,
@@ -67,7 +78,7 @@ public sealed class WeatherService
             {
                 if (_stopped || Settings.Ephemeral) return;
                 await Task.Delay(TimeSpan.FromSeconds(4));   // tempo de a rede voltar
-                if (_stopped || Settings.Ephemeral) return;
+                if (_stopped || Settings.Ephemeral || request != _request) return;
                 await LoadAsync(url, request);               // se falhar de novo, sobe para o catch abaixo
             }
             if (_stopped || request != _request) return;

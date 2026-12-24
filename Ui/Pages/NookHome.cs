@@ -24,11 +24,20 @@ public sealed class HomePage : PollingPage
     readonly string?[]?[] _edit = new string?[2][];        // posições da aba em edição (null = vaga)
     readonly Button?[] _slotButtons = new Button?[HomeBoard.Max];
     readonly Grid _board = new();
-    readonly TextBlock _count = K.T("", 11, K.Dim);
+    /// <summary>Pergunta da primeira abertura, no lugar dos widgets até a pessoa responder.</summary>
+    OnlineAsk? _ask;
+    readonly Grid _body = new();
     /// <summary>Painel de widgets abaixo da ilha: a janela o hospeda fora da <c>Root</c> da página.</summary>
     readonly WidgetTray _tray;
     readonly System.Windows.Shapes.Shape?[] _vacant = new System.Windows.Shapes.Shape?[HomeBoard.Max];
     int _target = -1;                                     // vaga escolhida como destino do próximo widget
+    string?[]? _undo;                                     // quadro de antes de restaurar o padrão, até a próxima mudança
+    readonly Cell?[] _cells = new Cell?[HomeBoard.Max];
+    Drag? _drag;
+
+    /// <summary>Posição do quadro em edição. Outer entra na cascata; Shift é do arraste.</summary>
+    sealed record Cell(Grid Outer, Grid Inner, TranslateTransform Shift);
+    sealed record Drag(int From, double StartX, UIElement? Source) { public int Over = -1; public bool Moved; }
     // ---- Harness
     readonly List<string>?[] _forced = new List<string>?[2];
     (double Temp, string Label, string Icon)? _shotWx;
@@ -52,7 +61,7 @@ public sealed class HomePage : PollingPage
         _board.Children.Add(_daily);
         _board.Children.Add(_work);
 
-        _tray = new WidgetTray(Toggle);
+        _tray = new WidgetTray(Toggle, ResetBoard, () => IslandWindow.Instance?.ResizeTray());
 
         _tabDaily = Tab("Diariamente", 0);
         _tabWork = Tab("Trabalho", 1);
@@ -60,15 +69,11 @@ public sealed class HomePage : PollingPage
         tabs.Children.Add(_tabDaily);
         tabs.Children.Add(_tabWork.M(6, 0, 0, 0));
 
-        var body = new Grid();
+        var body = _body;
         body.RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
         body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         body.Children.Add(_board);
         body.Children.Add(tabs.At(row: 1));
-        _count.HorizontalAlignment = HorizontalAlignment.Right;
-        _count.Margin = new Thickness(0, 0, 24 + K.Gap / 2, 0);
-        _count.Visibility = Visibility.Collapsed;
-        body.Children.Add(_count.At(row: 1));
         var mirror = AyaKit.Circle("camera", "Abrir Espelho", () => Open("mirror"), 24, K.CardStrong, K.Fg, 14);
         mirror.HorizontalAlignment = HorizontalAlignment.Right;
         body.Children.Add(mirror.At(row: 1));
@@ -77,6 +82,19 @@ public sealed class HomePage : PollingPage
 
         Root.IsVisibleChanged += (_, _) => ReleaseHiddenCover();
         SelectTab(0);
+        SyncAsk();
+    }
+
+    void SyncAsk()
+    {
+        bool show = Settings.OnlinePending && !_editing;
+        if (show == (_ask != null)) return;
+        if (_ask != null) { _body.Children.Remove(_ask); _ask = null; }
+        foreach (UIElement part in _body.Children) part.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        if (!show) return;
+        _ask = new OnlineAsk();
+        Grid.SetRowSpan(_ask, 2);
+        _body.Children.Add(_ask);
     }
 
     Border Tab(string text, int index)
@@ -131,8 +149,10 @@ public sealed class HomePage : PollingPage
             MotionEngine.Jump(tile.View, UIElement.OpacityProperty, 1);
             tile.View.IsEnabled = true;
         }
+        _drag = null;
         grid.Children.Clear();
         grid.ColumnDefinitions.Clear();
+        Array.Clear(_cells);
         Array.Clear(_slotButtons);
         Array.Clear(_vacant);
         _mounted[tab].Clear();
@@ -159,19 +179,21 @@ public sealed class HomePage : PollingPage
             double weight = tile == null ? 1 : n == 0 && tile.WideWhenFirst ? HomeTile.Wide : tile.Weight;
             if (n > 0)
             {
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(_editing ? 10 : 1) });
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(weight, GridUnitType.Star) });
-                var sep = new Border { Width = 1, Background = K.Stroke, Margin = new Thickness(0, 6, 0, 6), IsHitTestVisible = false };
-                grid.Children.Add(sep.At(col: n * 2 - 1));
+                if (!_editing)
+                {
+                    var sep = new Border { Width = 1, Background = K.Stroke, Margin = new Thickness(0, 6, 0, 6), IsHitTestVisible = false };
+                    grid.Children.Add(sep.At(col: n * 2 - 1));
+                }
             }
             else grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(weight, GridUnitType.Star) });
 
             FrameworkElement cell;
             if (!_editing) cell = tile!.View;
-            else if (id == null) cell = Vacant(slot);
-            else cell = Removable(slot, id, tile);
-            double top = _editing && id == null ? 4 : 0;
-            cell.Margin = n == 0 ? new Thickness(2, top, 6, top) : new Thickness(8, top, 8, top);
+            else cell = Place(slot, id == null ? Vacant(slot) : Removable(slot, id, tile));
+            // Em edição a folga de cima é da alça e do botão de remover, que ficam em cima da borda do cartão.
+            cell.Margin = _editing ? new Thickness(0, 8, 0, 4) : n == 0 ? new Thickness(2, 0, 6, 0) : new Thickness(8, 0, 8, 0);
             grid.Children.Add(cell.At(col: n * 2));
         }
 
@@ -196,31 +218,182 @@ public sealed class HomePage : PollingPage
     static void Detach(FrameworkElement view)
     {
         if (view.Parent is Panel panel) panel.Children.Remove(view);
+        else if (view.Parent is Decorator host) host.Child = null;
     }
 
-    /// <summary>Widget em edição: apagado, sem interação e com o botão de remover no canto.</summary>
+    Grid Place(int slot, FrameworkElement content)
+    {
+        var shift = new TranslateTransform();
+        var inner = new Grid { RenderTransform = shift };
+        inner.Children.Add(content);
+        var outer = new Grid();
+        outer.Children.Add(inner);
+        _cells[slot] = new Cell(outer, inner, shift);
+        return outer;
+    }
+
+    /// <summary>
+    /// Widget em edição: um cartão na cor da categoria, sem interação por dentro. Arrasta pelo cartão inteiro ou pela
+    /// alça (que também atende às setas do teclado); o botão de remover fica no canto.
+    /// </summary>
     Grid Removable(int slot, string id, HomeTile? tile)
     {
-        var cell = new Grid();
+        var item = HomeBoard.Find(id);
+        var ink = WidgetInk.Of(item.Kind);
+        FrameworkElement inside;
         if (tile != null)
         {
-            MotionEngine.Jump(tile.View, UIElement.OpacityProperty, 0.55);
-            tile.View.IsEnabled = false;
             tile.View.Margin = new Thickness(0);
-            cell.Children.Add(tile.View);
+            inside = new StillHost { Child = tile.View };
         }
         else
         {
-            var broken = K.T("Indisponível", 11, K.Faint);
-            broken.HorizontalAlignment = HorizontalAlignment.Center;
-            cell.Children.Add(broken);
+            inside = K.T("Indisponível", 11, K.Faint);
+            inside.HorizontalAlignment = HorizontalAlignment.Center;
         }
-        var remove = AyaKit.Circle("minus", "Remover " + HomeBoard.Find(id).Title, () => Remove(slot), 22, K.Red, K.Fg, 12);
+        var card = new Border
+        {
+            CornerRadius = new CornerRadius(18), BorderThickness = new Thickness(1.2), BorderBrush = AyaKit.Soft(ink, 0xB0),
+            Background = AyaKit.Soft(ink, 0x16), Padding = new Thickness(9, 8, 9, 6), Cursor = Cursors.SizeAll, Child = inside
+        };
+        var cell = new Grid();
+        cell.Children.Add(card);
+
+        var dots = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        for (int i = 0; i < 3; i++)
+            dots.Children.Add(new System.Windows.Shapes.Ellipse { Width = 3, Height = 3, Fill = ink, Margin = new Thickness(1.5, 0, 1.5, 0) });
+        var grip = new Button
+        {
+            Style = K.Ghost, Width = 34, Height = 14, Padding = new Thickness(0), Tag = new CornerRadius(7), Background = K.Raised,
+            Content = dots, Cursor = Cursors.SizeAll, ToolTip = "Arraste para trocar de lugar", Margin = new Thickness(0, -7, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top
+        };
+        FK.Accessible(grip, $"Mover {item.Title}. Use as setas para os lados");
+        grip.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key is not (Key.Left or Key.Right)) return;
+            e.Handled = true;
+            int to = slot + (e.Key == Key.Left ? -1 : 1);
+            if (Move(slot, to)) Root.Dispatcher.BeginInvoke(() => { Grip(to)?.Focus(); }, DispatcherPriority.Input);
+        };
+        cell.Children.Add(grip);
+        Draggable(card, slot);
+        Draggable(grip, slot);
+
+        var remove = AyaKit.Circle("x", "Remover " + item.Title, () => Remove(slot), 20, K.Red, K.Fg, 10);
         remove.HorizontalAlignment = HorizontalAlignment.Right;
         remove.VerticalAlignment = VerticalAlignment.Top;
+        remove.Margin = new Thickness(0, -6, -5, 0);
         _slotButtons[slot] = remove;
         cell.Children.Add(remove);
         return cell;
+    }
+
+    /// <summary>A alça da posição (o teclado volta para ela depois de mover).</summary>
+    Button? Grip(int slot) => (_cells[slot]?.Inner.Children[0] as Grid)?.Children.OfType<Button>().FirstOrDefault(b => b != _slotButtons[slot]);
+
+    // ---- Arraste dentro do quadro: o cartão segue o ponteiro e o do destino já vai para o lugar que ele deixou
+
+    void Draggable(FrameworkElement source, int slot)
+    {
+        source.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (!_editing || _drag != null || !source.CaptureMouse()) return;
+            DragStart(slot, e.GetPosition(_board).X, source);
+            e.Handled = true;                   // senão a ilha entende como arrastar a janela
+        };
+        source.PreviewMouseMove += (_, e) =>
+        {
+            if (_drag?.Source == source) DragTo(e.GetPosition(_board).X);
+        };
+        source.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (_drag?.Source != source) return;
+            e.Handled = true;
+            DragEnd();
+            source.ReleaseMouseCapture();
+        };
+        source.LostMouseCapture += (_, _) =>
+        {
+            if (_drag is not { } drag || drag.Source != source) return;
+            _drag = null;
+            HoverSlot(drag, -1);
+            Settle(drag.From);
+        };
+    }
+
+    internal void DragStart(int slot, double x, UIElement? source = null) => _drag = new Drag(slot, x, source);
+
+    internal void DragTo(double x)
+    {
+        if (_drag is not { } drag || _cells[drag.From] is not { } cell) return;
+        double dx = x - drag.StartX;
+        if (!drag.Moved && Math.Abs(dx) < 5) return;
+        if (!drag.Moved) { drag.Moved = true; Panel.SetZIndex(cell.Outer, 5); }
+        MotionEngine.Jump(cell.Shift, TranslateTransform.XProperty, dx);
+        HoverSlot(drag, SlotAt(x));
+    }
+
+    /// <summary>Solta: a perda de captura que vem depois já não encontra arraste nenhum para desfazer.</summary>
+    internal void DragEnd()
+    {
+        if (_drag is not { } drag) return;
+        _drag = null;
+        DropAt(drag);
+    }
+
+    internal double SlotCenter(int slot) => SlotLeft(slot) + (_cells[slot]?.Outer.ActualWidth ?? 0) / 2;
+
+    double SlotLeft(int slot) => _cells[slot] is { } cell ? cell.Outer.TranslatePoint(new Point(), _board).X : 0;
+
+    int SlotAt(double x)
+    {
+        for (int i = 0; i < _cells.Length; i++)
+            if (_cells[i] is { } cell && x >= SlotLeft(i) && x <= SlotLeft(i) + cell.Outer.ActualWidth) return i;
+        return -1;
+    }
+
+    void HoverSlot(Drag drag, int over)
+    {
+        if (over == drag.From) over = -1;
+        if (over == drag.Over) return;
+        if (drag.Over >= 0) Settle(drag.Over);
+        drag.Over = over;
+        if (over < 0 || _cells[over] is not { } cell) return;
+        Slide(cell.Shift, SlotLeft(drag.From) - SlotLeft(over));
+    }
+
+    void Settle(int slot)
+    {
+        if (_cells[slot] is not { } cell) return;
+        Panel.SetZIndex(cell.Outer, 0);
+        Slide(cell.Shift, 0);
+    }
+
+    void Slide(TranslateTransform shift, double to)
+    {
+        if (CanAnimate) MotionEngine.To(shift, TranslateTransform.XProperty, to, Tz.Springs.Content);
+        else MotionEngine.Jump(shift, TranslateTransform.XProperty, to);
+    }
+
+    void DropAt(Drag drag)
+    {
+        double left = _cells[drag.From] is { } from ? SlotLeft(drag.From) + from.Shift.X : 0;
+        if (!drag.Moved || drag.Over < 0 || !Move(drag.From, drag.Over)) { HoverSlot(drag, -1); Settle(drag.From); return; }
+        if (_cells[drag.Over] is not { } landed) return;
+        // O quadro foi remontado: o cartão continua de onde o ponteiro o soltou até a posição nova.
+        _board.UpdateLayout();
+        MotionEngine.Jump(landed.Shift, TranslateTransform.XProperty, left - SlotLeft(drag.Over));
+        Slide(landed.Shift, 0);
+    }
+
+    /// <summary>Troca duas posições do quadro (o destino pode ser uma vaga).</summary>
+    internal bool Move(int from, int to)
+    {
+        if (!_editing || _edit[_tab] is not { } slots || !HomeBoard.Swap(slots, from, to)) return false;
+        _target = -1;
+        Commit(-1, slots);
+        return true;
     }
 
     Border Vacant(int slot)
@@ -234,12 +407,12 @@ public sealed class HomePage : PollingPage
         face.Children.Add(label.M(0, 6, 0, 0));
         var add = new Button
         {
-            Style = K.Ghost, Padding = new Thickness(0), Tag = new CornerRadius(14), Content = face, Cursor = Cursors.Hand
+            Style = K.Ghost, Padding = new Thickness(0), Tag = new CornerRadius(18), Content = face, Cursor = Cursors.Hand
         };
         FK.Accessible(add, $"Adicionar widget na posição {slot + 1}");
         add.Click += (_, _) => Pick(slot);
         _slotButtons[slot] = add;
-        var box = AyaKit.Dashed(add, 14);
+        var box = AyaKit.Dashed(add);
         _vacant[slot] = ((Grid)box.Child).Children.OfType<System.Windows.Shapes.Shape>().First();
         PaintTarget();
         return box;
@@ -260,7 +433,7 @@ public sealed class HomePage : PollingPage
         {
             if (_vacant[i] is not { } outline) continue;
             bool on = i == _target;
-            outline.Stroke = on ? K.Accent : K.Stroke;
+            outline.Stroke = on ? K.Accent : K.CardStrokeHi;
             if (_slotButtons[i] is { } button)
                 System.Windows.Automation.AutomationProperties.SetHelpText(button, on ? "Escolhida como destino" : "");
         }
@@ -302,8 +475,10 @@ public sealed class HomePage : PollingPage
         if (_editing) return;
         _editing = true;
         _target = -1;
+        _undo = null;
         _edit[0] = _edit[1] = null;
         _header.SetEditing(true);
+        SyncAsk();
         Remount();
         IslandWindow.Instance?.SyncTray();
     }
@@ -314,9 +489,11 @@ public sealed class HomePage : PollingPage
         bool keys = _tray.View.IsKeyboardFocusWithin;
         _editing = false;
         _target = -1;
+        _undo = null;
         _tray.Cancel();
         _edit[0] = _edit[1] = null;
         _header.SetEditing(false);
+        SyncAsk();
         Remount();
         if (keys && Polling) _header.FocusEdit();        // o painel vai sair: o teclado volta ao lápis
         IslandWindow.Instance?.SyncTray();
@@ -327,21 +504,28 @@ public sealed class HomePage : PollingPage
     {
         _dirty[0] = _dirty[1] = true;
         Mount(_tab);
-        UpdateCount();
         SyncCards();
         if (CanAnimate) RevealWidgets(_tab == 0 ? _daily : _work);
     }
 
     void SyncCards()
     {
-        if (_editing && _edit[_tab] is { } slots) _tray.Sync(slots, _target, _tab == 1 ? "Trabalho" : "Diariamente");
+        if (_editing && _edit[_tab] is { } slots)
+            _tray.Sync(slots, _tab == 1 ? "Trabalho" : "Diariamente", slots.SequenceEqual(Slots(HomeBoard.Default(_tab))), _undo != null);
     }
 
-    void UpdateCount()
+    /// <summary>Volta a aba ao padrão; tocado de novo logo em seguida, devolve o quadro de antes.</summary>
+    void ResetBoard()
     {
-        var slots = _editing ? _edit[_tab] : null;
-        _count.Visibility = slots != null ? Visibility.Visible : Visibility.Collapsed;
-        if (slots != null) _count.Text = $"{slots.Count(id => id != null)} de {HomeBoard.Max} widgets";
+        if (!_editing || _edit[_tab] is not { } slots) return;
+        var before = (string?[])slots.Clone();
+        var back = _undo;
+        (back ?? Slots(HomeBoard.Default(_tab))).CopyTo(slots, 0);
+        _target = -1;
+        Commit(-1, slots);
+        _undo = back == null ? before : null;
+        SyncCards();
+        if (CanAnimate) RevealWidgets(_tab == 0 ? _daily : _work);
     }
 
     void Remove(int slot)
@@ -367,16 +551,16 @@ public sealed class HomePage : PollingPage
         Commit(slot, slots);
     }
 
-    /// <summary>Com o teclado no painel o foco fica no cartão usado; no quadro, volta à posição.</summary>
+    /// <summary>Com o teclado no painel o foco fica no cartão usado; no quadro, volta à posição (-1 = quem chama decide).</summary>
     void Commit(int slot, string?[] slots)
     {
         bool board = Root.IsKeyboardFocusWithin && !_tray.View.IsKeyboardFocusWithin;
+        _undo = null;
         HomeBoard.Save(_tab, slots);
         _forced[_tab] = null;
         Mount(_tab);
-        UpdateCount();
         SyncCards();
-        if (board) FocusSlot(slot);
+        if (board && slot >= 0) FocusSlot(slot);
     }
 
     void FocusSlot(int slot) =>
@@ -385,6 +569,8 @@ public sealed class HomePage : PollingPage
     internal bool Editing => _editing;
     internal FrameworkElement? TrayView => _editing ? _tray.View : null;
     internal double TrayHeight(double width) => _tray.HeightFor(width);
+    internal double TrayFullHeight(double width) => _tray.FullHeightFor(width);
+    internal void ShowKind(string? kind) => _tray.Show(kind);
     /// <summary>A janela chama no fim da saída do painel; se a edição voltou no meio, as prévias ficam.</summary>
     internal void ReleaseTray()
     {
@@ -414,6 +600,7 @@ public sealed class HomePage : PollingPage
     {
         if (_tab == i) return;
         _target = -1;
+        _undo = null;
         if (Polling) StopTab();
         int prev = _tab;
         _tab = i;
@@ -421,7 +608,6 @@ public sealed class HomePage : PollingPage
         if (_dirty[i] || _editing) Mount(i);
         PaintTab(_tabDaily, i == 0);
         PaintTab(_tabWork, i == 1);
-        UpdateCount();
         SyncCards();
         // Fora do app real (testes, --shot) troca seca: o PNG precisa da geometria final.
         bool animate = CanAnimate;
@@ -518,6 +704,7 @@ public sealed class HomePage : PollingPage
     void SyncBoard()
     {
         if (_editing) return;
+        SyncAsk();
         int other = 1 - _tab;
         if (!_mounted[other].SequenceEqual(Desired(other))) _dirty[other] = true;
         if (!_mounted[_tab].SequenceEqual(Desired(_tab))) Mount(_tab);
@@ -579,7 +766,6 @@ public sealed class HomePage : PollingPage
         if (!gallery || _edit[_tab] is not { } slots) return;
         slots[HomeBoard.Max - 1] = null;
         Mount(_tab);
-        UpdateCount();
         SyncCards();
     }
 

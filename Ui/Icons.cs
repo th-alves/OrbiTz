@@ -74,6 +74,7 @@ public static class Ico
         ["camera-off"] = "M2 2 L22 22 M7 7 H4 a2 2 0 0 0 -2 2 v9 a2 2 0 0 0 2 2 h16 M9.5 4 h5 L17 7 h3 a2 2 0 0 1 2 2 v7.5 M14.121 15.121 A3 3 0 1 1 9.88 10.88",
         ["flip"] = "M3 7 l5 5 l-5 5 z M21 7 l-5 5 l5 5 z M12 20 v2 M12 14 v2 M12 8 v2 M12 2 v2",
         ["mic"] = "M12 2 a3 3 0 0 0 -3 3 v7 a3 3 0 0 0 6 0 V5 a3 3 0 0 0 -3 -3 z M19 10 v2 a7 7 0 0 1 -14 0 v-2 M12 19 v3",
+        ["gear"] = "M12.22 2 h-.44 a2 2 0 0 0 -2 2 v.18 a2 2 0 0 1 -1 1.73 l-.43 .25 a2 2 0 0 1 -2 0 l-.15 -.08 a2 2 0 0 0 -2.73 .73 l-.22 .38 a2 2 0 0 0 .73 2.73 l.15 .1 a2 2 0 0 1 1 1.72 v.51 a2 2 0 0 1 -1 1.74 l-.15 .09 a2 2 0 0 0 -.73 2.73 l.22 .38 a2 2 0 0 0 2.73 .73 l.15 -.08 a2 2 0 0 1 2 0 l.43 .25 a2 2 0 0 1 1 1.73 V20 a2 2 0 0 0 2 2 h.44 a2 2 0 0 0 2 -2 v-.18 a2 2 0 0 1 1 -1.73 l.43 -.25 a2 2 0 0 1 2 0 l.15 .08 a2 2 0 0 0 2.73 -.73 l.22 -.39 a2 2 0 0 0 -.73 -2.73 l-.15 -.08 a2 2 0 0 1 -1 -1.74 v-.5 a2 2 0 0 1 1 -1.74 l.15 -.09 a2 2 0 0 0 .73 -2.73 l-.22 -.38 a2 2 0 0 0 -2.73 -.73 l-.15 .08 a2 2 0 0 1 -2 0 l-.43 -.25 a2 2 0 0 1 -1 -1.73 V4 a2 2 0 0 0 -2 -2 z M12 9 a3 3 0 1 0 0 6 a3 3 0 0 0 0 -6 z",
         ["settings"] = "M4 6 h10 M18 6 h2 M4 12 h4 M12 12 h8 M4 18 h12 M20 18 h0 M16 4 v4 M10 10 v4 M18 16 v4",
         ["pulse"] = "M2 12 h3 l2.5 -6.5 l3.5 13 l3 -8.5 l2 2 h6",
         // ---- Sistema
@@ -135,6 +136,8 @@ public static class Ico
         ["minimize"] = "M4 14 h6 v6 M20 10 h-6 V4 M14 10 l7 -7 M3 21 l7 -7",
         ["info"] = "M12 22 a10 10 0 1 0 0 -20 a10 10 0 0 0 0 20 z M12 16 v-4 M12 8 h.01",
         ["plus"] = "M12 5 v14 M5 12 h14",
+        ["chat"] = "M7.9 20 a9 9 0 1 0 -3.9 -3.9 L2 22 z",
+        ["send"] = "M22 2 L11 13 M22 2 l-7 20 -4 -9 -9 -4 z",
         ["minus"] = "M5 12 h14",
         ["check-circle"] = "M12 22 a10 10 0 1 0 0 -20 a10 10 0 0 0 0 20 z M8 12.5 l2.7 2.7 L16 9.5",
         ["bell"] = "M6 8 a6 6 0 0 1 12 0 c0 7 3 9 3 9 H3 s3 -2 3 -9 M10.3 21 a1.94 1.94 0 0 0 3.4 0",
@@ -166,7 +169,7 @@ public static class Ico
     {
         ["home"] = "home", ["media"] = "music", ["focus"] = "timer", ["ambience"] = "waves",
         ["inbox"] = "mail", ["productivity"] = "pen", ["system"] = "monitor", ["files"] = "folder",
-        ["clipboard"] = "clipboard", ["mixer"] = "sliders", ["mirror"] = "camera", ["dictation"] = "mic"
+        ["clipboard"] = "clipboard", ["mixer"] = "sliders", ["mirror"] = "camera", ["orb"] = "mic"
     };
 
     // Origem da notificação -> ícone do banner. O que não estiver aqui (mensagens, Não perturbar, apps do sistema) usa o sino.
@@ -175,7 +178,7 @@ public static class Ico
         ["Timer"] = "timer", ["Foco"] = "hourglass", ["Tarefas"] = "pen",
         ["Água"] = "drop", ["Downloads"] = "download", ["Capturas"] = "image", ["Bateria"] = "battery",
         ["Atualização"] = "download", ["Atalhos"] = "zap", ["Área de transferência"] = "clipboard",
-        ["Captura rápida"] = "pen", ["Agenda"] = "calendar", ["OrbiTz"] = "info"
+        ["Captura rápida"] = "pen", ["Agenda"] = "calendar", ["OrbiTz"] = "info", ["Orb"] = "mic"
     };
 
     public static string Path(string id) => D.TryGetValue(id, out var d) ? d : D["music"];

@@ -102,12 +102,13 @@ public sealed partial class IslandWindow
         if (_capturing) { _captureAgain = true; return; }
         _capturing = true;
         bool excluded = false;
-        IntPtr shadowHwnd = _shadowWin is { IsVisible: true } ? _shadowHwnd : IntPtr.Zero;
+        IntPtr shadowHwnd = _shadowWin is { IsVisible: true } ? _shadowHwnd : IntPtr.Zero, auraHwnd = _auraWin is { IsVisible: true } aura ? aura.Handle : IntPtr.Zero;
         try
         {
             try { excluded = Native.SetWindowDisplayAffinity(_hwnd, 0x11); } catch { }
             // O halo está em outra janela: sem excluí-la também, a sombra entraria na foto e ficaria no vidro.
             if (shadowHwnd != IntPtr.Zero) { try { Native.SetWindowDisplayAffinity(shadowHwnd, 0x11); } catch { } }
+            if (auraHwnd != IntPtr.Zero) { try { Native.SetWindowDisplayAffinity(auraHwnd, 0x11); } catch { } }
             // Sem a exclusão a foto pegaria a própria ilha, com o vidro velho dentro: ele nunca mais sairia de lá.
             if (!excluded)
             {
@@ -149,6 +150,7 @@ public sealed partial class IslandWindow
         finally
         {
             if (shadowHwnd != IntPtr.Zero) { try { Native.SetWindowDisplayAffinity(shadowHwnd, 0); } catch { } }
+            if (auraHwnd != IntPtr.Zero) { try { Native.SetWindowDisplayAffinity(auraHwnd, 0); } catch { } }
             if (excluded) { try { Native.SetWindowDisplayAffinity(_hwnd, 0); } catch { } }   // volta a aparecer em prints e gravações
             _capturing = false;
             if (_captureAgain)
