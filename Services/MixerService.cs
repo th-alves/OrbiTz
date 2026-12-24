@@ -34,7 +34,7 @@ public sealed class MixerService
     readonly Dictionary<int, (string Key, string Name, string? Path)?> _procs = new();
     readonly Dictionary<string, int> _firstSeen = new();
     int _seq;
-    static readonly Dictionary<string, ImageSource?> IconCache = new(StringComparer.OrdinalIgnoreCase);
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ImageSource?> IconCache = new(StringComparer.OrdinalIgnoreCase);
 
     public string DeviceName { get; private set; } = "";
     public bool HasDevice => _dev != null || _fixture != null;
@@ -151,19 +151,79 @@ public sealed class MixerService
         Apps = Array.Empty<MixerApp>();
     }
 
-    void RefreshDevices()
+    void RefreshDevices() => Devices = ListDevices(En, _devId);
+
+    /// <summary>Já houve uma leitura: a página pode mostrar o que está guardado enquanto relê.</summary>
+    public bool Known { get; private set; }
+
+    /// <summary>
+    /// Lê as saídas fora da interface e chama <paramref name="done"/> de volta nela. O nome de cada saída vem do driver
+    /// (~230 ms na primeira vez, ~35 ms depois): feito na interface, a troca de aba e os faders paravam no meio.
+    /// Na primeira vez também adianta o dispositivo padrão e os ícones dos apps, que o Refresh seguinte já acha prontos.
+    /// </summary>
+    public void ReadAside(Action done)
+    {
+        if (_stopped) return;
+        if (_fixture != null) { Known = true; done(); return; }
+        var ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        bool first = !Known;
+        // Thread própria em STA: é o que o shell pede para entregar ícones.
+        var aside = new Thread(() =>
+        {
+            IReadOnlyList<MixerDevice>? list = null;
+            try
+            {
+                using var en = new MMDeviceEnumerator();
+                string id = "";
+                try
+                {
+                    using var d = en.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                    id = d.ID;
+                    if (first) WarmApps(d);
+                }
+                catch (Exception e) when (e is COMException or InvalidCastException) { }   // sem saída de som: o Refresh trata e registra
+                list = ListDevices(en, id);
+            }
+            catch (Exception e) { Log.Write(e); }
+            // Criar imagem abre um dispatcher nesta thread; sem encerrar, a janela oculta dele fica para sempre.
+            finally { System.Windows.Threading.Dispatcher.FromThread(Thread.CurrentThread)?.InvokeShutdown(); }
+            ui.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+            {
+                if (_stopped) return;
+                if (list != null) Devices = list;
+                Known = true;
+                done();
+            }));
+        }) { IsBackground = true, Name = "mixer" };
+        aside.SetApartmentState(ApartmentState.STA);
+        aside.Start();
+    }
+
+    static void WarmApps(MMDevice device)
+    {
+        _ = device.FriendlyName;
+        var all = device.AudioSessionManager.Sessions;
+        for (int i = 0; i < all.Count; i++)
+        {
+            using var s = all[i];
+            int pid = (int)s.GetProcessID;
+            if (pid != 0) IconFor(ProcInfo(pid)?.Path);
+        }
+    }
+
+    static IReadOnlyList<MixerDevice> ListDevices(MMDeviceEnumerator en, string current)
     {
         var list = new List<MixerDevice>();
         try
         {
-            foreach (var d in En.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+            foreach (var d in en.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
             {
-                try { list.Add(new MixerDevice(d.ID, d.FriendlyName, d.ID == _devId)); } catch { }
+                try { list.Add(new MixerDevice(d.ID, d.FriendlyName, d.ID == current)); } catch { }
                 finally { d.Dispose(); }
             }
         }
         catch (Exception e) { Log.Write(e); }
-        Devices = list.OrderByDescending(d => d.IsDefault).ThenBy(d => d.Name).ToList();
+        return list.OrderByDescending(d => d.IsDefault).ThenBy(d => d.Name).ToList();
     }
 
     // ---------------- Volume geral (dispositivo padrão)

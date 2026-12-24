@@ -224,24 +224,18 @@ public sealed class MixerPage : PollingPage
         Svc.Audio.VolumeChanged += SyncMaster;
         _scanTicks = 0;
         _meter.Start();
-        if (M.Devices.Count == 0)
-        {
-            // Primeira abertura: o seletor precisa da lista de saídas já no primeiro quadro (~90 ms de COM).
-            M.Refresh(devices: true);
-            Rebuild(); SyncMaster(); BuildDevices();
-            _scan.Start();
-            return;
-        }
-        // Reabertura: mostra o estado em cache na hora e relê sessões/saídas no turno seguinte.
-        // O clique na aba não espera a enumeração COM (~35 ms).
-        Rebuild(); SyncMaster(); BuildDevices();
-        View.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
+        // A página aparece na hora, com o que já se sabe; a leitura do som chega logo depois, sem segurar a troca de aba.
+        // Na primeira vez ainda não se sabe nada: nem faders, nem o aviso de "sem som".
+        if (M.Known) { Rebuild(); SyncMaster(); BuildDevices(); }
+        else { _noApps.Visibility = _noDevice.Visibility = Visibility.Collapsed; _side.Visibility = Visibility.Hidden; }
+        M.ReadAside(() =>
         {
             if (!Polling) return;
-            M.Refresh(devices: true);
+            M.Refresh(devices: false);
             Rebuild(); SyncMaster(); BuildDevices();
-            if (Polling) _scan.Start();
-        }));
+            _side.Visibility = Visibility.Visible;
+            _scan.Start();
+        });
     }
 
     protected override void StopPolling()
@@ -255,12 +249,12 @@ public sealed class MixerPage : PollingPage
 
     void Scan()
     {
-        bool devs = ++_scanTicks % 4 == 0;          // saídas: a cada ~6 s; apps: a cada 1,5 s
         string before = M.DeviceName;
-        M.Refresh(devs);
+        M.Refresh(devices: false);
         foreach (var a in M.Apps) M.Reread(a);
         Rebuild();
-        if (devs || before != M.DeviceName) { BuildDevices(); SyncMaster(); }
+        // Saídas: a cada ~6 s, ou já, se a padrão mudou; apps: a cada 1,5 s.
+        if (++_scanTicks % 4 == 0 || before != M.DeviceName) M.ReadAside(() => { if (Polling) { BuildDevices(); SyncMaster(); } });
     }
 
     void Meter()
