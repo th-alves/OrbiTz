@@ -2,7 +2,6 @@
 @font-face{font-family:"Funnel Sans";src:url(fonts/funnel-sans.woff2) format("woff2");font-weight:300 800;font-display:swap}
 @font-face{font-family:"Inter";src:url(fonts/inter.woff2) format("woff2");font-weight:400 700;font-display:swap}
 
-@font-face{font-family:"Marca";src:url(fonts/marca.ttf) format("truetype");font-weight:700;font-display:swap}
 
 :root{
   --tinta:#fff;               /* o texto mora no mar, que é sempre fundo */
@@ -49,7 +48,19 @@ button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:poin
 /* Nas partes em que o texto passa por baixo do topo, um véu separa os dois. */
 .topo::before{content:"";position:absolute;inset:0 0 -26px;z-index:-1;opacity:0;pointer-events:none;transition:opacity .3s}
 .corre .topo::before{opacity:1;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);-webkit-mask:linear-gradient(#000 58%,transparent);mask:linear-gradient(#000 58%,transparent)}
-.marca{display:flex;align-items:center;gap:10px;min-height:44px;font:700 1.2rem Marca,"Funnel Display",sans-serif;letter-spacing:-.03em;text-decoration:none}
+/* A logo se revela da esquerda para a direita e a estrela acende no fim. */
+.marca{position:relative;display:block;height:42px;filter:drop-shadow(0 0 1px rgb(255 255 255/.55)) drop-shadow(0 2px 10px rgb(10 6 50/.35))}
+.marca .logo{display:block;height:100%;width:auto}
+.marca .estrela{position:absolute;left:44%;top:0;width:4.85%;height:auto}
+@media (prefers-reduced-motion:no-preference){
+  .marca .logo{animation:m-revela .9s .15s var(--sai) backwards}.marca .estrela{animation:m-acende .8s .75s var(--mola) backwards}
+}
+@media (hover:hover) and (prefers-reduced-motion:no-preference){.marca:hover .estrela{animation:m-pisca .7s var(--mola)}}
+/* Em tela estreita a ilha ocupa o meio do topo: sobra lugar só para o Tz. */
+@media (max-width:560px){.marca .estrela{display:none}}
+@keyframes m-revela{from{clip-path:inset(-10% 100% -10% 0);opacity:.2}to{clip-path:inset(-10% 0 -10% 0)}}
+@keyframes m-acende{from{transform:scale(0) rotate(-180deg)}}
+@keyframes m-pisca{from{transform:scale(.3) rotate(-90deg)}}
 .botao{display:inline-flex;align-items:center;justify-content:center;gap:12px;min-height:58px;padding:0 30px;border-radius:999px;background:var(--tinta);color:var(--contra);font:600 1.08rem "Funnel Display",sans-serif;text-decoration:none;white-space:nowrap;transition:transform .16s var(--sai),background-color .35s,color .35s,padding .5s var(--sai)}
 .botao svg{width:20px;height:20px}
 .botao.pequeno{min-height:44px;padding:0 20px;font-size:1rem}
@@ -278,7 +289,7 @@ footer nav{display:flex;flex-wrap:wrap;gap:0 26px}footer a{display:inline-block;
   .numeros{grid-template-columns:1fr;gap:22px;inset-block-end:19svh}.numeros dd{font-size:clamp(4rem,12svh,8rem)}.numeros dt{margin-top:8px}.titulo.alto{inset-block-start:12svh}
 }
 @media (max-width:640px){
-  .topo{padding:10px 14px;transition:opacity .25s,visibility 0s}.marca{font-size:clamp(.78rem,3.7vw,.98rem)}.topo .botao{padding:0 14px;font-size:.92rem}
+  .topo{padding:10px 14px;transition:opacity .25s,visibility 0s}.marca{height:44px}.topo .botao{padding:0 14px;font-size:.92rem}
   body:has(#ilha:not([data-estado=pilula])) .topo{opacity:0;visibility:hidden;transition:opacity .15s,visibility 0s .15s}
   .copia{gap:10px;inset:auto 20px 22px}.copia p{font-size:1rem;line-height:1.45}h2{font-size:clamp(2.1rem,10.4vw,3.2rem)}.ego h2{font-size:13.2vw}h1{font-size:clamp(1.8rem,8.6vw,2.4rem)}
   .copia .resumo{margin-top:0}.acoes{flex-direction:column;gap:4px}.botao{min-height:54px}.ver{min-height:44px;font-size:1rem}
