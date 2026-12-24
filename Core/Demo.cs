@@ -68,6 +68,11 @@ static class Demo
 
         Svc.Orb.Fixture("diminuir o brilho do segundo monitor", "Brilho em 35%", "Tela interna");
         Svc.Orb.Fixture("manda um oi pra Marina no whatsapp", "Mensagem enviada para Marina Costa", "Enviei \"Oi\" para Marina Costa.", sent: true);
+        foreach (string path in new[] { @"C:\Exemplos\Contrato de aluguel.pdf", @"C:\Exemplos\Captura de tela 2026-12-23.png", @"C:\Exemplos\Projeto OrbiTz" })
+            Svc.Files.Items.Add(new TrayFile { Path = path });
+        Svc.Clipboard.Items.Add(new ClipItem { Text = "Rua das Flores, 120, apto 34", Time = now.AddMinutes(-1) });
+        Svc.Clipboard.Items.Add(new ClipItem { Kind = ClipKind.Files, Text = @"C:\Exemplos\Orçamento.xlsx", Time = now.AddMinutes(-6) });
+        Svc.Clipboard.Items.Add(new ClipItem { Text = "https://github.com/th-alves/OrbiTz", Time = now.AddMinutes(-9) });
     }
 
     static readonly InboxItem[] Notices =

@@ -315,6 +315,24 @@ sealed partial class SettingsPage
         Row(calendars, "Endereços .ics", "Um endereço iCalendar por linha. Grava ao sair do campo.", keys: "agenda ical google outlook").Below(ics);
 
         var agents = Section("Agentes de IA");
+        Button link = null!;
+        SettingsRow claude = null!;
+        link = SettingsUi.MakeButton("Conectar", () =>
+        {
+            var problem = ClaudeHooks.Set(!ClaudeHooks.Connected());
+            SyncClaude();
+            if (problem != null) claude.SetHelp(problem, K.Orange);
+        });
+        claude = Row(agents, "Claude Code", "", link, "hooks permissão ia agente conectar");
+        void SyncClaude()
+        {
+            bool on = ClaudeHooks.Connected();
+            claude.SetHelp(on ? "Conectado. A ilha avisa quando ele pede permissão e quando termina."
+                : "A ilha já mostra o andamento. Conecte para ela avisar também quando ele pede permissão.");
+            SettingsUi.SetLabel(link, on ? "Desconectar" : "Conectar");
+        }
+        _show.Add(SyncClaude);
+        SyncClaude();
         var endpoints = Field("Agentes de IA, um por linha no formato Nome|URL", () => string.Join("\n", S.Endpoints.Select(e => e.Name + "|" + e.Url)),
             v => S.Endpoints = v.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                 .Select(l => l.Split('|', 2))

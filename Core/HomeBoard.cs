@@ -25,16 +25,15 @@ public static class HomeBoard
         new("media", "Mídia", "music", "O que está tocando", "media"),
         new("sound", "Som", "volume", "Volume do PC", "media"),
         new("mirror", "Espelho", "camera", "Abre a câmera", "media"),
-        new("calendar", "Calendário", "calendar", "Semana e agenda", "plan"),
+        new("calendar", "Calendário", "calendar", "Agenda e reunião", "plan"),
         new("tasks", "Tarefas", "check", "Próxima tarefa", "plan"),
         new("notes", "Notas", "pen", "Última anotação", "plan"),
+        new("files", "Arquivos", "folder", "Soltar e guardar", "plan"),
         new("shelf", "Prateleira", "clipboard", "Itens copiados", "plan"),
-        new("pomodoro", "Pomodoro", "hourglass", "Foco e pausa", "focus"),
-        new("timer", "Timer rápido", "timer", "5, 10 ou 25 min", "focus"),
-        new("ambience", "Ambientação", "waves", "Sons de fundo", "focus"),
+        new("pomodoro", "Pomodoro", "hourglass", "Foco, pausa e timer", "focus"),
+        new("agents", "Agentes de IA", "sparkle", "O que estão fazendo", "focus"),
         new("weather", "Tempo", "cloud", "Clima de agora", "day"),
         new("water", "Água", "drop", "Copos do dia", "day"),
-        new("worldclock", "Relógio mundial", "globe", "Três cidades", "day"),
         new("inbox", "Avisos", "bell", "Última notificação", "day"),
         new("system", "Sistema", "cpu", "CPU, RAM, disco", "system"),
         new("controls", "Controles", "sliders", "Volume e brilho", "system"),
@@ -80,7 +79,8 @@ public static class HomeBoard
     internal static List<string> Resolve(List<string>? saved, IReadOnlyList<string> fallback)
         => saved == null
             ? fallback.ToList()
-            : saved.Where(id => All.Any(w => w.Id == id)).Distinct().Take(Max).ToList();
+            : saved.Select(id => id == "timer" ? "pomodoro" : id)      // o Timer rápido passou a morar no Pomodoro
+                .Where(id => All.Any(w => w.Id == id)).Distinct().Take(Max).ToList();
 
     /// <summary>Id desconhecido devolve <c>default</c>.</summary>
     public static Item Find(string id) => All.FirstOrDefault(w => w.Id == id);

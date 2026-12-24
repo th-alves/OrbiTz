@@ -174,6 +174,8 @@ public class CalEvent
     public DateTime End { get; set; }
     public bool AllDay { get; set; }
     public string Location { get; set; } = "";
+    /// <summary>Link da videochamada achado no convite; vazio = sem link. Leia por <see cref="MeetingLink.Of"/>.</summary>
+    public string Link { get; set; } = "";
     public string Source { get; set; } = "Local";
     /// <summary>UID do ICS: identifica o evento mestre e suas exceções (RECURRENCE-ID).</summary>
     public string Uid { get; set; } = "";
@@ -464,7 +466,10 @@ public sealed class CalendarService
             {
                 case "UID": cur.Uid = val.Trim(); break;
                 case "SUMMARY": cur.Title = Unescape(val); break;
-                case "LOCATION": cur.Location = Unescape(val); break;
+                case "LOCATION": cur.Location = Unescape(val); Join(cur, cur.Location); break;
+                // O Google e o Teams têm campo próprio; Zoom e outros põem o link na descrição ou no local.
+                case "X-GOOGLE-CONFERENCE": case "X-MICROSOFT-SKYPETEAMSMEETINGURL": case "URL": case "DESCRIPTION": case "X-ALT-DESC":
+                    Join(cur, Unescape(val)); break;
                 case "DTSTART": { var (d, all) = ParseDt(key, val); cur.Start = d; cur.AllDay = all; break; }
                 case "DTEND": cur.End = ParseDt(key, val).dt; break;
                 case "RRULE": cur.Rrule = val.Trim(); break;
@@ -480,6 +485,8 @@ public sealed class CalendarService
         }
         return res;
     }
+
+    static void Join(Raw e, string text) { if (e.Link.Length == 0) e.Link = MeetingLink.Find(text); }
 
     static string Unescape(string s) => s.Replace("\\n", " ").Replace("\\,", ",").Replace("\\;", ";").Replace("\\\\", "\\");
 
@@ -585,7 +592,7 @@ public sealed class CalendarService
 
     sealed class Raw
     {
-        public string Uid = "", Title = "", Location = "", Source = "", Rrule = "";
+        public string Uid = "", Title = "", Location = "", Source = "", Rrule = "", Link = "";
         public DateTime Start, End;
         public bool AllDay;
         public DateTime? RecurrenceId;
@@ -595,7 +602,7 @@ public sealed class CalendarService
         public CalEvent ToEvent(DateTime start) => new()
         {
             Title = Title, Start = start, End = start + Duration, AllDay = AllDay,
-            Location = Location, Source = Source, Uid = Uid, RecurrenceId = RecurrenceId
+            Location = Location, Link = Link, Source = Source, Uid = Uid, RecurrenceId = RecurrenceId
         };
     }
 }

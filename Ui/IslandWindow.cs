@@ -697,7 +697,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
             if (e.Effects == DragDropEffects.None) return;
             _collapseT.Stop();
             Expand();
-            ShowPage("files");
+            // Com o widget Arquivos à vista, o arquivo cai ali mesmo, sem trocar de tela.
+            if (CurrentPage() is not HomePage { ShowsFiles: true }) ShowPage("files");
         };
         _island.DragOver += CheckDrop;
         _island.DragLeave += (_, _) => ArmCollapse();
@@ -3007,7 +3008,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     }
 
     /// <summary>Tamanho da imagem do Espelho em DIPs (fixture).</summary>
-    internal Size ShotMirror() => CurrentPage() is MirrorPage mirror ? mirror.FrameSize : default;
+    internal Size ShotMirror(bool stage = false) => CurrentPage() is MirrorPage mirror ? stage ? mirror.StageSize : mirror.FrameSize : default;
 
     /// <summary>Corpo da ilha na tela, em pixels, e a altura da janela em DIPs (testes em tela real).</summary>
     internal (Rect Body, double Canvas) BodyOnScreen()

@@ -78,6 +78,13 @@ static class SettingsUi
         return b;
     }
 
+    /// <summary>Troca o texto de um botão de <see cref="MakeButton"/>, também para o leitor de tela.</summary>
+    public static void SetLabel(Button button, string text)
+    {
+        if (button.Content is TextBlock label) label.Text = text;
+        AutomationProperties.SetName(button, text);
+    }
+
     public static TextBox ValueBox(string name)
     {
         var t = new TextBox
