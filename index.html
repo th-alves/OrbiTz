@@ -6,17 +6,17 @@
 <title>OrbiTz: a ilha dinâmica para Windows 10 e 11</title>
 <meta name="description" content="Uma ilha no topo da tela do Windows com música, agenda, timer, volume de cada app e um assistente de voz em português. Baixe o OrbiTz para Windows 10 e 11.">
 <link rel="canonical" href="https://th-alves.github.io/OrbiTz/">
-<meta name="theme-color" content="#7fb8f5">
+<meta name="theme-color" content="#2a63c9">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="pt_BR">
 <meta property="og:site_name" content="OrbiTz">
-<meta property="og:title" content="Seu Windows agora tem uma ilha">
+<meta property="og:title" content="O topo da sua tela agora tem dona">
 <meta property="og:description" content="Música, agenda, timer, volume de cada app e um assistente de voz em português, no topo da tela.">
 <meta property="og:url" content="https://th-alves.github.io/OrbiTz/">
 <meta property="og:image" content="https://th-alves.github.io/OrbiTz/img/compartilhar.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A ilha do OrbiTz aberta no topo da tela, sobre um pôr do sol">
+<meta property="og:image:alt" content="As letras A ILHA em pé no mar, com o sol nascendo atrás">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="img/icone-64.png" type="image/png">
@@ -24,6 +24,7 @@
 <link rel="preload" href="fonts/funnel-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add("js")</script>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"OrbiTz","description":"Ilha dinâmica para Windows com música, agenda, timer, volume de cada app e assistente de voz em português.","applicationCategory":"UtilitiesApplication","operatingSystem":"Windows 10, Windows 11","inLanguage":"pt-BR","url":"https://th-alves.github.io/OrbiTz/","image":"https://th-alves.github.io/OrbiTz/img/compartilhar.jpg","downloadUrl":"https://github.com/th-alves/OrbiTz/releases/latest/download/TzIsland-win-Setup.exe","offers":{"@type":"Offer","price":"0","priceCurrency":"BRL"}}
 </script>
@@ -37,18 +38,20 @@
 <div id="brilho" aria-hidden="true"></div>
 
 <header class="topo">
-  <a class="marca" href="#conteudo"><img src="img/icone-64.png" width="32" height="32" alt=""><span translate="no">OrbiTz</span></a>
+  <a class="marca" href="#conteudo"><span translate="no">OrbiTz</span></a>
   <a class="botao pequeno" data-baixar href="https://github.com/th-alves/OrbiTz/releases/latest/download/TzIsland-win-Setup.exe">Baixar</a>
 </header>
 
 <!-- A ilha de verdade da página. Medidas, molas e olhos são os do app. -->
 <div id="ilha" class="flutuante" role="region" aria-label="Demonstração da ilha">
+  <div class="fone" aria-hidden="true"><i></i><i></i><b>♪</b><b>♫</b><b>♪</b><b>♫</b></div>
   <div class="casco">
     <div class="olhos" aria-hidden="true"><svg viewBox="-34 -14 68 28"><path/><path/></svg></div>
 
     <button class="painel pilula" data-painel="pilula" aria-label="Abrir a ilha">
-      <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span class="mini-capa" aria-hidden="true"></span>
       <time class="hora">08:00</time>
+      <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
     </button>
 
     <div class="painel inicio" data-painel="inicio">
@@ -60,6 +63,8 @@
         <button class="c agua" aria-label="Registrar um copo de água"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="27"/><circle class="arco" cx="32" cy="32" r="27" pathLength="8"/></svg><span><small>Água</small><b><i>3</i>/8</b></span></button>
       </div>
     </div>
+
+    <div class="painel marra" data-painel="marra"></div>
 
     <div class="painel foco" data-painel="foco">
       <div class="barra"><span class="nome">Foco</span><span class="data"></span><time class="hora">10:30</time><span class="pilha">76</span></div>
@@ -74,10 +79,10 @@
     <div class="painel mixer" data-painel="mixer">
       <div class="barra"><span class="nome">Mixer de volume</span><time class="hora">15:00</time><span class="pilha">76</span></div>
       <div class="linha">
-        <label class="canal"><input type="range" min="0" max="100" value="72" aria-label="Volume do Spotify"><output>72%</output><span>Spotify</span></label>
-        <label class="canal"><input type="range" min="0" max="100" value="50" aria-label="Volume do Chrome"><output>50%</output><span>Chrome</span></label>
-        <label class="canal"><input type="range" min="0" max="100" value="90" aria-label="Volume do Discord"><output>90%</output><span>Discord</span></label>
-        <label class="canal"><input type="range" min="0" max="100" value="35" aria-label="Volume dos sons do sistema"><output>35%</output><span>Sistema</span></label>
+        <label class="canal"><input type="range" min="0" max="100" value="48" aria-label="Volume do Spotify"><output>48%</output><span>Spotify</span></label>
+        <label class="canal"><input type="range" min="0" max="100" value="30" aria-label="Volume do Chrome"><output>30%</output><span>Chrome</span></label>
+        <label class="canal"><input type="range" min="0" max="100" value="55" aria-label="Volume do Discord"><output>55%</output><span>Discord</span></label>
+        <label class="canal"><input type="range" min="0" max="100" value="20" aria-label="Volume dos sons do sistema"><output>20%</output><span>Sistema</span></label>
         <div class="saida"><small>Saída</small><button aria-pressed="true">Alto-falantes</button><button aria-pressed="false">Fones</button></div>
       </div>
     </div>
@@ -96,91 +101,135 @@
 </div>
 
 <main id="conteudo">
-  <section class="abre" data-hora="8" data-painel="pilula">
-    <div class="texto">
-      <h1>Seu Windows agora tem uma ilha.</h1>
-      <p>Ela mora no topo da tela, pequena. <span class="so-mouse">Passe o mouse</span><span class="so-toque">Toque nela</span> e ela se abre com a sua música, a sua agenda e o volume de cada app.</p>
-      <div class="acoes">
-        <a class="botao" data-baixar href="https://github.com/th-alves/OrbiTz/releases/latest/download/TzIsland-win-Setup.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>Baixar para Windows</a>
-        <button class="ver" type="button" id="experimente">Abrir a ilha daqui</button>
-        <button class="ver" type="button" id="mandar" hidden>Enviar o link para o meu PC</button>
-      </div>
-      <p class="nota">Grátis. Windows 10 e 11, 64 bits, 110 MB.</p>
-    </div>
-  </section>
-
-  <section class="hora-do-dia dir" data-hora="9" data-painel="inicio">
-    <div class="texto"><h2>Às nove, ela já sabe como é o seu dia.</h2><p>Clima, próximo compromisso, tarefas e os copos d'água que faltam. Você escolhe os cartões e a ordem deles.</p></div>
-  </section>
-
-  <section class="hora-do-dia dir" data-hora="10.5" data-painel="foco">
-    <div class="texto"><h2>Vinte e cinco minutos só seus.</h2><p>Ligue o Pomodoro e os avisos da ilha esperam pela pausa. O tempo que falta continua à vista, no topo.</p></div>
-  </section>
-
-  <section class="hora-do-dia" data-hora="14.3333" data-painel="aviso">
-    <div class="texto"><h2>O aviso aparece e a janela continua aberta.</h2><p>Reunião em dez minutos, bateria baixa, arquivo que chegou. A ilha mostra, espera um pouco e volta ao tamanho dela.</p></div>
-  </section>
-
-  <section class="hora-do-dia" data-hora="15" data-painel="mixer">
-    <div class="texto"><h2>Abaixe só o Chrome.</h2><p>Cada programa tem o próprio volume, e trocar da caixa para o fone leva um clique. Pode arrastar os controles ali em cima.</p></div>
-  </section>
-
-  <section class="por-do-sol" data-hora="18.1" data-painel="orb" id="orb">
-    <div class="texto">
-      <h2>E aí, Orb?</h2>
-      <p>Peça em português, falando ou escrevendo. Duas coisas na mesma frase também valem.</p>
-      <div class="pedidos" role="group" aria-label="Pedidos de exemplo">
-        <button type="button" data-pedido="video">Pausa o vídeo e abre o Spotify</button>
-        <button type="button" data-pedido="oi">Manda um oi pra Marina no WhatsApp</button>
-        <button type="button" data-pedido="brilho">Abaixa o brilho da tela</button>
-        <button type="button" data-pedido="timer">Timer de dez minutos</button>
-        <button type="button" data-pedido="sair">Só isso</button>
-      </div>
-      <p class="nota">Os comandos prontos são reconhecidos no próprio computador. A escuta contínua vem desligada.</p>
-    </div>
-  </section>
-
-  <section class="hora-do-dia noite dir" data-hora="20.5" data-painel="media">
-    <div class="texto"><h2>A letra anda junto com a música.</h2><p>Spotify, YouTube e outros players, com capa, controles e letra sincronizada. Dá para trocar de faixa sem trocar de janela.</p></div>
-  </section>
-
-  <section class="telas noite" data-hora="22" data-painel="pilula" id="telas">
-    <h2>Abra as outras seções</h2>
-    <p>São as telas do aplicativo, com dados de exemplo.</p>
-    <div class="vitrine">
-      <div class="abas" role="tablist" aria-label="Seções da ilha" aria-orientation="vertical">
-        <button role="tab" id="t-ambience" aria-controls="tela" aria-selected="true" data-alt="Seção Ambientação, com chuva e fogueira ligadas e desligamento em 30 minutos"><b>Ambientação</b><span>Chuva, cafeteria, fogueira. Misture e marque a hora de desligar.</span></button>
-        <button role="tab" id="t-system" aria-controls="tela" aria-selected="false" tabindex="-1" data-alt="Seção Sistema, com bateria, Wi-Fi e o brilho de dois monitores"><b>Sistema</b><span>Brilho de cada monitor e a bateria do fone, do mouse e do controle.</span></button>
-        <button role="tab" id="t-clipboard" aria-controls="tela" aria-selected="false" tabindex="-1" data-alt="Seção Prateleira, com os três últimos itens copiados"><b>Prateleira</b><span>O que você copiou antes continua ali.</span></button>
-        <button role="tab" id="t-files" aria-controls="tela" aria-selected="false" tabindex="-1" data-alt="Seção Arquivos, com downloads e capturas recentes"><b>Arquivos</b><span>Downloads e capturas de tela à mão.</span></button>
-        <button role="tab" id="t-productivity" aria-controls="tela" aria-selected="false" tabindex="-1" data-alt="Seção Produtividade, com notas, tarefas e calendário"><b>Notas e tarefas</b><span>Anote sem abrir outro programa.</span></button>
-        <button role="tab" id="t-ai" aria-controls="tela" aria-selected="false" tabindex="-1" data-alt="Seção Agentes de IA, mostrando o andamento do Claude Code e do Codex"><b>Agentes de IA</b><span>Veja quando o Claude Code ou o Codex espera por você.</span></button>
-        <button role="tab" id="t-orb" aria-controls="tela" aria-selected="false" tabindex="-1" data-alt="Seção do Orb, com a esfera e a conversa"><b>Orb</b><span>A conversa fica guardada na página dele.</span></button>
-      </div>
-      <div class="tela" id="tela" role="tabpanel" aria-labelledby="t-ambience" tabindex="0"><img src="img/ambience.webp" width="1786" height="600" alt="Seção Ambientação, com chuva e fogueira ligadas e desligamento em 30 minutos" decoding="async" fetchpriority="low"></div>
-    </div>
-  </section>
-
-  <section class="cores noite" data-hora="23" data-painel="inicio" id="cores">
-    <div class="texto">
-      <h2>Escolha a cor e o jeito de ficar.</h2>
-      <p>A ilha desta página obedece na hora, igual à do aplicativo.</p>
-      <div class="opcoes" role="radiogroup" aria-label="Cor da ilha">
-        <label style="--c:#a5f52b"><input type="radio" name="cor" value="#a5f52b" checked><i></i>Verde lime</label>
-        <label style="--c:#72ccff"><input type="radio" name="cor" value="#72ccff"><i></i>Azul céu</label>
-        <label style="--c:#c4a5ff"><input type="radio" name="cor" value="#c4a5ff"><i></i>Lavanda</label>
-        <label style="--c:#ffac88"><input type="radio" name="cor" value="#ffac88"><i></i>Pêssego</label>
-        <label style="--c:#5ee7be"><input type="radio" name="cor" value="#5ee7be"><i></i>Menta</label>
-      </div>
-      <div class="estilos" role="radiogroup" aria-label="Estilo da ilha">
-        <label><input type="radio" name="estilo" value="flutuante" checked><span>Flutuante</span></label>
-        <label><input type="radio" name="estilo" value="classico"><span>Colada no topo</span></label>
+  <!-- Cada cena fica presa na tela; a rolagem é o tempo dela (ver site.js). -->
+  <section class="cena" data-cena="abre" data-hora="7" style="--d:210svh">
+    <div class="palco">
+      <p class="monumento" aria-hidden="true">A ILHA</p>
+      <div class="copia meio">
+        <h1 data-fx="cai">O topo da sua tela agora tem dona.</h1>
+        <p class="txt resumo">Música, agenda, volume e um assistente de voz, numa ilha que mora no seu Windows.</p>
+        <div class="acoes txt">
+          <a class="botao" data-baixar href="https://github.com/th-alves/OrbiTz/releases/latest/download/TzIsland-win-Setup.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>Baixar a ilha</a>
+          <button class="ver" type="button" id="experimente">Abrir ela agora</button>
+          <button class="ver" type="button" id="mandar" hidden>Enviar o link para o meu PC</button>
+        </div>
+        <p class="nota txt">Grátis. Windows 10 e 11, 64 bits, 110 MB.</p>
       </div>
     </div>
   </section>
 
-  <section class="duvidas noite" data-hora="25" data-painel="pilula" id="duvidas">
-    <h2>Antes de baixar</h2>
+  <section class="cena" data-cena="ego" data-hora="8.6" style="--d:330svh">
+    <div class="palco">
+      <div class="outras" aria-hidden="true"></div>
+      <div class="copia meio ego">
+        <h2><span class="fala1" data-fx="sobe">Existem ilhas.</span> <span class="fala2" data-fx="bate">E existe a nossa.</span></h2>
+        <p class="txt fala2">Música, agenda, timer, volume, arquivos e um assistente que entende português. Treze seções numa ilha só.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="cena" data-cena="dia" data-hora="10.2" style="--d:330svh">
+    <div class="palco">
+      <div class="soltos" aria-hidden="true">
+      <div class="solto" style="--x:-37;--y:-26;--r:-9"><i class="capa"></i><b>Maré alta</b></div>
+      <div class="solto" style="--x:36;--y:-29;--r:8"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v2M4.9 4.9l1.4 1.4M20 12h2M19.1 4.9l-1.4 1.4M15.9 12.7a4 4 0 0 0-5.9-4.1M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/></svg><b>24°</b></div>
+      <div class="solto" style="--x:-41;--y:9;--r:6"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/></svg><b>Reunião de equipe</b></div>
+      <div class="solto" style="--x:41;--y:4;--r:-7"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s7 7.2 7 12a7 7 0 0 1-14 0c0-4.8 7-12 7-12Z"/></svg><b>3 de 8 copos</b></div>
+      <div class="solto" style="--x:-19;--y:-39;--r:5"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM22 11v2M6 11v2"/></svg><b>76%</b></div>
+      <div class="solto" style="--x:19;--y:-41;--r:-5"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg><b>2 tarefas</b></div>
+      <div class="solto" style="--x:-23;--y:22;--r:-5"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg><b>Orçamento.xlsx</b></div>
+      <div class="solto" style="--x:25;--y:21;--r:9"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v6l4 2M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20Z"/></svg><b>25:00</b></div>
+      </div>
+      <div class="copia"><h2 data-fx="vira">Ela engole o seu dia inteiro.</h2><p class="txt">Clima, agenda, música, tarefas e água. Você escolhe os cartões e a ordem deles.</p></div>
+    </div>
+  </section>
+
+  <section class="cena" data-cena="foco" data-hora="12" style="--d:290svh">
+    <div class="palco"><div class="copia inverte"><h2 data-fx="cai">O mundo que espere.</h2><p class="txt">Ligue o Pomodoro e os avisos da ilha ficam quietos até a pausa.</p></div></div>
+  </section>
+
+  <section class="cena" data-cena="mixer" data-hora="15.3" style="--d:290svh">
+    <div class="palco"><div class="copia"><h2 data-fx="sobe">Suba o som. O mar sobe junto.</h2><p class="txt">Cada programa tem o próprio volume. Arraste os controles lá em cima e, quando cansar do barulho, troque para o fone.</p></div></div>
+  </section>
+
+  <section class="cena" data-cena="orb" data-hora="18.1" id="orb" style="--d:340svh">
+    <div class="palco">
+      <div class="copia meio">
+        <h2 data-fx="boia">E aí, Orb?</h2>
+        <p class="txt">Peça em português, falando ou escrevendo. Duas coisas na mesma frase também valem.</p>
+        <div class="pedidos txt" role="group" aria-label="Pedidos de exemplo">
+          <button type="button" data-pedido="video">Pausa o vídeo e abre o Spotify</button>
+          <button type="button" data-pedido="oi">Manda um oi pra Marina no WhatsApp</button>
+          <button type="button" data-pedido="brilho">Abaixa o brilho da tela</button>
+          <button type="button" data-pedido="timer">Timer de dez minutos</button>
+          <button type="button" data-pedido="sair">Só isso</button>
+        </div>
+        <p class="nota txt">Os comandos prontos são reconhecidos no próprio computador. A escuta contínua vem desligada.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="cena" data-cena="media" data-hora="20.6" style="--d:300svh">
+    <div class="palco"><div class="copia inverte"><h2 data-fx="boia">Ela canta junto.</h2><p class="txt">Spotify, YouTube e outros players, com capa, controles e letra sincronizada.</p></div></div>
+  </section>
+
+  <section class="cena" data-cena="telas" data-hora="22" id="telas" style="--d:620svh">
+    <div class="palco">
+      <h2 class="titulo" data-fx="vira">Treze seções. Uma ilha.</h2>
+      <div class="roda"><div class="anel">
+          <img data-src="img/ambience.webp" width="1786" height="600" alt="Seção Ambientação, com chuva e fogueira ligadas" data-nome="Ambientação" data-fala="Chuva, cafeteria, fogueira. Misture e marque a hora de desligar." style="--i:0">
+          <img data-src="img/mixer.webp" width="1786" height="600" alt="Seção Mixer, com o volume de cada aplicativo" data-nome="Mixer" data-fala="Um volume para cada programa." style="--i:1">
+          <img data-src="img/system.webp" width="1786" height="600" alt="Seção Sistema, com bateria, Wi-Fi e brilho" data-nome="Sistema" data-fala="Brilho de cada monitor e a bateria do fone, do mouse e do controle." style="--i:2">
+          <img data-src="img/ai.webp" width="1786" height="600" alt="Seção Agentes de IA, com o andamento de cada um" data-nome="Agentes de IA" data-fala="Veja quando o Claude Code ou o Codex espera por você." style="--i:3">
+          <img data-src="img/clipboard.webp" width="1786" height="600" alt="Seção Prateleira, com os últimos itens copiados" data-nome="Prateleira" data-fala="O que você copiou antes continua ali." style="--i:4">
+          <img data-src="img/files.webp" width="1786" height="600" alt="Seção Arquivos, com downloads e capturas" data-nome="Arquivos" data-fala="Downloads e capturas de tela à mão." style="--i:5">
+          <img data-src="img/focus.webp" width="1786" height="600" alt="Seção Foco, com o Pomodoro" data-nome="Foco" data-fala="Pomodoro, timer e lembrete de água." style="--i:6">
+          <img data-src="img/productivity.webp" width="1786" height="600" alt="Seção Produtividade, com notas, tarefas e calendário" data-nome="Notas e tarefas" data-fala="Anote sem abrir outro programa." style="--i:7">
+          <img data-src="img/orb.webp" width="1786" height="750" alt="Seção do Orb, com a esfera e a conversa" data-nome="Orb" data-fala="A conversa fica guardada na página dele." style="--i:8">
+      </div></div>
+      <div class="copia meio legenda">
+        <p class="nome" aria-live="polite"></p><p class="fala"></p>
+        <div class="nomes txt" role="group" aria-label="Ir para a seção"><button type="button" data-vai="0">Ambientação</button><button type="button" data-vai="1">Mixer</button><button type="button" data-vai="2">Sistema</button><button type="button" data-vai="3">Agentes de IA</button><button type="button" data-vai="4">Prateleira</button><button type="button" data-vai="5">Arquivos</button><button type="button" data-vai="6">Foco</button><button type="button" data-vai="7">Notas e tarefas</button><button type="button" data-vai="8">Orb</button></div>
+        <p class="nota txt">Telas do aplicativo, com dados de exemplo.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="cena" data-cena="cores" data-hora="23.4" id="cores" style="--d:260svh">
+    <div class="palco">
+      <div class="copia meio cores">
+        <h2 data-fx="cai">Troque a cor. O céu vai atrás.</h2>
+        <div class="escolhas txt">
+          <div class="opcoes" role="radiogroup" aria-label="Cor da ilha">
+            <label style="--c:#a5f52b"><input type="radio" name="cor" value="#a5f52b" data-grande="LIME" checked><i></i>Verde lime</label>
+            <label style="--c:#72ccff"><input type="radio" name="cor" value="#72ccff" data-grande="CÉU"><i></i>Azul céu</label>
+            <label style="--c:#c4a5ff"><input type="radio" name="cor" value="#c4a5ff" data-grande="LAVANDA"><i></i>Lavanda</label>
+            <label style="--c:#ffac88"><input type="radio" name="cor" value="#ffac88" data-grande="PÊSSEGO"><i></i>Pêssego</label>
+            <label style="--c:#5ee7be"><input type="radio" name="cor" value="#5ee7be" data-grande="MENTA"><i></i>Menta</label>
+          </div>
+          <div class="estilos" role="radiogroup" aria-label="Estilo da ilha">
+            <label><input type="radio" name="estilo" value="flutuante" checked><span>Flutuante</span></label>
+            <label><input type="radio" name="estilo" value="classico"><span>Colada no topo</span></label>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="cena" data-cena="peso" data-hora="24.6" style="--d:270svh">
+    <div class="palco">
+      <h2 class="titulo alto" data-fx="sobe">Toda essa marra, sem pesar.</h2>
+      <dl class="numeros">
+        <div><dd><span data-conta="0" data-de="100">0</span>%</dd><dt>de processador, com ela parada</dt></div>
+        <div><dd><span data-conta="76" data-de="900">76</span> MB</dd><dt>de memória, com ela fechada</dt></div>
+        <div><dd><span data-conta="0" data-de="50">0</span></dd><dt>contas, anúncios ou rastreadores</dt></div>
+      </dl>
+      <p class="nota txt medido">Medido na versão 4.7, sem música tocando. Em jogos e vídeos de tela cheia, ela some sozinha.</p>
+    </div>
+  </section>
+
+  <section class="duvidas" data-cena="duvidas" data-hora="26" id="duvidas">
+    <h2 data-fx="vira">Antes de baixar</h2>
     <div class="lista">
       <details open><summary>Ela atrapalha jogos e vídeos?</summary><p>Não. Em tela cheia, a ilha some sozinha e volta quando você sai.</p></details>
       <details><summary>Deixa o computador lento?</summary><p>Parada, ela quase não usa o processador. No nosso teste da versão 4.7, fechada e sem música, ficou em 0% de CPU e 76 MB de memória.</p></details>
@@ -190,14 +239,16 @@
     </div>
   </section>
 
-  <section class="fim" data-hora="31" data-painel="inicio" id="baixar">
-    <div class="texto">
-      <h2>Amanhã ela já pode estar lá.</h2>
-      <p>Baixe, abra o instalador e a ilha aparece no topo da tela.</p>
-      <a class="botao" data-baixar href="https://github.com/th-alves/OrbiTz/releases/latest/download/TzIsland-win-Setup.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>Baixar para Windows</a>
-      <p class="nota" id="depois" role="status">Grátis. Windows 10 e 11, 64 bits, 110 MB.</p>
+  <section class="cena fim" data-cena="fim" data-hora="31" id="baixar" style="--d:190svh">
+    <div class="palco">
+      <p class="monumento" aria-hidden="true">É SUA</p>
+      <div class="copia meio">
+        <h2 data-fx="sobe">O lugar dela já está reservado.</h2>
+        <div class="acoes txt"><a class="botao" data-baixar href="https://github.com/th-alves/OrbiTz/releases/latest/download/TzIsland-win-Setup.exe"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.5 4.4v7.1H3zM11.5 4.3 21 3v8.5h-9.5zM3 12.5h7.5v7.1L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>Baixar a ilha</a></div>
+        <p class="nota txt" id="depois" role="status">Grátis. Windows 10 e 11, 64 bits, 110 MB.</p>
+        <footer><span>© 2026 OrbiTz, feito por Thigas</span><nav aria-label="Rodapé"><a href="privacidade.html">Privacidade</a><a href="https://github.com/th-alves/OrbiTz">Código no GitHub</a><a href="https://github.com/th-alves/OrbiTz/issues">Ajuda</a></nav></footer>
+      </div>
     </div>
-    <footer><span>© 2026 OrbiTz, feito por Thigas</span><nav aria-label="Rodapé"><a href="privacidade.html">Privacidade</a><a href="https://github.com/th-alves/OrbiTz">Código no GitHub</a><a href="https://github.com/th-alves/OrbiTz/issues">Ajuda</a></nav></footer>
   </section>
 </main>
 <script src="site.js" defer></script>
