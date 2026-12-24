@@ -552,7 +552,8 @@ public static class K
     /// <summary>Peso explícito (o número de display de cada superfície segue a referência).</summary>
     public static T Weight<T>(this T el, FontWeight w) where T : TextBlock { el.FontWeight = w; return el; }
 
-    public static ScrollViewer Scroll(UIElement content, bool edgeFade = true) => SmoothScroll.Create(content, edgeFade);
+    /// <param name="step">DIP por clique da roda; 0 = o passo das páginas. Listas de ícones pedem a altura de um item.</param>
+    public static ScrollViewer Scroll(UIElement content, bool edgeFade = true, double step = 0) => SmoothScroll.Create(content, edgeFade, step);
 
     /// <summary>
     /// Recorta o elemento com cantos arredondados de verdade. ClipToBounds num Border com CornerRadius recorta em retângulo,
@@ -585,14 +586,37 @@ public static class SmoothScroll
 {
     const double PixelsPerDelta = 1.9;   // 120 de delta ≈ 228 px por "clique"
     const double Smoothing = 15;         // maior = mais responsivo
+    const double StepSmoothing = 11;     // lista de itens: chega mais macio
+    const double StepsAhead = 3;         // lista de itens: girar rápido adianta no máximo isto, sem disparar até o fim
+
+    /// <summary>Para onde a lista de itens vai depois de um giro: soma ao que falta andar, com teto.</summary>
+    internal static double Next(double target, double pos, double delta, double step, double room)
+    {
+        double most = Math.Max(StepsAhead * step, Math.Abs(delta) / 120 * step);
+        return Math.Clamp(Math.Clamp(target - delta / 120 * step, pos - most, pos + most), 0, Math.Max(0, room));
+    }
 
     /// <summary>Suavização por quadro registrada no relógio único do app (sem assinatura própria).</summary>
     sealed class Sink : IFrameSink
     {
         readonly ScrollViewer _sv;
+        readonly double _step;
         double _target, _pos;
+        bool _moving;
 
-        public Sink(ScrollViewer sv) { _sv = sv; }
+        public Sink(ScrollViewer sv, double step) { _sv = sv; _step = step; }
+
+        public void Wheel(double delta)
+        {
+            // Item a item, o giro soma ao que ainda falta; parada, ou levada a outro lugar (teclado, item ativo), recomeça dali.
+            if (_step <= 0 || !_moving || Math.Abs(_sv.VerticalOffset - _pos) > 1) Home();
+            if (_step <= 0) { Add(delta * PixelsPerDelta); return; }
+            _target = Next(_target, _pos, delta, _step, _sv.ScrollableHeight);
+            _moving = true;
+            MotionHost.Attach(this);
+        }
+
+        public void Rest() { _moving = false; MotionHost.Detach(this); }
 
         public void Home() { _pos = _sv.VerticalOffset; _target = _pos; }
 
@@ -605,10 +629,11 @@ public static class SmoothScroll
         public bool Step(double dt)
         {
             _target = Math.Clamp(_target, 0, _sv.ScrollableHeight);
-            _pos += (_target - _pos) * (1 - Math.Exp(-dt * Smoothing));
+            _pos += (_target - _pos) * (1 - Math.Exp(-dt * (_step > 0 ? StepSmoothing : Smoothing)));
             if (Math.Abs(_target - _pos) < 0.35)
             {
                 _pos = _target;
+                _moving = false;
                 _sv.ScrollToVerticalOffset(_pos);
                 return false;
             }
@@ -617,23 +642,22 @@ public static class SmoothScroll
         }
     }
 
-    public static ScrollViewer Create(UIElement content, bool edgeFade = true)
+    public static ScrollViewer Create(UIElement content, bool edgeFade = true, double step = 0)
     {
         // Bordas suaves: quando há mais conteúdo para um lado, ele se desfaz no vidro em vez de ser cortado a seco.
         var sv = new SoftScroll(edgeFade) { VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = content };
         // O conteúdo de um ScrollViewer continua sendo desenhado FORA da viewport: ao rolar, os pés dos cartões
         // apareciam por cima do cabeçalho da página e na borda da ilha. O recorte prende o conteúdo à área visível.
         sv.ClipToBounds = true;
-        var sink = new Sink(sv);
+        var sink = new Sink(sv, step);
 
         sv.PreviewMouseWheel += (_, e) =>
         {
             if (sv.ScrollableHeight <= 0.5) return;       // nada para rolar: deixa o evento seguir
             e.Handled = true;
-            sink.Home();
-            sink.Add(e.Delta * PixelsPerDelta);
+            sink.Wheel(e.Delta);
         };
-        sv.Unloaded += (_, _) => MotionHost.Detach(sink);
+        sv.Unloaded += (_, _) => sink.Rest();
         return sv;
     }
 }

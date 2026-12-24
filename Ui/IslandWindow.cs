@@ -617,7 +617,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _drop.Moved += OnDropMoved;
         _railLight.Span = RailSpan;
         // Sem as beiradas de SoftScroll: a barra só tem ícones e já tem o próprio esmaecimento (UpdateNavFade).
-        _navScroll = K.Scroll(_navTrack, edgeFade: false);
+        // Um ícone por clique da roda: no passo das páginas, um clique pulava seis seções.
+        _navScroll = K.Scroll(_navTrack, edgeFade: false, step: NavItemH);
         InitNavHover();
         _navScroll.SizeChanged += (_, _) => { UpdateNavFade(); _railLight.InvalidateVisual(); };
         _navScroll.ScrollChanged += (_, _) => { UpdateNavFade(); _railLight.InvalidateVisual(); };
