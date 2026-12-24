@@ -151,9 +151,10 @@ if (($builtVersion -split '\+', 2)[0] -ne $Version) {
 # e a tela continua errada. O fixture do Início roda fora da tela e devolve código 1 quando algo muda.
 Step "Conferindo a build com o fixture do Início"
 $shotDir = Join-Path $env:TEMP ("orbitz-shot-" + [guid]::NewGuid().ToString("N"))
+# --defaults: confere a build, e não o Início que quem publica montou neste PC.
 # WinExe não tem console: o PowerShell não espera nem preenche $LASTEXITCODE ao chamar direto.
 $shotProc = Start-Process -FilePath (Join-Path $PSScriptRoot "publish\OrbiTz.exe") `
-    -ArgumentList @("--shot", $shotDir, "--fixture") -Wait -PassThru -NoNewWindow
+    -ArgumentList @("--shot", $shotDir, "--fixture", "--defaults") -Wait -PassThru -NoNewWindow
 $shotCode = $shotProc.ExitCode
 Remove-Item -LiteralPath $shotDir -Recurse -Force -ErrorAction SilentlyContinue
 if ($shotCode -ne 0) { Fail "a build em publish\ reprovou o fixture do Início (código $shotCode). Nada foi empacotado." }
