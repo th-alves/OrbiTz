@@ -56,11 +56,12 @@ public partial class App : Application
         base.OnStartup(e);
         // --software: desenha sem placa de vídeo, como num PC fraco ou numa máquina virtual.
         if (tool && e.Args.Contains("--software")) RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
-        if (e.Args.Contains("--connect-claude") || e.Args.Contains("--disconnect-claude"))
+        // --connect-claude|codex|cursor e --disconnect-...
+        if (AgentHooks.All.FirstOrDefault(a => e.Args.Contains("--connect-" + a.Id) || e.Args.Contains("--disconnect-" + a.Id)) is { } agent)
         {
-            bool on = e.Args.Contains("--connect-claude");
-            var problem = ClaudeHooks.Set(on);
-            Console.WriteLine(problem ?? (on ? "Claude Code conectado: " + ClaudeHooks.Executable() : "Claude Code desconectado."));
+            bool on = e.Args.Contains("--connect-" + agent.Id);
+            var problem = agent.Set(on);
+            Console.WriteLine(problem ?? (on ? $"{agent.Name} conectado: {AgentHooks.Executable()}" : $"{agent.Name} desconectado."));
             Shutdown(problem == null ? 0 : 1);
             return;
         }
@@ -717,6 +718,8 @@ public partial class App : Application
         {
             // --orb-ai groq|gemini|custom: a seção do Orb com essa IA escolhida (a sessão é isolada; nenhuma chave é usada).
             if (Array.IndexOf(args, "--orb-ai") is >= 0 and var oa && oa + 1 < args.Length && Settings.Ephemeral) Settings.Current.OrbAi = args[oa + 1];
+            // --pick-agent claude|codex|cursor: o agente escolhido em Integrações.
+            if (Array.IndexOf(args, "--pick-agent") is >= 0 and var pa && pa + 1 < args.Length) SettingsPage.ShotAgent = args[pa + 1];
             int ti = Array.IndexOf(args, "--tab");
             string tab = ti >= 0 && ti + 1 < args.Length ? args[ti + 1] : "0";
             int qi = Array.IndexOf(args, "--search");

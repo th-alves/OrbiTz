@@ -52,8 +52,48 @@ public class ProcessAdapter : IAgentAdapter
     });
 
     public virtual Task<Probe> PollAsync() => Task.FromResult(IsRunning()
-        ? new Probe(AgentState.Idle, "Aberto", "Detectado pelo processo. O estado de trabalho só é conhecido via hooks (veja o README).")
+        ? new Probe(AgentState.Idle, "Aberto", "Detectado pelo processo. Para ver o andamento, conecte em Configurações, Integrações.")
         : new Probe(AgentState.Offline, "Não está em execução", ""));
+}
+
+/// <summary>
+/// Codex: processo + hora da última gravação das sessões (~/.codex/sessions/ano/mês/dia). O conteúdo não é lido: a hora só diz que
+/// ele voltou a andar depois de um pedido de permissão, ou que ainda trabalha num pedido longo.
+/// </summary>
+public sealed class CodexAdapter : ProcessAdapter
+{
+    readonly string _root;
+    public CodexAdapter() : this(Path.Combine(Path.GetDirectoryName(AgentHooks.Codex.FilePath)!, "sessions")) { }
+    internal CodexAdapter(string root) : base("codex", "OpenAI Codex", "X", "#10A37F", "codex") => _root = root;
+
+    public override async Task<Probe> PollAsync()
+    {
+        var probe = await base.PollAsync();
+        return probe.State == AgentState.Offline ? probe : probe with { At = LastWrite(DateTime.Now) };
+    }
+
+    /// <summary>Null com mais de uma sessão ativa: não dá para saber qual delas pediu permissão.</summary>
+    internal DateTime? LastWrite(DateTime now)
+    {
+        DateTime? last = null;
+        try
+        {
+            for (int back = 0; back < 3; back++)
+            {
+                var day = now.AddDays(-back);
+                string dir = Path.Combine(_root, $"{day:yyyy}", $"{day:MM}", $"{day:dd}");
+                if (!Directory.Exists(dir)) continue;
+                foreach (var file in new DirectoryInfo(dir).EnumerateFiles("*.jsonl"))
+                {
+                    if (now.ToUniversalTime() - file.LastWriteTimeUtc > TimeSpan.FromHours(1)) continue;
+                    if (last != null) return null;
+                    last = file.LastWriteTimeUtc;
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+        return last;
+    }
 }
 
 /// <summary>Claude Code: processo + leitura do fim dos arquivos de sessão (~/.claude/projects). Hooks dão o estado exato.</summary>
@@ -294,7 +334,7 @@ public sealed class AgentMonitor
         _claude.StartWatching();
         _claude.Pulse += OnPulse;
         _adapters.Add(_claude);
-        _adapters.Add(new ProcessAdapter("codex", "OpenAI Codex", "X", "#10A37F", "codex"));
+        _adapters.Add(new CodexAdapter());
         _adapters.Add(new ProcessAdapter("cursor", "Cursor", "▲", "#C9C9C9", "Cursor"));
         _adapters.Add(new HttpAdapter("ollama", "Ollama", "O", "#E5E5E5", "http://localhost:11434/api/ps",
             r => HttpAdapter.Models(r, "models", "name")));
@@ -343,12 +383,8 @@ public sealed class AgentMonitor
                 string note = hooked ? HookNote : p.Note;
                 if (st.State != state || st.Message != msg || st.Note != note)
                 {
-                    bool wasWorking = st.State == AgentState.Working;
                     st.State = state; st.Message = msg; st.Note = note; st.Updated = DateTime.Now;
                     changed = true;
-                    // O Claude avisa por sessão (DrainNotices); ali, Working->Idle é interrupção ou silêncio.
-                    if (wasWorking && !hooked && state == AgentState.Idle && a is not ClaudeCodeAdapter)
-                        Hub.Notify(st.Name, "Agente concluiu a atividade", "Sem novas gravações na sessão.", false);
                 }
             }
         }
@@ -381,19 +417,33 @@ public sealed class AgentMonitor
     {
         if (_hook.TryGetValue(id, out var h))
         {
-            double age = (DateTime.Now - h.at).TotalSeconds;
-            bool keep = h.state switch
-            {
-                AgentState.Working => age < 600,
-                // Respondido: a sessão (se for a única; o hook não diz de qual veio) já deu outro passo depois do aviso.
-                AgentState.NeedsInput => age < 3600 && !(polled.At > h.at.ToUniversalTime().AddSeconds(2)),
-                AgentState.Done => age < 45,
-                _ => false
-            };
-            if (keep) return (h.state, h.msg);
+            if (Keep(id, h.state, h.at.ToUniversalTime(), polled.At, DateTime.UtcNow)) return (h.state, h.msg);
             _hook.Remove(id);
+            // Permissão respondida: o Claude mostra o passo atual pela sessão; o Codex só diz que voltou a trabalhar.
+            if (h.state == AgentState.NeedsInput && id == "codex" && polled.At > h.at.ToUniversalTime().AddSeconds(2))
+            {
+                _hook[id] = (AgentState.Working, Busy, DateTime.Now);
+                return (AgentState.Working, Busy);
+            }
         }
         return (polled.State, polled.Message);
+    }
+
+    const string Busy = "Trabalhando…";
+
+    /// <summary>Por quanto tempo um aviso de hook vale. <paramref name="step"/>: último passo visto na sessão (UTC).</summary>
+    internal static bool Keep(string id, AgentState state, DateTime at, DateTime? step, DateTime now)
+    {
+        double age = (now - at).TotalSeconds;
+        return state switch
+        {
+            AgentState.Working => age < 600 || step is { } s && (now - s).TotalSeconds < 120,
+            // Respondido: a sessão (se for a única; o hook não diz de qual veio) já deu outro passo depois do aviso.
+            // Só o Claude tem a sessão lida por inteiro; nos outros, um pedido esquecido some antes.
+            AgentState.NeedsInput => age < (id == "claude" ? 3600 : 600) && !(step > at.AddSeconds(2)),
+            AgentState.Done => age < 45,
+            _ => false
+        };
     }
 
     void OnEvent(AgentEvent e)
@@ -404,16 +454,19 @@ public sealed class AgentMonitor
         {
             string msg = e.Message ?? state switch
             {
-                AgentState.Working => "Trabalhando…",
+                AgentState.Working => Busy,
                 AgentState.NeedsInput => "Precisa da sua ação",
                 AgentState.Done => "Tarefa concluída",
                 _ => "Ocioso"
             };
+            // O Cursor pode avisar duas vezes do mesmo fim: pelo hook dele e pelo do Claude Code, que ele também roda.
+            bool again = state == AgentState.Done && _hook.TryGetValue(e.AgentId, out var before) && before.state == state
+                && (DateTime.Now - before.at).TotalSeconds < 3;
             _hook[e.AgentId] = (state.Value, msg, DateTime.Now);
             st.State = state.Value; st.Message = msg; st.Note = HookNote; st.Updated = DateTime.Now;
             // O hook pode chegar logo depois de a sessão já ter gerado o mesmo aviso.
             bool notified = _passive.Remove(e.AgentId, out var seen) && seen.state == state && (DateTime.Now - seen.at).TotalSeconds < 15;
-            if (!notified) Notify(st.Name, state.Value, msg);
+            if (!notified && !again) Notify(st.Name, state.Value, msg);
             if (state != AgentState.Working) st.Progress = null;
         }
         if (e.Progress != null) st.Progress = Math.Clamp(e.Progress.Value, 0, 100);

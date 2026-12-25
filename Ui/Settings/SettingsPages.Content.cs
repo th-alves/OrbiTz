@@ -325,30 +325,40 @@ sealed partial class SettingsPage
         Row(calendars, "Endereços .ics", "Um endereço iCalendar por linha. Grava ao sair do campo.", keys: "agenda ical google outlook").Below(ics);
 
         var agents = Section("Agentes de IA");
+        var pick = new Dropdown("Agente para conectar") { Width = 200, VerticalAlignment = VerticalAlignment.Center };
+        // Abre no que já está conectado; sem nenhum, no primeiro instalado.
+        var agent = AgentHooks.All.FirstOrDefault(a => a.Id == ShotAgent) ?? AgentHooks.All.FirstOrDefault(a => a.Connected()) ?? AgentHooks.All.FirstOrDefault(a => a.Installed) ?? AgentHooks.Claude;
         Button link = null!;
-        SettingsRow claude = null!;
+        SettingsRow linked = null!;
         link = SettingsUi.MakeButton("Conectar", () =>
         {
-            var problem = ClaudeHooks.Set(!ClaudeHooks.Connected());
-            SyncClaude();
-            if (problem != null) claude.SetHelp(problem, K.Orange);
+            var problem = agent.Set(!agent.Connected());
+            SyncAgents();
+            if (problem != null) linked.SetHelp(problem, K.Orange);
         });
-        claude = Row(agents, "Claude Code", "", link, "hooks permissão ia agente conectar");
-        void SyncClaude()
+        link.Margin = new Thickness(8, 0, 0, 0);
+        var choice = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        choice.Children.Add(pick);
+        choice.Children.Add(link);
+        linked = Row(agents, "Conectar um agente", "Claude Code, Codex ou Cursor: a ilha mostra quando trabalham e avisa quando terminam.", choice, "claude code codex openai cursor grok hooks permissão ia desconectar");
+        pick.Picked += i => { agent = AgentHooks.All[i]; SyncAgents(); };
+        void SyncAgents()
         {
-            bool on = ClaudeHooks.Connected();
-            claude.SetHelp(on ? "Conectado. A ilha avisa quando ele pede permissão e quando termina."
-                : "A ilha já mostra o andamento. Conecte para ela avisar também quando ele pede permissão.");
-            SettingsUi.SetLabel(link, on ? "Desconectar" : "Conectar");
+            var on = AgentHooks.All.Select(a => a.Connected()).ToArray();
+            int at = Array.IndexOf(AgentHooks.All, agent);
+            pick.SetItems(AgentHooks.All.Select((a, i) => on[i] ? a.Name + " (conectado)" : a.Name).ToArray(), at, true);
+            bool approve = on[at] && agent.NeedsApproval();
+            linked.SetHelp(AgentHelp(agent, on[at], approve), approve ? K.Orange : null);
+            SettingsUi.SetLabel(link, on[at] ? "Desconectar" : "Conectar");
         }
-        _show.Add(SyncClaude);
-        SyncClaude();
+        _syncs.Add(SyncAgents);   // também ao voltar para a janela, depois de aprovar no Codex
+        SyncAgents();
         var endpoints = Field("Agentes de IA, um por linha no formato Nome|URL", () => string.Join("\n", S.Endpoints.Select(e => e.Name + "|" + e.Url)),
             v => S.Endpoints = v.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                 .Select(l => l.Split('|', 2))
                 .Select(a => new EndpointItem { Name = a[0], Url = a.Length > 1 ? a[1] : a[0] }).ToList(), multiline: true);
-        Row(agents, "Endereços de agentes", "Um por linha, no formato Nome|URL. Exemplo: Ollama Local|http://localhost:11434/v1/models",
-            keys: "ollama endpoint ia").Below(endpoints);
+        Row(agents, "Endereços de agentes", "Ollama e LM Studio deste PC já aparecem sozinhos. Outros, um por linha, como: Sala|http://192.168.0.20:11434/v1/models",
+            keys: "ollama lm studio endpoint servidor ia").Below(endpoints);
 
         var folders = Section("Pastas monitoradas");
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -357,6 +367,19 @@ sealed partial class SettingsPage
             () => S.DownloadsPath, v => S.DownloadsPath = v, Path.Combine(profile, "Downloads"));
         Folder(folders, "Capturas", "Monitorar capturas de tela", () => S.WatchScreenshots, v => S.WatchScreenshots = v,
             () => S.ScreenshotsPath, v => S.ScreenshotsPath = v, Path.Combine(pictures, "Screenshots"));
+    }
+
+    internal static string? ShotAgent;   // harness (--pick-agent)
+
+    internal static string AgentHelp(AgentHooks agent, bool on, bool approve)
+    {
+        if (approve) return "Falta aprovar no Codex: abra Configurações, Hooks (ou digite /hooks no terminal dele) e confie nos avisos do TzOrbity.";
+        if (!on && !agent.Installed) return $"Não achei o {agent.Name} neste PC. Se for instalar, já dá para deixar conectado.";
+        if (agent == AgentHooks.Cursor) return on ? "Conectado. A ilha avisa quando ele termina. O Cursor não informa pedidos de permissão."
+            : "Conecte para a ilha mostrar quando ele está trabalhando e avisar quando termina.";
+        if (on) return "Conectado. A ilha avisa quando ele pede permissão e quando termina.";
+        return agent == AgentHooks.Claude ? "A ilha já mostra o andamento. Conecte para ela avisar também quando ele pede permissão."
+            : "Conecte para a ilha mostrar quando ele está trabalhando e avisar quando pede permissão e quando termina.";
     }
 
     // ---------------- E aí, Orb ----------------

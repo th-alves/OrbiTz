@@ -115,7 +115,7 @@ sair antes.
 O botão (a) não aparece em build de desenvolvimento nem quando não há versão anterior registrada.
 
 ## Pendências conhecidas
-- As tags remotas acompanham o `<Version>` do `TzOrbity.csproj` (hoje `4.9.1`). Um clone local pode ficar para trás porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
+- As tags remotas acompanham o `<Version>` do `TzOrbity.csproj` (hoje `4.10.0`). Um clone local pode ficar para trás porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
 - Falta o teste real de instalação/atualização/rollback da linha 4.x numa máquina limpa (ver seção 5).
 - O instalador e o executável não são assinados (ver `docs/SEGURANCA.md`); o SmartScreen mostra "editor desconhecido".
 

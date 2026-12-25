@@ -25,6 +25,23 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
+        new("4.10.0", new(2026, 12, 25), "Codex e Cursor na ilha", new[]
+        {
+            "Conecte o Codex e o Cursor, além do Claude Code. É só escolher na lista.",
+            "O Codex conectado mostra quando trabalha, quando pede permissão e quando termina."
+        }, new[]
+        {
+            "O fim de uma tarefa do Cursor não aparece mais com o nome do Claude Code."
+        })
+        {
+            Lead = "Seus agentes de IA avisam na ilha, sem você ficar olhando a janela deles.",
+            Highlights = new Highlight[]
+            {
+                new("sparkle", "accent", "Escolha o seu agente", "Claude Code, Codex e Cursor em uma lista só.", "integracoes/Conectar um agente", "Conectar"),
+                new("check", "sky", "Saiba quando terminou", "A ilha avisa assim que a resposta fica pronta."),
+                new("send", "violet", "Responda sem sair daqui", "Mensagem do WhatsApp chega, você toca em Sim e escreve.", "notificacoes/Responder pela ilha", "Ver a opção")
+            }
+        },
         new("4.9.1", new(2026, 12, 25), "Atualização mais segura", new[]
         {
             "Antes de voltar para uma versão anterior, a ilha confirma se a atual saiu mesmo do ar."

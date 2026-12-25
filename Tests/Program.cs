@@ -1183,6 +1183,7 @@ static class Program
         MotionTests();
         LyricsParsingTests();
         ClaudeHooksTests();
+        AgentHooksTests();
         AtomicFileTests();
         BackupRoundTrip();
         BackupRejectsTraversal();
@@ -4611,47 +4612,104 @@ static class Program
               }
             }
             """;
-        string on = ClaudeHooks.Merge(mine, exe), off = ClaudeHooks.Merge(on, null);
+        string on = AgentHooks.Claude.Merge(mine, exe), off = AgentHooks.Claude.Merge(on, null);
         Check("conectar preserva o que já existe no settings.json", on.Contains("meu-script.sh") && on.Contains("formatar.sh")
             && on.Contains("Bash(git *)") && on.Contains("opus") && on.Contains("permissão"));
-        Check("conectar duas vezes não duplica os hooks", ClaudeHooks.Merge(on, exe) == on);
-        Check("trocar de executável substitui o antigo", !ClaudeHooks.Merge(on, @"D:\Nova\TzOrbity.exe").Contains("Apps"));
+        Check("conectar duas vezes não duplica os hooks", AgentHooks.Claude.Merge(on, exe) == on);
+        Check("trocar de executável substitui o antigo", !AgentHooks.Claude.Merge(on, @"D:\Nova\TzOrbity.exe").Contains("Apps"));
         Check("desconectar devolve o arquivo ao que era", System.Text.Json.Nodes.JsonNode.DeepEquals(
-            System.Text.Json.Nodes.JsonNode.Parse(off), System.Text.Json.Nodes.JsonNode.Parse(mine)) && ClaudeHooks.Merge(mine, null) == mine);
-        Check("sem arquivo cria só os hooks, e desconectar os tira", ClaudeHooks.IsConnected(ClaudeHooks.Merge("", exe), _ => true)
-            && ClaudeHooks.Merge(ClaudeHooks.Merge("", exe), null) == "{}");
-        Check("conectado só com os dois hooks e o executável no lugar", ClaudeHooks.IsConnected(on, _ => true) && !ClaudeHooks.IsConnected(on, _ => false)
-            && !ClaudeHooks.IsConnected(mine, _ => true) && !ClaudeHooks.IsConnected(off, _ => true));
+            System.Text.Json.Nodes.JsonNode.Parse(off), System.Text.Json.Nodes.JsonNode.Parse(mine)) && AgentHooks.Claude.Merge(mine, null) == mine);
+        Check("sem arquivo cria só os hooks, e desconectar os tira", AgentHooks.Claude.IsConnected(AgentHooks.Claude.Merge("", exe), _ => true)
+            && AgentHooks.Claude.Merge(AgentHooks.Claude.Merge("", exe), null) == "{}");
+        Check("conectado só com os dois hooks e o executável no lugar", AgentHooks.Claude.IsConnected(on, _ => true) && !AgentHooks.Claude.IsConnected(on, _ => false)
+            && !AgentHooks.Claude.IsConnected(mine, _ => true) && !AgentHooks.Claude.IsConnected(off, _ => true));
         foreach (string name in Rebrand.OldNames)
         {
             string byHand = """{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"\"C:\\x\\NOME.exe\" --agent claude --state done"}]}]}}""".Replace("NOME", name);
-            Check($"hook feito à mão com o nome {name} é trocado, não repetido", !ClaudeHooks.Merge(byHand, exe).Contains(name + ".exe"));
-            Check($"hook gravado pela versão {name} é trocado", !ClaudeHooks.Merge(ClaudeHooks.Merge(mine, $@"C:\x\{name}.exe"), exe).Contains(name + ".exe"));
+            Check($"hook feito à mão com o nome {name} é trocado, não repetido", !AgentHooks.Claude.Merge(byHand, exe).Contains(name + ".exe"));
+            Check($"hook gravado pela versão {name} é trocado", !AgentHooks.Claude.Merge(AgentHooks.Claude.Merge(mine, $@"C:\x\{name}.exe"), exe).Contains(name + ".exe"));
         }
 
         const string theirs = """{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"C:/x/TzOrbity.exe --agent claude --state working"}]}],"Stop":[{"hooks":[{"type":"command","command":"meu.sh && C:/x/TzOrbity.exe --agent claude --state done"}]}]}}""";
-        string kept = ClaudeHooks.Merge(theirs, exe);
+        string kept = AgentHooks.Claude.Merge(theirs, exe);
         Check("comando composto e outros eventos continuam com o dono", kept.Contains("meu.sh") && kept.Contains("--state working")
-            && ClaudeHooks.Merge(theirs, null) == theirs);
+            && AgentHooks.Claude.Merge(theirs, null) == theirs);
 
         string dir = TempDir(), path = Path.Combine(dir, "settings.json");
         Directory.CreateDirectory(dir);
         try
         {
-            Check("arquivo: conecta, desconecta e guarda a cópia anterior", ClaudeHooks.Set(path, null) == null && !File.Exists(path)
-                && ClaudeHooks.Set(path, Environment.ProcessPath!.Replace(Path.GetFileName(Environment.ProcessPath!), "TzOrbity.exe")) == null
-                && File.ReadAllText(path).Contains("needs_input") && ClaudeHooks.Set(path, null) == null && !ClaudeHooks.Connected(path)
+            Check("arquivo: conecta, desconecta e guarda a cópia anterior", AgentHooks.Claude.Set(path, null) == null && !File.Exists(path)
+                && AgentHooks.Claude.Set(path, Environment.ProcessPath!.Replace(Path.GetFileName(Environment.ProcessPath!), "TzOrbity.exe")) == null
+                && File.ReadAllText(path).Contains("needs_input") && AgentHooks.Claude.Set(path, null) == null && !AgentHooks.Claude.Connected(path)
                 && File.ReadAllText(path + ".tzorbity.bak").Contains("needs_input"));
             File.WriteAllText(path, "{ quebrado");
-            string? why = ClaudeHooks.Set(path, exe);
+            string? why = AgentHooks.Claude.Set(path, exe);
             File.WriteAllText(path + "2", "{\"hooks\": []}");
             File.WriteAllText(path + "3", "{\"hooks\": {}, \"hooks\": {}}");
-            Check("chave repetida não derruba os Ajustes", !ClaudeHooks.Connected(path + "3") && ClaudeHooks.Set(path + "3", exe) != null);
+            Check("chave repetida não derruba os Ajustes", !AgentHooks.Claude.Connected(path + "3") && AgentHooks.Claude.Set(path + "3", exe) != null);
             Check("arquivo que a ilha não entende fica intacto", why != null && File.ReadAllText(path) == "{ quebrado"
-                && ClaudeHooks.Set(path + "2", exe) != null && File.ReadAllText(path + "2") == "{\"hooks\": []}"
+                && AgentHooks.Claude.Set(path + "2", exe) != null && File.ReadAllText(path + "2") == "{\"hooks\": []}"
                 && Directory.GetFiles(dir, "*.tmp").Length == 0);
         }
         finally { Directory.Delete(dir, true); }
+    }
+
+    static void AgentHooksTests()
+    {
+        Console.WriteLine("conexão com Codex e Cursor");
+        const string exe = @"C:\Apps\TzOrbity.exe", odd = @"C:\Users\Ana D'Ávila & Cia\TzOrbity.exe";
+        var codex = AgentHooks.Codex;
+        var cursor = AgentHooks.Cursor;
+        const string codexMine = """{"description":"meus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"meu.cmd"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"ver.cmd"}]}]}}""";
+        const string cursorMine = """{"version":1,"hooks":{"stop":[{"command":"./meu.ps1"}],"afterFileEdit":[{"command":"./format.ps1"}]}}""";
+        foreach (var (agent, mine) in new[] { (codex, codexMine), (cursor, cursorMine) })
+        {
+            string on = agent.Merge(mine, exe);
+            Check($"{agent.Name}: conectar preserva o que existe e não duplica", on.Contains("meu.") && on.Contains(mine == codexMine ? "ver.cmd" : "format.ps1") && agent.Merge(on, exe) == on);
+            Check($"{agent.Name}: desconectar devolve o arquivo ao que era", System.Text.Json.Nodes.JsonNode.DeepEquals(
+                System.Text.Json.Nodes.JsonNode.Parse(agent.Merge(on, null)), System.Text.Json.Nodes.JsonNode.Parse(mine)) && agent.Merge(mine, null) == mine);
+            Check($"{agent.Name}: conectado só com todos os avisos e o executável no lugar", agent.IsConnected(on, p => p == exe) && !agent.IsConnected(on, _ => false)
+                && !agent.IsConnected(mine, _ => true));
+            string strange = agent.Merge(mine, odd);
+            Check($"{agent.Name}: caminho com espaço, apóstrofo e & é reconhecido de volta", agent.IsConnected(strange, p => p == odd) && agent.Merge(strange, exe) == on);
+            Check($"{agent.Name}: não mexe no hook de outro agente", agent.Merge(AgentHooks.Claude.Merge("", exe), null) == AgentHooks.Claude.Merge("", exe));
+        }
+        Check("Cursor: arquivo novo leva a versão que ele exige", cursor.Merge("", exe).Contains("\"version\": 1") && !cursor.Merge("", exe).Contains("matcher"));
+
+        // A aprovação do Codex, como ele a grava: aspas simples (barras normais) ou duplas (barras dobradas).
+        const string at = @"C:\Users\Ana\.codex\hooks.json";
+        string hooks = codex.Merge(codexMine, exe);
+        string Trust(char quote, params string[] keys) => string.Concat(keys.Select(k =>
+            $"[hooks.state.{quote}{(quote == '"' ? at.Replace(@"\", @"\\") : at)}:{k}{quote}]\ntrusted_hash = \"sha256:00\"\n\n"));
+        string[] all = { "user_prompt_submit:0:0", "permission_request:0:0", "stop:1:0", "interrupt:0:0" };
+        Check("Codex: sem aprovação, a ilha diz que falta", !codex.Approved(hooks, at, "model = \"x\"") && !codex.Approved(hooks, at, Trust('\'', all[..3])));
+        Check("Codex: aprovado nos dois jeitos de escrever", codex.Approved(hooks, at, Trust('\'', all)) && codex.Approved(hooks, at, Trust('"', all)));
+        Check("Codex: desligado lá dentro não conta como aprovado", !codex.Approved(hooks, at, Trust('\'', all).Replace("trusted_hash = \"sha256:00\"", "enabled = false")));
+
+        var t0 = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+        Check("pedido de permissão some quando o agente volta a andar", AgentMonitor.Keep("codex", AgentState.NeedsInput, t0, t0, t0.AddMinutes(1))
+            && !AgentMonitor.Keep("codex", AgentState.NeedsInput, t0, t0.AddSeconds(30), t0.AddMinutes(1)) && !AgentMonitor.Keep("codex", AgentState.NeedsInput, t0, null, t0.AddMinutes(11))
+            && AgentMonitor.Keep("claude", AgentState.NeedsInput, t0, null, t0.AddMinutes(11)));
+        Check("pedido longo continua como trabalhando enquanto a sessão grava", AgentMonitor.Keep("codex", AgentState.Working, t0, t0.AddMinutes(19), t0.AddMinutes(20))
+            && !AgentMonitor.Keep("codex", AgentState.Working, t0, t0.AddMinutes(5), t0.AddMinutes(20)));
+        Check("hook do Claude rodado pelo Cursor conta como Cursor", Cli.AgentOf("claude", "3.1") == "cursor" && Cli.AgentOf("claude", null) == "claude" && Cli.AgentOf("codex", "3.1") == "codex");
+
+        string root = TempDir();
+        try
+        {
+            var now = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Local);
+            var adapter = new CodexAdapter(root);
+            bool none = adapter.LastWrite(now) == null;
+            string day = Path.Combine(root, "2026", "12", "24"); Directory.CreateDirectory(day);
+            string one = Path.Combine(day, "a.jsonl"), two = Path.Combine(day, "b.jsonl");
+            File.WriteAllText(one, ""); File.WriteAllText(two, "");
+            File.SetLastWriteTime(one, now.AddMinutes(-1)); File.SetLastWriteTime(two, now.AddHours(-3));
+            bool single = adapter.LastWrite(now) == now.AddMinutes(-1).ToUniversalTime();
+            File.SetLastWriteTime(two, now.AddMinutes(-2));
+            Check("Codex: hora da sessão ativa, e nada com duas ao mesmo tempo", none && single && adapter.LastWrite(now) == null);
+        }
+        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
     }
 
     static void AtomicFileTests()

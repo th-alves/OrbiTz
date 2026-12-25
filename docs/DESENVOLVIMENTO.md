@@ -58,12 +58,24 @@ O app mostra apenas o que consegue **de fato** saber:
   Com valores recebidos o app alerta em 80% e 95% e avisa quando o limite de sessão renova.
 
 ### Exemplos de hooks (confira o formato atual na documentação de cada ferramenta)
-Claude Code: **Configurações → Integrações → Claude Code → Conectar** (ou `TzOrbity.exe --connect-claude`; desfaz com
-`--disconnect-claude`). Grava em `~/.claude/settings.json` os eventos `Notification` (pedido de permissão) e `Stop`, preserva o
+**Configurações → Integrações → Conectar um agente** (ou `TzOrbity.exe --connect-claude|codex|cursor`; desfaz com
+`--disconnect-...`). Tudo em `Ai/AgentHooks.cs`; o resto do arquivo de cada agente é preservado.
+
+| Agente | Arquivo | Eventos | Permissão |
+|---|---|---|---|
+| Claude Code | `~/.claude/settings.json` | `Notification`, `Stop` | sim |
+| Codex | `~/.codex/hooks.json` (ou `CODEX_HOME`) | `UserPromptSubmit`, `PermissionRequest`, `Stop`, `Interrupt` | sim |
+| Cursor | `~/.cursor/hooks.json` | `beforeSubmitPrompt`, `stop` | não existe esse hook |
+
+- **Codex:** só roda um hook depois que a pessoa o aprova (Configurações → Hooks, ou `/hooks`). A ilha lê a aprovação no
+  `config.toml` para dizer que falta, e nunca a grava. O `notify` do `config.toml` fica livre: o próprio Codex o usa.
+- **Cursor:** roda também os hooks do `~/.claude/settings.json`. Pela variável `CURSOR_VERSION`, `--agent claude` vindo dele vira
+  `cursor`, e o segundo aviso do mesmo fim é descartado. O `stop` dele também dispara quando a pessoa interrompe.
+- O Gemini CLI tem hooks, mas ficou de fora: a documentação não cobre o Windows, e parte dos usuários migrou para outra ferramenta.
+
+Claude Code: grava em `~/.claude/settings.json` os eventos `Notification` (pedido de permissão) e `Stop`, preserva o
 resto do arquivo e guarda a versão anterior em `settings.json.tzorbity.bak`. `UserPromptSubmit` fica de fora: o texto genérico
-dele esconderia o andamento lido da sessão (`Ai/ClaudeHooks.cs`).
-Codex (`~/.codex/config.toml`):
-    notify = ["C:\\...\\TzOrbity.exe", "--agent", "codex", "--state", "done"]
+dele esconderia o andamento lido da sessão (`Ai/AgentHooks.cs`).
 
 ## Privacidade
 Tudo local em `%AppData%\TzOrbity`. Internet para clima (Open-Meteo), links ICS que você configurar e, se você ligar uma, a IA do Orb (ver `docs/SEGURANCA.md`).

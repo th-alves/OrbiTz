@@ -1106,3 +1106,11 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Correção (`UpdatePlan.WithdrawnAsync`):** versão menor só vale se o Release da versão instalada responder 404. Publicado, sem resposta ou limitado: fica como está. Para retirar uma versão ruim, agora é preciso apagar o Release dela (`docs/VELOPACK.md`, seção 6).
 - ✅ **Verificado:** testes, e o endereço real do GitHub (200 para a 4.9.0, 404 para uma versão que não existe).
 - ⚠️ **Não verificado:** o caso numa instalação de verdade. Quem está na 4.9.0 ainda não tem a correção.
+
+## Etapa 126 — Conectar Codex e Cursor (4.10.0)
+
+- ✅ **Lista única:** Integrações → Agentes de IA tem "Conectar um agente", com a escolha (Claude Code, Codex, Cursor) e um só botão Conectar/Desconectar.
+- ✅ **Codex:** quatro hooks em `~/.codex/hooks.json`. Se falta a aprovação dentro do Codex, a ilha explica onde fazer. Lido sem erro pelo Codex 0.179 em pasta isolada.
+- ✅ **Cursor:** começo e fim. Não há hook de permissão nele.
+- ✅ **Corrigido:** o Cursor também roda os hooks do Claude Code, e a ilha anunciava o agente errado. Um aviso de trabalho vencido também não vira mais "Agente concluiu a atividade".
+- ⚠️ **Não verificado:** um pedido de verdade no Codex conectado; nada foi testado no Cursor, que não está instalado aqui (só a documentação e as linhas de comando).

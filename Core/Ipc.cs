@@ -52,7 +52,7 @@ public static class Cli
         if (a.Contains("--agent"))
             return new IpcMessage
             {
-                Type = "agent", Agent = Val("--agent"), State = Val("--state"), Text = Val("--message"),
+                Type = "agent", Agent = AgentOf(Val("--agent"), Environment.GetEnvironmentVariable("CURSOR_VERSION")), State = Val("--state"), Text = Val("--message"),
                 Progress = Num("--progress"), UsageSession = Num("--usage-session"), UsageWeekly = Num("--usage-weekly")
             };
         if (Val("--timer") is { } timer)
@@ -80,6 +80,10 @@ public static class Cli
             return new IpcMessage { Type = "media", Mode = media };
         return null;
     }
+
+    /// <summary>O Cursor também roda os hooks gravados para o Claude Code: sem isto, a ilha anunciaria o agente errado.</summary>
+    internal static string? AgentOf(string? agent, string? cursorVersion) =>
+        !string.IsNullOrEmpty(cursorVersion) && string.Equals(agent, "claude", StringComparison.OrdinalIgnoreCase) ? "cursor" : agent;
 
     /// <summary>Aceita 25m, 90s, 1h30m, 45 (minutos) e devolve segundos.</summary>
     public static bool TryDuration(string text, out double seconds)
