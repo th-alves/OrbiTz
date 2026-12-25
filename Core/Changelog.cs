@@ -25,6 +25,19 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
+        new("4.11.0", new(2026, 12, 25), "A foto de quem escreveu", new[]
+        {
+            "A mensagem do WhatsApp chega com a foto da pessoa. Sem foto, ficam as iniciais."
+        }, Array.Empty<string>())
+        {
+            Lead = "Você reconhece quem chamou no WhatsApp antes de ler o nome.",
+            Highlights = new Highlight[]
+            {
+                new("user", "accent", "Quem escreveu, de cara", "A foto da pessoa aparece no balão da mensagem."),
+                new("send", "sky", "Responda sem sair daqui", "Toque em Sim, escreva e envie pela ilha.", "notificacoes/Responder pela ilha", "Ver a opção"),
+                new("sparkle", "violet", "Escolha o seu agente", "Claude Code, Codex e Cursor em uma lista só.", "integracoes/Conectar um agente", "Conectar")
+            }
+        },
         new("4.10.0", new(2026, 12, 25), "Codex e Cursor na ilha", new[]
         {
             "Conecte o Codex e o Cursor, além do Claude Code. É só escolher na lista.",

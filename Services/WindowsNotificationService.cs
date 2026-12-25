@@ -25,6 +25,9 @@ internal sealed class WindowsNoticeSource
             return (app?.AppUserModelId ?? "", app?.DisplayInfo?.DisplayName ?? "Windows", texts?.Select(t => t.Text).ToList() ?? new List<string>());
         })).ToList();
 
+    /// <summary>A foto de quem escreveu no WhatsApp, pelo número do aviso.</summary>
+    public Func<uint, Task<ImageSource?>> Photo { get; init; } = ToastPhoto.LoadAsync;
+
     /// <summary>Por que nenhum aplicativo consegue avisar neste Windows; vazio = os avisos estão ligados.</summary>
     public Func<string> Muted { get; init; } = () =>
     {
@@ -199,7 +202,9 @@ public sealed class WindowsNotificationService
                 string reply = Settings.Current.ReplyWhatsApp ? WhatsApp.Chat(appId, title) : "";
                 (title, body) = PreviewText(app, title, body, Settings.Current.NotificationPreview);
                 // Marca antes da publicação: mesmo que um assinante falhe, a página já pode ter recebido o item.
-                PublishOnce(_seen, n.Id, () => Hub.Notify(app, title, body, reply: reply));
+                // Com o conteúdo oculto, a foto diria de quem é a mensagem.
+                var photo = reply.Length > 0 && Settings.Current.NotificationPreview ? Source.Photo(n.Id) : null;
+                PublishOnce(_seen, n.Id, () => Hub.Notify(app, title, body, reply: reply, photo: photo));
                 if (generation != _generation) return;
             }
             catch (Exception e) { Log.Write($"Inbox: item inválido ({e.HResult:X8})"); }

@@ -120,6 +120,7 @@ static class Program
                 WindowsNotificationDeduplication();
                 WindowsNotificationsWithoutPackage();
                 ReplyTests();
+                ToastPhotoTests();
                 return Report();
             }
             if (args is ["--motion"])
@@ -1256,6 +1257,7 @@ static class Program
         WindowsNotificationDeduplication();
         WindowsNotificationsWithoutPackage();
         ReplyTests();
+        ToastPhotoTests();
         MediaPillTests();
         SnakeTests();
         NavAndCoverTests();
@@ -2426,6 +2428,8 @@ static class Program
             int opened = 0;
             Exception? broken = null;
             var shown = new List<WindowsNotice>();
+            var photos = new List<uint>();
+            var face = Demo.Portrait();
             WindowsNotice Notice(uint id, string app, string name, params string[] texts) => new(id, () => { opened++; return (app, name, texts); });
             service = new WindowsNotificationService
             {
@@ -2433,7 +2437,8 @@ static class Program
                 {
                     Allow = _ => Task.FromResult(allowed),
                     Read = _ => broken != null ? Task.FromException<IReadOnlyList<WindowsNotice>>(broken) : Task.FromResult<IReadOnlyList<WindowsNotice>>(shown.ToList()),
-                    Muted = () => muted
+                    Muted = () => muted,
+                    Photo = id => { photos.Add(id); return Task.FromResult<ImageSource?>(face); }
                 }
             };
             void Poll() => service.PollAsync().GetAwaiter().GetResult();
@@ -2452,10 +2457,12 @@ static class Program
             var mine = Hub.Inbox.Take(2).ToList();
             Check("cada aviso novo chega uma vez", Hub.Inbox.Count == inbox + 2 && opened == 2);
             Check("só a mensagem do WhatsApp dá para responder", mine[1] is { Source: "WhatsApp", Title: "Marina Costa", Text: "Oi! Tudo bem?", Reply: "Marina Costa" } && mine[0] is { Source: "Outro", Reply: "" });
+            Check("a foto vem só na mensagem do WhatsApp", photos.SequenceEqual(new uint[] { 2 }) && mine[1].Photo?.Result == face && mine[0].Photo == null);
             settings.NotificationPreview = false;
             shown.Add(Notice(4, WhatsApp.AppId, "WhatsApp", "Marina Costa", "Segredo"));
             Poll();
             Check("com o conteúdo oculto, ainda dá para responder sem mostrar quem é nem o texto", Hub.Inbox[0] is { Title: "WhatsApp", Text: "Nova notificação", Reply: "Marina Costa" });
+            Check("e a foto, que diria quem é, nem é procurada", Hub.Inbox[0].Photo == null && photos.Count == 1);
             settings.NotificationPreview = true;
             settings.ReplyWhatsApp = false;
             shown.Add(Notice(5, WhatsApp.AppId, "WhatsApp", "Marina Costa", "Oi"));
@@ -2505,6 +2512,71 @@ static class Program
             Settings.Ephemeral = ephemeral;
         }
     }
+
+    static void ToastPhotoTests()
+    {
+        Console.WriteLine("WhatsApp: foto de quem escreveu");
+        static string Toast(string image) => "<toast><visual><binding template=\"ToastGeneric\"><text>Marina</text>" + image + "</binding></visual></toast>";
+        static string Logo(string src) => Toast($"<image src=\"{src}\" placement=\"appLogoOverride\" hint-crop=\"circle\"/>");
+        const string good = "https://media-gru2-2.cdn.whatsapp.net/v/foto.jpg?a=1&amp;b=2";
+        Check("o endereço da foto sai do aviso", ToastPhoto.Address(Logo(good) + "\0")?.AbsoluteUri == good.Replace("&amp;", "&"));
+        Check("só vale o retrato, não uma imagem mandada na conversa", ToastPhoto.Address(Toast($"<image placement=\"hero\" src=\"{good}\"/>")) == null);
+        Check("só vale por https e do próprio WhatsApp", new[] { "http://a.whatsapp.net/f.jpg", "https://whatsapp.net.exemplo.com/f.jpg", "https://falsowhatsapp.net/f.jpg",
+            "https://a.whatsapp.net:8443/f.jpg", "https://a@b.whatsapp.net/f.jpg", "file:///C:/f.png", "//servidor/f.png", "" }.All(a => ToastPhoto.Address(Logo(a)) == null));
+        Check("aviso vazio ou estragado fica sem foto", new[] { null, "", "<toast", "texto" }.All(x => ToastPhoto.Address(x) == null));
+
+        string dir = Path.Combine(Path.GetTempPath(), "tz-toast-" + Guid.NewGuid().ToString("N")), file = Path.Combine(dir, "avisos é.db");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            Check("sem o banco do Windows, sem foto", ToastPhoto.Payload(file, 7) == null && !File.Exists(file));
+            static byte[] Z(string s) => System.Text.Encoding.UTF8.GetBytes(s + "\0");
+            sqlite3_open(Z(file), out var db);
+            int made = sqlite3_exec(db, Z("create table NotificationHandler(RecordId integer primary key, PrimaryId text); create table Notification(Id integer, HandlerId integer, Type text, Payload blob);"
+                + "insert into NotificationHandler values(1,'5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App'),(2,'Outro.App');"
+                + "insert into Notification values(7,1,'toast',cast('<a>é</a>' as blob)),(8,2,'toast',cast('<b/>' as blob)),(9,1,'tile',cast('<c/>' as blob)),(10,1,'toast',null);"), IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            Check("acha o aviso pelo número", made == 0 && ToastPhoto.Payload(file, 7) == "<a>é</a>");
+            Check("não abre aviso de outro aplicativo, nem o que não é mensagem", ToastPhoto.Payload(file, 8) == null && ToastPhoto.Payload(file, 9) == null && ToastPhoto.Payload(file, 10) == null && ToastPhoto.Payload(file, 99) == null);
+            sqlite3_exec(db, Z("alter table Notification rename column Payload to Outro"), IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            Check("se o Windows mudar o formato, fica sem foto", ToastPhoto.Payload(file, 7) == null);
+            sqlite3_close(db);
+        }
+        finally { Directory.Delete(dir, true); }
+
+        // O balão.
+        if (Application.Current == null) _ = new Application();
+        static void Pump() => System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        static InboxItem From(string who, Task<ImageSource?>? photo) => new() { Source = "WhatsApp", Title = who, Reply = who, Text = "Oi", Photo = photo };
+        var before = System.Threading.SynchronizationContext.Current;
+        System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+        try
+        {
+            var card = new ChatCard();
+            var face = Demo.Portrait();
+            card.Say(From("Marina", null));
+            Check("sem foto, as iniciais", !card.HasPhoto);
+            card.Say(From("Marina", Task.FromResult<ImageSource?>(face)));
+            Check("com foto, ela entra no lugar", card.HasPhoto);
+            var late = new TaskCompletionSource<ImageSource?>();
+            card.Say(From("Marina", late.Task));
+            Check("outra mensagem da mesma pessoa mantém a foto", card.HasPhoto);
+            card.Say(From("Bruno", new TaskCompletionSource<ImageSource?>().Task));
+            Check("outra pessoa não herda a foto", !card.HasPhoto);
+            late.SetResult(face); Pump();
+            Check("foto atrasada de um aviso anterior não entra", !card.HasPhoto);
+            var slow = new TaskCompletionSource<ImageSource?>();
+            card.Say(From("Ana", slow.Task));
+            slow.SetResult(face); Pump();
+            Check("foto que chega depois entra no balão aberto", card.HasPhoto);
+            card.Say(From("Caio", Task.FromResult<ImageSource?>(null)));
+            Check("quem não tem foto fica com as iniciais", !card.HasPhoto);
+        }
+        finally { System.Threading.SynchronizationContext.SetSynchronizationContext(before); }
+    }
+
+    [DllImport("winsqlite3.dll")] static extern int sqlite3_open(byte[] path, out IntPtr db);
+    [DllImport("winsqlite3.dll")] static extern int sqlite3_exec(IntPtr db, byte[] sql, IntPtr each, IntPtr state, IntPtr error);
+    [DllImport("winsqlite3.dll")] static extern int sqlite3_close(IntPtr db);
 
     static void ReplyTests()
     {

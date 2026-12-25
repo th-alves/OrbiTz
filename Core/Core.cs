@@ -1052,6 +1052,8 @@ public class InboxItem
     public string Action { get; set; } = "";
     /// <summary>Com quem é a conversa do WhatsApp que dá para responder pela ilha; vazio = aviso comum. Vale mesmo com o conteúdo oculto.</summary>
     public string Reply { get; set; } = "";
+    /// <summary>A foto de quem escreveu, que chega depois do aviso; null (ou resultado null) = o balão fica com as iniciais.</summary>
+    public Task<ImageSource?>? Photo { get; set; }
     /// <summary>Aviso de exemplo: responder a ele não envia nada.</summary>
     public bool Sample { get; set; }
 }
@@ -1095,13 +1097,13 @@ public static class Hub
         HeldChanged?.Invoke();
     }
 
-    public static void Notify(string source, string title, string text, bool important = false, bool banner = true, bool bypassDnd = false, string reply = "")
+    public static void Notify(string source, string title, string text, bool important = false, bool banner = true, bool bypassDnd = false, string reply = "", Task<ImageSource?>? photo = null)
     {
         try
         {
             Application.Current.Dispatcher.Invoke(() =>
             {
-                var it = new InboxItem { Source = source, Title = title, Text = text, Important = important, Reply = reply, Action = source == "Atualização" && (title.StartsWith("Nova versão", StringComparison.Ordinal) || title.StartsWith("Voltando", StringComparison.Ordinal)) ? "update" : "" };
+                var it = new InboxItem { Source = source, Title = title, Text = text, Important = important, Reply = reply, Photo = photo, Action = source == "Atualização" && (title.StartsWith("Nova versão", StringComparison.Ordinal) || title.StartsWith("Voltando", StringComparison.Ordinal)) ? "update" : "" };
                 Inbox.Insert(0, it);
                 while (Inbox.Count > 200) Inbox.RemoveAt(Inbox.Count - 1);
                 if (!banner || !Settings.Current.BannerEnabled) return;

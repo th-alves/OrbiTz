@@ -1662,6 +1662,13 @@ public partial class App : Application
         Reply("não achou", ReplyStage.Failed, said, "Não achei Marina Costa na busca do WhatsApp. Nada foi enviado.", app: true);
         Reply("falhou", ReplyStage.Failed, said, "Não consegui enviar. O WhatsApp não mostrou a tela de envio. Nada foi enviado.");
         Shot.ContactSheet(replies, Path.Combine(dir, "balao-resposta.png"), 560, 3, Colors.White);
+        // Com a foto de quem escreveu, no lugar das iniciais (a foto é um desenho).
+        replies.Clear();
+        var plain = Demo.Message;
+        InboxItem With(Task<ImageSource?>? photo) => new() { Source = plain.Source, Title = plain.Title, Text = plain.Text, Reply = plain.Reply, Sample = true, Photo = photo };
+        win.ShotBanner(plain, 1.7); replies.Add((Take(), "sem foto"));
+        win.ShotBanner(With(Task.FromResult<ImageSource?>(Demo.Portrait())), 1.7); replies.Add((Take(), "com foto"));
+        Shot.ContactSheet(replies, Path.Combine(dir, "balao-foto.png"), 560, 2, Colors.White);
         // E o movimento, quadro a quadro.
         replies.Clear(); tall = 200;
         foreach (double t in new[] { .02, .08, .16, .26, .38, .44, .5, .56, .64, .74, .8, .86, .9, .94, 1, 1.1 })

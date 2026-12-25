@@ -90,6 +90,22 @@ static class Demo
     };
     /// <summary>A mensagem de exemplo do WhatsApp, que dá para responder sem enviar nada.</summary>
     public static InboxItem Message => Notices.First(n => n.Sample);
+    /// <summary>Um retrato desenhado, para as fotos do balão: não é de ninguém.</summary>
+    public static ImageSource Portrait()
+    {
+        static Brush Of(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
+        var all = new DrawingGroup { ClipGeometry = new RectangleGeometry(new Rect(0, 0, 96, 96)) };
+        void Add(string hex, Geometry shape) => all.Children.Add(new GeometryDrawing(Of(hex), null, shape));
+        Add("#F2B36B", new RectangleGeometry(new Rect(0, 0, 96, 96)));
+        Add("#4A2C2A", new EllipseGeometry(new Point(48, 44), 25, 29));
+        Add("#2F7F86", new EllipseGeometry(new Point(48, 98), 35, 26));
+        Add("#C98A64", new RectangleGeometry(new Rect(41, 56, 14, 20), 6, 6));
+        Add("#DDA07A", new EllipseGeometry(new Point(48, 45), 17, 20));
+        Add("#4A2C2A", new EllipseGeometry(new Point(43, 28), 21, 10));
+        var image = new DrawingImage(all);
+        image.Freeze();
+        return image;
+    }
     public static int NoticeCount => Notices.Length;
     /// <summary>Avisos de exemplo para fotografar o balão.</summary>
     public static InboxItem Notice(int i) => Notices[i % Notices.Length];

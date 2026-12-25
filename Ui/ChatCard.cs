@@ -27,6 +27,10 @@ internal sealed class ChatCard : Panel, IFrameSink
     readonly TextBlock _name = K.T("", 13, K.Fg, true), _text = K.T("", 13), _no = K.T("Não", 13, K.Fg, true), _yes = K.T("Sim, responder", 13, K.Ink, true), _note = K.T("", 12, K.Dim), _ruler = K.T("", 13);
     readonly Grid _face = new() { Width = Face, Height = Face, IsHitTestVisible = false, RenderTransformOrigin = new Point(.5, .5) };
     readonly Border _photo = new() { CornerRadius = new CornerRadius(Face / 2) };
+    Task<ImageSource?>? _coming;        // a foto que se espera agora: a de um aviso anterior não entra
+    (string Who, ImageSource Photo)? _shown;
+    /// <summary>O retrato mostra a foto, e não as iniciais.</summary>
+    internal bool HasPhoto => _shown != null;
     readonly ScaleTransform _pop = new(1, 1);
     readonly TranslateTransform _fly = new(), _nameShift = new();
     readonly IconHost _plane = Ico.Make("send", 15, K.Ink, 2), _again = Ico.Make("refresh", 15, K.Ink, 2);
@@ -139,6 +143,8 @@ internal sealed class ChatCard : Panel, IFrameSink
     /// <summary>Quem escreveu e o quê. Pode mudar com a resposta aberta: o que está sendo escrito fica.</summary>
     public void Say(InboxItem it)
     {
+        var last = _shown;
+        _shown = null;
         _name.Text = it.Title;
         _text.Text = it.Text.Length > 0 ? it.Text : "Nova mensagem";
         int pick = it.Title.Aggregate(0, (sum, c) => (sum * 31 + c) & 0xFFFFFF) % Faces.Length;
@@ -149,7 +155,49 @@ internal sealed class ChatCard : Panel, IFrameSink
         face.HorizontalAlignment = HorizontalAlignment.Center; face.VerticalAlignment = VerticalAlignment.Center;
         face.Margin = new Thickness(0, 0, 2, 3);        // o símbolo ocupa o canto de baixo
         _photo.Child = face;
+        _coming = it.Photo;
+        if (_coming is { IsCompletedSuccessfully: true, Result: { } ready }) Portrayed(ready, false);
+        else if (_coming is { IsCompleted: false })
+        {
+            // Outra mensagem da mesma pessoa: a foto dela fica enquanto a nova não chega, sem piscar as iniciais.
+            if (last is { } same && same.Who == it.Title) Portrayed(same.Photo, false);
+            Await(_coming);
+        }
         InvalidateMeasure(); InvalidateArrange(); InvalidateVisual();
+    }
+
+    async void Await(Task<ImageSource?> coming)
+    {
+        try
+        {
+            if (await coming is not { } photo || coming != _coming) return;
+            if (HasPhoto) { Portrayed(photo, false); return; }
+            Portrayed(photo, true);
+            await Task.Delay(500);
+            if (coming == _coming) Portrayed(photo, false);
+        }
+        catch (Exception e) { Log.Write(e); }
+    }
+
+    /// <summary>A foto no lugar das iniciais. Quando chega com o balão já aberto, aparece aos poucos por cima delas.</summary>
+    void Portrayed(ImageSource photo, bool live)
+    {
+        _shown = (_name.Text, photo);
+        var over = new Border { CornerRadius = _photo.CornerRadius, Background = Fixed(new ImageBrush(photo) { Stretch = Stretch.UniformToFill }) };
+        if (!live || !Settings.Current.Animate)
+        {
+            _photo.Child = over;
+            _photo.Background = null;       // a cor das iniciais vazaria na borda
+            return;
+        }
+        var letters = _photo.Child;
+        _photo.Child = null;
+        var both = new Grid();
+        if (letters != null) both.Children.Add(letters);
+        both.Children.Add(over);
+        _photo.Child = both;
+        MotionEngine.Jump(over, OpacityProperty, 0);
+        MotionEngine.To(over, OpacityProperty, 1, Tz.Springs.Fade);
     }
 
     /// <summary>Muda de ponto. <paramref name="live"/> falso = estado final na hora.</summary>

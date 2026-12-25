@@ -1114,3 +1114,10 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Cursor:** começo e fim. Não há hook de permissão nele.
 - ✅ **Corrigido:** o Cursor também roda os hooks do Claude Code, e a ilha anunciava o agente errado. Um aviso de trabalho vencido também não vira mais "Agente concluiu a atividade".
 - ⚠️ **Não verificado:** um pedido de verdade no Codex conectado; nada foi testado no Cursor, que não está instalado aqui (só a documentação e as linhas de comando).
+
+## Etapa 127 — A foto de quem escreveu no WhatsApp (4.11.0)
+
+- ✅ **Foto no balão:** entra no lugar das iniciais, com o símbolo do WhatsApp. O leitor de avisos do Windows só dá os textos; o endereço da foto vem do banco local de avisos (`wpndatabase.db`), pelo número do aviso (`Services/ToastPhoto.cs`).
+- ✅ **Sem atrasar o aviso:** o balão abre na hora e a foto aparece quando chega. Sem foto, com o conteúdo oculto, ou se o Windows mudar o formato do banco, ficam as iniciais.
+- ✅ **Verificado:** testes, `balao-foto.png`, um aviso próprio (mesmo número no leitor e no banco) e dois endereços reais de foto do WhatsApp, que responderam.
+- ⚠️ **Não verificado:** uma mensagem real chegando com a ilha nova aberta, nem a foto em grupos.
