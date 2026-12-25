@@ -743,6 +743,8 @@ public partial class App : Application
             if (Array.IndexOf(args, "--orb-ai") is >= 0 and var oa && oa + 1 < args.Length && Settings.Ephemeral) Settings.Current.OrbAi = args[oa + 1];
             // --pick-agent claude|codex|cursor: o agente escolhido em Integrações.
             if (Array.IndexOf(args, "--pick-agent") is >= 0 and var pa && pa + 1 < args.Length) SettingsPage.ShotAgent = args[pa + 1];
+            // --pick-version 4.12.0: essa versão aberta em Novidades.
+            if (Array.IndexOf(args, "--pick-version") is >= 0 and var pv && pv + 1 < args.Length) SettingsPage.ShotVersion = args[pv + 1];
             int ti = Array.IndexOf(args, "--tab");
             string tab = ti >= 0 && ti + 1 < args.Length ? args[ti + 1] : "0";
             int qi = Array.IndexOf(args, "--search");

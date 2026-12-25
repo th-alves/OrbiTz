@@ -25,6 +25,19 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
+        new("4.13.1", new(2026, 12, 25), "Novidades sem lista comprida", new[]
+        {
+            "Em Novidades, um seletor mostra todas as versões. Escolha uma e toque em Ver."
+        }, Array.Empty<string>())
+        {
+            Lead = "Escolha uma versão e veja o que mudou nela, sem rolar uma lista.",
+            Highlights = new Highlight[]
+            {
+                new("sparkle", "sky", "Todas as versões num seletor", "Escolha, toque em Ver e o que mudou abre embaixo.", "novidades/O que mudou em uma versão", "Experimentar"),
+                new("monitor", "accent", "Fora das gravações", "Ligue a opção e, numa chamada ou transmissão, só você vê a ilha.", "privacidade/Esconder a ilha em gravações", "Ver a opção"),
+                new("lock", "violet", "Atualização com assinatura", "Só entra uma versão que saiu daqui.")
+            }
+        },
         new("4.13.0", new(2026, 12, 25), "Mais segura por dentro", new[]
         {
             "Esconda a ilha de prints, gravações, chamadas e acesso remoto.",

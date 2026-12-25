@@ -4808,6 +4808,24 @@ static partial class Program
             Check("os destaques que apontam para um ajuste o encontram", Changelog.All.SelectMany(r => r.Highlights).Where(h => h.Go.Contains('/'))
                 .All(h => index.Any(e => e.Page == h.Go.Split('/')[0] && e.Title == h.Go.Split('/')[1])));
             Check("índice sem duplicata", repeated.Count == 0, string.Join(", ", repeated));
+            window.SelectPageForShot("novidades");
+            window.UpdateLayout();
+            Pump();
+            static IEnumerable<T> Inside<T>(DependencyObject node) where T : DependencyObject =>
+                Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(node)).Select(i => VisualTreeHelper.GetChild(node, i)).SelectMany(c => (c is T hit ? new[] { hit } : Array.Empty<T>()).Concat(Inside<T>(c)));
+            Button? See(string verb) => Inside<Button>(window).FirstOrDefault(b => b.IsVisible && System.Windows.Automation.AutomationProperties.GetName(b).StartsWith(verb + " versão"));
+            bool Shows(Release r) => Inside<TextBlock>(window).Any(t => t.IsVisible && t.Text == r.News[0]);
+            void Click(Button b) { b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); window.UpdateLayout(); }
+            var picker = Inside<Dropdown>(window).Single();
+            Check("Novidades: sem escolha, não há Ver", picker.Selected == -1 && See("Ver") == null);
+            picker.Choose(2); window.UpdateLayout();
+            Check("Novidades: escolher mostra o Ver, ainda fechado", See("Ver") != null && !Shows(Changelog.All[2]));
+            Click(See("Ver")!);
+            Check("Novidades: Ver abre o que mudou na versão escolhida", Shows(Changelog.All[2]) && See("Fechar") != null);
+            picker.Choose(3); window.UpdateLayout();
+            Check("Novidades: com uma aberta, escolher outra troca o conteúdo", Shows(Changelog.All[3]) && !Shows(Changelog.All[2]));
+            Click(See("Fechar")!);
+            Check("Novidades: Fechar esconde de novo", !Shows(Changelog.All[3]) && See("Ver") != null);
             Check("todo controle focável tem nome acessível", unnamed.Count == 0, string.Join(", ", unnamed.Distinct()));
 
             window.Close();

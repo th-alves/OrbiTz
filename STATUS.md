@@ -1154,3 +1154,10 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Esconder a ilha em gravações**, links de calendário cifrados, microfone e câmera fechados com o PC bloqueado, travas contra DLL de rede ou de baixa confiança.
 - ✅ **Verificado:** testes, harness e um ensaio de atualização com o selo (delta, pacote cheio, volta de versão e cinco ataques) numa cópia isolada, com servidor local.
 - ⚠️ **Não verificado:** a atualização pelo GitHub e pelo Setup, o `release.ps1` novo do começo ao fim, o CI com pacotes travados, e bloquear o PC com o microfone ou a câmera em uso.
+## Etapa 132 — Novidades com seletor (4.13.1)
+
+- ✅ **Um seletor no lugar da lista:** todas as versões num `Dropdown`. Escolher uma mostra o Ver ao lado; ele abre embaixo o que mudou e vira Fechar. Com uma aberta, escolher outra troca o conteúdo.
+- ✅ **`Dropdown.Hint`:** o que aparece enquanto nada foi escolhido.
+- ✅ **Verificado:** testes e `--shot shots --settings --tab novidades --pick-version 4.12.0`.
+- ✅ **Da etapa 131:** o `release.ps1` novo publicou a 4.13.0 do começo ao fim, o CI passou com os pacotes travados e os arquivos públicos bateram com o selo.
+- ⚠️ **Não verificado:** a atualização 4.13.0 → 4.13.1 no app instalado, a primeira conferida pelo selo.

@@ -2,7 +2,7 @@ using System.Windows.Automation;
 
 namespace TzOrbity;
 
-/// <summary>Novidades: a versão atual em destaque, com cartões que levam ao que é novo; as antigas ficam fechadas.</summary>
+/// <summary>Novidades: a versão atual em destaque, com cartões que levam ao que é novo; as outras ficam num seletor.</summary>
 sealed partial class SettingsPage
 {
     /// <summary>Um bloco sem o cartão das linhas de ajuste.</summary>
@@ -41,38 +41,48 @@ sealed partial class SettingsPage
         if (now.Fixes.Length > 0) lists.Children.Add(SettingsCards.Checklist("Corrigido", "check", K.Sky, now.Fixes));
         if (lists.Children.Count > 0) Block("", lists);
 
-        var older = Section("Outras versões");
-        foreach (var release in Changelog.All.Where(r => r != now)) Folded(older, release);
-        Row(older, "Histórico completo", "Todas as versões publicadas, na página do projeto.",
+        var versions = Section("Versões");
+        Versions(versions);
+        Row(versions, "Histórico completo", "Todas as versões publicadas, na página do projeto.",
             SettingsUi.MakeButton("Abrir página", () => OpenShell(UpdateService.RepoUrl + "/releases")), "changelog novidades correções o que mudou versão notas lançamento");
     }
 
-    /// <summary>Uma versão numa linha; abre ao clicar. Só então a lista é montada.</summary>
-    void Folded(SettingsSection section, Release release)
+    internal static string? ShotVersion;   // harness (--pick-version)
+
+    /// <summary>Todas as versões num seletor. Escolher uma mostra o Ver; ele abre embaixo o que mudou nela.</summary>
+    void Versions(SettingsSection section)
     {
-        string name = release.Date == null ? release.Version : "Versão " + release.Version;
-        SettingsRow row = null!;
+        var all = Changelog.All;
+        var pick = new Dropdown("Versão para ver") { Width = 200, VerticalAlignment = VerticalAlignment.Center, Hint = "Escolha uma versão" };
+        pick.SetItems(all.Select(r => r.Version + (r == Changelog.Latest ? " (atual)" : "")).ToArray(), -1, true);
+        var details = new StackPanel { Visibility = Visibility.Collapsed };
         Button open = null!;
-        StackPanel? list = null;
-        open = SettingsUi.MakeButton("Ver", Toggle);
-        AutomationProperties.SetName(open, "Ver " + name);
-        // Fora da busca: procurar "brilho" deve achar o ajuste, não uma nota antiga.
-        row = Row(section, name, release.Date is { } date ? $"{release.Title}  ·  {Day(date)}" : release.Title, open, index: false);
-        row.Activate = Toggle;
-        void Toggle()
+        open = SettingsUi.MakeButton("Ver", () => Show(details.Visibility != Visibility.Visible));
+        open.Margin = new Thickness(8, 0, 0, 0);
+        open.Visibility = Visibility.Collapsed;
+        var choice = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        choice.Children.Add(pick);
+        choice.Children.Add(open);
+        var row = Row(section, "O que mudou em uma versão", "Escolha uma versão e toque em Ver.", choice, "changelog novidades correções versão antiga anterior");
+        row.Below(details);
+
+        pick.Picked += i =>
         {
-            if (list == null)
-            {
-                list = SettingsCards.Lines("plus", K.Accent, release.News);
-                if (release.Fixes.Length > 0) list.Children.Add(SettingsCards.Lines("check", K.Sky, release.Fixes));
-                list.Visibility = Visibility.Collapsed;
-                row.Below(list);
-            }
-            bool show = list.Visibility != Visibility.Visible;
-            list.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            SettingsUi.SetLabel(open, show ? "Fechar" : "Ver");
-            AutomationProperties.SetName(open, (show ? "Fechar " : "Ver ") + name);
+            var release = all[i];
+            row.SetHelp(release.Date is { } date ? $"{release.Title}  ·  {Day(date)}" : release.Title);
+            details.Children.Clear();
+            details.Children.Add(SettingsCards.Lines("plus", K.Accent, release.News));
+            if (release.Fixes.Length > 0) details.Children.Add(SettingsCards.Lines("check", K.Sky, release.Fixes));
+            open.Visibility = Visibility.Visible;
+            Show(details.Visibility == Visibility.Visible);   // aberta, já troca para a versão escolhida
+        };
+        void Show(bool on)
+        {
+            details.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            SettingsUi.SetLabel(open, on ? "Fechar" : "Ver");
+            AutomationProperties.SetName(open, (on ? "Fechar versão " : "Ver versão ") + all[pick.Selected].Version);
         }
+        if (Array.FindIndex(all, r => r.Version == ShotVersion) is >= 0 and var shot) { pick.Choose(shot); Show(true); }
     }
 
     /// <summary>Leva a uma novidade: uma página daqui, ou um lugar da ilha.</summary>

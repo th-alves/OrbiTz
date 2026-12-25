@@ -1119,6 +1119,9 @@ public sealed class Dropdown : Border
     public event Action<int>? Picked;
     public int Selected => _sel;
 
+    /// <summary>O que aparece enquanto nada foi escolhido. Só com ele a seleção pode ser -1.</summary>
+    public string? Hint { get; init; }
+
     /// <summary>Dica exibida quando o seletor está desabilitado (ex.: câmera desligada).</summary>
     public string? DisabledHint { get; set; }
 
@@ -1179,7 +1182,7 @@ public sealed class Dropdown : Border
         ToolTip = enabled ? null : DisabledHint;
         KeyboardNavigation.SetIsTabStop(this, enabled);
         if (!enabled) Close();
-        _sel = Math.Clamp(selected, 0, Math.Max(0, _items.Length - 1));
+        _sel = Math.Clamp(selected, Hint == null ? 0 : -1, Math.Max(0, _items.Length - 1));
         Sync();
     }
 
@@ -1218,8 +1221,9 @@ public sealed class Dropdown : Border
 
     void Sync()
     {
-        string label = _items.Length == 0 ? "" : _items[_sel];
+        string label = _items.Length == 0 ? "" : _sel < 0 ? Hint! : _items[_sel];
         _value.Text = label;
+        _value.Foreground = _sel < 0 ? K.Dim : K.Fg;
         AutomationProperties.SetName(this, _name + ": " + label);
         for (int i = 0; i < _itemRows.Count; i++)
         {
@@ -1245,14 +1249,16 @@ public sealed class Dropdown : Border
         if (_items.Length == 0) return;
         _panel.Width = Math.Max(180, ActualWidth);
         _popup.IsOpen = true;
-        if (_sel < _itemRows.Count) _itemRows[_sel].Row.Focus();
+        if (Math.Max(0, _sel) is var at && at < _itemRows.Count) _itemRows[at].Row.Focus();
     }
 
     void Move(int d)
     {
         if (_items.Length == 0) return;
-        Pick((_sel + d + _items.Length) % _items.Length);
+        Pick(_sel < 0 ? 0 : (_sel + d + _items.Length) % _items.Length);
     }
+
+    internal void Choose(int i) => Pick(i);
 
     void Pick(int i)
     {

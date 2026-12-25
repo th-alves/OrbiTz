@@ -138,7 +138,7 @@ commit desse arquivo. Daí em diante o `release.ps1` assina sozinho e se recusa 
 - O app recusa uma versão sem selo e diz isso em Configurações → Atualizações. Um Release publicado à mão precisa do `selo.win.json`.
 
 ## Pendências conhecidas
-- As tags remotas acompanham o `<Version>` do `TzOrbity.csproj` (hoje `4.13.0`). Um clone local pode ficar para trás porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
+- As tags remotas acompanham o `<Version>` do `TzOrbity.csproj` (hoje `4.13.1`). Um clone local pode ficar para trás porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
 - Falta o teste real de instalação/atualização/rollback da linha 4.x numa máquina limpa (ver seção 5).
 - O instalador e o executável não são assinados (ver `docs/SEGURANCA.md`); o SmartScreen mostra "editor desconhecido".
 
