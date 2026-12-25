@@ -1185,3 +1185,15 @@ Relato de um usuário em 25/12/2026: "enviar mensagem", "enviar mensagem no what
 - ✅ **Palpite (`OrbService.GuessAsync`):** mensagem mal ouvida pergunta para quem; outro pedido incerto pergunta "Foi isto?" e só vale com "sim" ou repetido. Nada incerto é executado sozinho.
 - ✅ **Sobreposição:** chamado no meio de uma resposta do WhatsApp, o Orb aparecia por cima da caixa. Ela agora sai, o rascunho fica guardado e o teclado volta.
 - ⚠️ **Não verificado:** o acerto com voz de verdade. O reconhecedor do Windows só aceita microfone; use `--voice leitura`, que agora inclui as frases do relato.
+
+## Etapa 136 — O Enviar do WhatsApp (4.14.1)
+
+Relato de 25/12/2026: na 4.14.0 o Orb entende a voz, mas o texto fica escrito no WhatsApp sem ser enviado. No PC do dono do app o mesmo caminho funciona; o registro do outro PC não foi visto, então a causa exata lá não está confirmada. Corrigido tudo o que levava a esse resultado:
+
+- ✅ **Uma tentativa só (`WhatsAppSearch.DeliverAsync`):** se o texto chegava antes de o microfone virar Enviar, a ilha desistia ou apertava o microfone. Agora espera, nunca aperta o microfone e repete o toque perdido.
+- ✅ **Pouco tempo:** a conversa tinha 10 s para abrir; agora 25 s.
+- ✅ **Campo sem nome (`Whose`):** "Digite uma mensagem", sem o nome, nunca era aceito. Vale se o texto surgiu depois de marcada uma única pessoa; com o nome de outra, nunca.
+- ✅ **Pelo número (`ToNumberAsync`):** só abria a conversa com o texto. Agora também envia.
+- ✅ **Coberto por outras janelas:** sem resposta em 5 s, o WhatsApp aparece, sem tomar o teclado, e volta para trás depois de enviar.
+- ✅ **Registro:** diz em que ponto parou, sem nomes nem texto.
+- ✅ **Verificado:** 12 conversas de mentira lidas pela mesma via (`Tests/WhatsAppSendTests.cs`).

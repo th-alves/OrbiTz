@@ -149,6 +149,14 @@ public static class WhatsApp
     internal static Func<string, string?, string, Action, CancellationToken, Task<WhatsAppFound>> Search = (find, exact, text, open, token) =>
         Settings.Ephemeral ? Task.FromResult(new WhatsAppFound(WhatsAppPick.Unseen, Array.Empty<string>())) : WhatsAppSearch.RunAsync(find, exact, text, open, token);
 
+    /// <summary>Abre a conversa pelo número e envia; o runner troca por um de mentira, e nas ferramentas só o link é aberto.</summary>
+    internal static Func<string, Action, CancellationToken, Task<bool>> ToNumber = (text, open, token) =>
+    {
+        if (!Settings.Ephemeral) return WhatsAppSearch.ToNumberAsync(text, open, token);
+        open();
+        return Task.FromResult(false);
+    };
+
     /// <summary>O número de quem só tem um contato possível guardado, ou o próprio nome quando ele é um número (quem não está na agenda).</summary>
     static string? NumberOf(string who) => Find(Svc.Contacts.Items, who) is [var saved] ? Phone(saved.Phone) : Phone(who);
 
@@ -172,7 +180,12 @@ public static class WhatsApp
             if (found.Pick == WhatsAppPick.Sent && exact == null) Svc.Contacts.Remember(who);
             if (found.Pick is WhatsAppPick.None or WhatsAppPick.Several && exact == null && NumberOf(who) is { } phone && Link(phone, text) is { } chat)
             {
-                Launch(chat);
+                // O número é de quem a pessoa disse: não há dúvida de quem recebe.
+                if (await ToNumber(text, () => Launch(chat), token))
+                {
+                    if (Phone(who) == null) Svc.Contacts.Remember(who);
+                    return (none with { Pick = WhatsAppPick.Sent, Name = who }, "Mensagem enviada para " + Short(who, 40), $"Enviei \"{Short(text, 120)}\" para {Short(who, 40)}.");
+                }
                 return (none with { Pick = WhatsAppPick.Opened }, $"Conversa com {who} aberta", "O texto está pronto: falta você apertar Enviar.");
             }
             return found.Pick switch
@@ -181,10 +194,12 @@ public static class WhatsApp
                 WhatsAppPick.Several => (found, $"Qual {who}?", "Achei mais de um no WhatsApp. Escolha na ilha."),
                 WhatsAppPick.None => (found, $"Não achei {who} no WhatsApp", "Escreva o nome como está lá."),
                 WhatsAppPick.Cancelled => (found, "Envio cancelado", "Nada foi enviado."),
+                WhatsAppPick.Opened => (found, $"Conversa com {name} aberta", "O texto está pronto: falta você apertar Enviar."),
                 WhatsAppPick.Unsure => (found, "A mensagem pode não ter ido", $"Confira a conversa com {name}: o texto pode ter ficado no campo."),
                 _ => (found, "Não consegui enviar", "O WhatsApp não mostrou a tela de envio. Nada foi enviado.")
             };
         }
+        catch (OperationCanceledException) { return (none with { Pick = WhatsAppPick.Cancelled }, "Envio cancelado", "Nada foi enviado."); }
         catch (Exception e)
         {
             // Nunca a exceção inteira: a do Process.Start traz o link, com o texto e o número.

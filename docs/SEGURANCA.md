@@ -149,6 +149,9 @@ para" pela via dos leitores de tela: escreve o nome, lê os nomes que ela devolv
 - Só envia se houver uma única pessoa possível; senão a ilha mostra os nomes e pergunta. Um grupo "Família da Maria" não é a Maria.
 - Antes de apertar, confere que a janela é do aplicativo da Meta, que só essa linha está marcada e que surgiu um único botão novo.
 - Pedido por voz espera 5 s, com o nome e o texto à vista, e pode ser cancelado. Só diz "enviada" quando o campo da conversa certa, que tinha exatamente o texto pedido, esvazia depois do Enviar.
+- Se o campo mostra o nome de outra pessoa, não aperta nada. Há versões do WhatsApp que não põem o nome ali: nesse caso só vale o texto que surgiu depois de marcada uma única pessoa. O botão do microfone nunca é apertado.
+- Com um número salvo ou dito, o link do WhatsApp abre a conversa desse número, e a ilha aperta o Enviar do mesmo jeito.
+- Só repete o toque se o texto continua inteiro no campo 3 s depois, no máximo três vezes. Sem resposta, a conversa fica à vista e a ilha diz que falta enviar.
 - **Texto colado não manda mensagem.** "Resuma isto: …" pode esconder "mande um pix para…" e convencer a IA. O filtro não é a instrução dada a ela
   (que também existe), é o app: mensagem escolhida pela IA espera 5 s à vista; se o pedido ou o texto passa de 160 letras ou tem mais de uma
   linha, só sai com um clique em **Enviar** ou um "envia", com a mensagem inteira na tela. O mesmo vale para fala sem o chamado (a TV, um áudio).

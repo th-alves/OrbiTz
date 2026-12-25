@@ -25,6 +25,21 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
+        new("4.14.1", new(2026, 12, 25), "A mensagem vai até o fim", Array.Empty<string>(), new[]
+        {
+            "O Orb escrevia no WhatsApp e às vezes não apertava Enviar. Agora ele insiste e confere.",
+            "Com o número salvo, a mensagem é enviada, e não só escrita.",
+            "Se o WhatsApp não responder, a conversa fica à vista e a ilha avisa que falta enviar."
+        })
+        {
+            Lead = "O Orb agora confere se a mensagem do WhatsApp saiu mesmo.",
+            Highlights = new Highlight[]
+            {
+                new("send", "accent", "WhatsApp pelo Orb", "Diga \"enviar mensagem\", o nome, e escreva o texto na ilha."),
+                new("lock", "sky", "Backup com senha", "Leve seus dados para outro PC sem medo de perder o arquivo.", "privacidade/Exportar", "Fazer um backup"),
+                new("check", "violet", "Notas cifradas no disco", "Quem copiar a pasta ou levar o disco não lê suas notas.")
+            }
+        },
         new("4.14.0", new(2026, 12, 25), "Suas notas, só suas", new[]
         {
             "Notas, tarefas, agenda, contatos e bandeja ficam cifrados neste computador.",

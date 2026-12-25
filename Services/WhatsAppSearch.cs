@@ -9,7 +9,7 @@ public enum WhatsAppPick
     Sent,
     /// <summary>Mais de um resultado: a pessoa precisa dizer quem é.</summary>
     Several,
-    /// <summary>Não foi enviada, mas a conversa pelo número abriu com o texto pronto.</summary>
+    /// <summary>Não foi enviada, mas a conversa certa está aberta com o texto pronto.</summary>
     Opened,
     /// <summary>Ninguém com esse nome.</summary>
     None,
@@ -37,7 +37,9 @@ static class WhatsAppSearch
     /// <summary>Encerrado, o WhatsApp ainda carrega a página e as conversas antes de atender o link.</summary>
     static readonly TimeSpan ColdLimit = TimeSpan.FromSeconds(50);
     const int Insist = 5000;        // página pronta há este tempo (ms) e nada da tela: o link se perdeu na abertura
-    static readonly TimeSpan OpenLimit = TimeSpan.FromSeconds(20), FindLimit = TimeSpan.FromSeconds(4), ChatLimit = TimeSpan.FromSeconds(10), SendLimit = TimeSpan.FromSeconds(6);
+    static readonly TimeSpan OpenLimit = TimeSpan.FromSeconds(20), FindLimit = TimeSpan.FromSeconds(4), ChatLimit = TimeSpan.FromSeconds(25);
+    /// <summary>Tempos do último passo, em ms. O runner encurta.</summary>
+    internal static int SendLimit = 14000, Again = 3000, Settle = 600, Uncover = 5000;
     static readonly SemaphoreSlim Turn = new(1, 1);
 
     /// <param name="find">O que escrever na busca.</param>
@@ -51,15 +53,40 @@ static class WhatsAppSearch
         try { await Turn.WaitAsync(token); } catch (OperationCanceledException) { return new WhatsAppFound(WhatsAppPick.Cancelled, Array.Empty<string>()); }
         var back = new Backstage();
         var ours = new Holder();
-        try { return await Run(find, exact, text, open, ours, press, token); }
+        bool stay = false;
+        try
+        {
+            var found = await Run(find, exact, text, open, ours, press, back, token);
+            stay = found.Pick == WhatsAppPick.Opened;       // falta só o Enviar: a conversa fica à vista
+            return found;
+        }
         catch (OperationCanceledException) { Close(ours.Dialog); return new WhatsAppFound(WhatsAppPick.Cancelled, Array.Empty<string>()); }
-        finally { await back.LeaveAsync(); Turn.Release(); }
+        finally { await back.LeaveAsync(stay); Turn.Release(); }
+    });
+
+    /// <summary>
+    /// Envia para um número: o link já abre a conversa certa, com o texto. false = não se confirmou, e ela fica à vista para a
+    /// pessoa apertar Enviar.
+    /// </summary>
+    public static Task<bool> ToNumberAsync(string text, Action open, CancellationToken token) => Task.Run(async () =>
+    {
+        await Turn.WaitAsync(token);
+        var back = new Backstage();
+        bool sent = false;
+        try
+        {
+            bool stale = Stale(Root, text), cold = !WhatsApp.Running();
+            open();
+            sent = await DeliverAsync(Root, null, text, stale, cold ? ColdLimit : ChatLimit, back.Uncover, token) == Handed.Sent;
+            return sent;
+        }
+        finally { await back.LeaveAsync(!sent); Turn.Release(); }
     });
 
     /// <summary>A tela que este pedido abriu: só ela pode ser fechada daqui.</summary>
     sealed class Holder { public AutomationElement? Dialog; }
 
-    static async Task<WhatsAppFound> Run(string find, string? exact, string text, Action open, Holder ours, bool press, CancellationToken token)
+    static async Task<WhatsAppFound> Run(string find, string? exact, string text, Action open, Holder ours, bool press, Backstage back, CancellationToken token)
     {
         static WhatsAppFound Only(WhatsAppPick pick) => new(pick, Array.Empty<string>());
         // Onde parou, sem nomes nem texto: é o que ajuda quando o WhatsApp mudar.
@@ -70,6 +97,7 @@ static class WhatsAppSearch
         string? before = Try(() => Chooser()) is { } old ? Id(old.Box) : null;
         bool cold = !WhatsApp.Running(), again = false;
         long ready = 0;
+        bool stale = Stale(Root, text);
         open();
         (AutomationElement Dialog, AutomationElement Box)? found = null;
         for (long end = Environment.TickCount64 + (long)(cold ? ColdLimit : OpenLimit).TotalMilliseconds; found == null; await Task.Delay(100, token))
@@ -127,32 +155,109 @@ static class WhatsAppSearch
         if (!press) return GiveUp(new(WhatsAppPick.Sent, names, names[pick]));
 
         if (!Try(() => { ((InvokePattern)send.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); return true; })) return GiveUp(Lost("o botão da busca não respondeu"));
-        WhatsAppFound Unsure(string where) { Log.Write("whatsapp: " + where); return new(WhatsAppPick.Unsure, names, names[pick]); }
-        // A conversa abre com o texto no campo. Só vale a dessa pessoa, com esse texto. A tela da busca pode demorar a sumir.
-        AutomationElement? field = null;
-        for (long end = Environment.TickCount64 + (long)ChatLimit.TotalMilliseconds; field == null; await Task.Delay(100, CancellationToken.None))
+        // A conversa abre com o texto no campo. Daqui em diante cancelar não vale mais: o pedido já está nela.
+        return await DeliverAsync(Root, names[pick], text, stale, ChatLimit, back.Uncover, CancellationToken.None) switch
         {
-            if (Environment.TickCount64 > end)
-            {
-                if (Trace is { } trace) Try(() => { trace(Field(names[pick], null) is { } other ? Text(other) : null, text); return true; });
-                return Unsure("a conversa não abriu com o texto");
-            }
-            field = Try(() => Field(names[pick], text));
-        }
-        static int Lines(string s) => s.Split('\n', '\r').Count(l => l.Trim().Length > 0);
-        Joined = Try(() => Text(field)) is { } shown && Lines(shown) < Lines(text);
-        if (Joined) Log.Write("whatsapp: o campo juntou as linhas do texto");
-        if (!Try(() =>
-        {
-            if (SendButton(field) is not { } go || !Holds(field, text)) return false;
-            ((InvokePattern)go.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
-            return true;
-        })) return Unsure("o Enviar da conversa não respondeu");
-        // Enviar esvazia o campo: é a prova de que foi.
-        for (long end = Environment.TickCount64 + (long)SendLimit.TotalMilliseconds; Environment.TickCount64 < end; await Task.Delay(100, CancellationToken.None))
-            if (Try(() => Text(field).Trim().Length == 0 ? "vazio" : null) != null) return new(WhatsAppPick.Sent, names, names[pick]);
-        return Unsure("o campo da conversa não esvaziou");
+            Handed.Sent => new(WhatsAppPick.Sent, names, names[pick]),
+            Handed.Waiting => new(WhatsAppPick.Opened, names, names[pick]),
+            _ => new(WhatsAppPick.Unsure, names, names[pick])
+        };
     }
+
+    internal enum Handed
+    {
+        /// <summary>O campo esvaziou depois do Enviar.</summary>
+        Sent,
+        /// <summary>O texto continua no campo da conversa certa: não foi.</summary>
+        Waiting,
+        /// <summary>Não dá para saber.</summary>
+        Lost
+    }
+
+    /// <summary>
+    /// O último passo: acha o campo da conversa com o texto, aperta Enviar e espera ele esvaziar. Insiste, porque num PC lento o
+    /// texto chega antes do botão (no lugar dele ainda está o microfone) e o clique pode se perder.
+    /// </summary>
+    /// <param name="row">De quem é a conversa, como na lista; null = o link já levou ao número certo.</param>
+    /// <param name="stale">Este mesmo texto já estava num campo antes: ele aparecer não prova que a conversa é a deste pedido.</param>
+    /// <param name="uncover">Mostra o WhatsApp: coberto por outras janelas, ele pode parar de desenhar e de responder.</param>
+    internal static async Task<Handed> DeliverAsync(Func<AutomationElement?> page, string? row, string text, bool stale, TimeSpan open, Action uncover, CancellationToken token)
+    {
+        static int Lines(string s) => s.Split('\n', '\r').Count(l => l.Trim().Length > 0);
+        AutomationElement? field = null;
+        long began = Environment.TickCount64, end = began + (long)open.TotalMilliseconds, since = 0, last = 0;
+        int pressed = 0;
+        string label = "";
+        bool shown = false, button = false, full = false;
+        Joined = false;
+        for (; Environment.TickCount64 < end; await Task.Delay(100, CancellationToken.None))
+        {
+            if (pressed == 0) token.ThrowIfCancellationRequested();
+            long now = Environment.TickCount64;
+            if (!shown && now - (since > 0 ? since : began) > Uncover) { shown = true; uncover(); }
+            if (field == null)
+            {
+                // Depois do Enviar o campo pode ser refeito: vale o vazio com o mesmo rótulo.
+                if (pressed > 0 && Try(() => page() is { } root && Fields(root).Any(f => f.Current.Name == label && Text(f).Trim().Length == 0))) return Handed.Sent;
+                field = Try(() => page() is { } root ? Fields(root).FirstOrDefault(f => Holds(f, text) && Whose(f.Current.Name, row, stale)) : null);
+                if (field == null) continue;
+                label = Try(() => field.Current.Name) ?? "";
+                if (since == 0)
+                {
+                    since = now;
+                    end = now + SendLimit;
+                    Joined = Try(() => Text(field)) is { } said && Lines(said) < Lines(text);
+                    if (Joined) Log.Write("whatsapp: o campo juntou as linhas do texto");
+                }
+            }
+            // "vazio", "texto", "outro"; null = o campo sumiu.
+            string? state = Try(() => Text(field).Trim().Length == 0 ? "vazio" : Holds(field, text) ? "texto" : "outro");
+            full = state == "texto";
+            if (state == "vazio" && pressed > 0)
+            {
+                if (pressed > 1 || shown) Log.Write($"whatsapp: enviada no toque {pressed}{(shown ? ", com a janela à vista" : "")}");
+                return Handed.Sent;
+            }
+            if (state == null || state == "vazio") { field = null; continue; }
+            if (!full || pressed >= 3 || pressed > 0 && now - last < Again) continue;
+            var (go, known) = Try(() => SendButton(field));
+            if (go == null) continue;
+            button = true;
+            // Sem reconhecer o botão pelo nome, espera ele assentar: até ali pode ser o microfone.
+            if (!known && now - since < Settle) continue;
+            if (Try(() => { ((InvokePattern)go.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); return true; })) { pressed++; last = now; }
+        }
+        // Onde parou, sem nomes nem texto.
+        Log.Write("whatsapp: " + (since == 0 ? Try(() => Missing(page(), text)) ?? "a conversa não foi lida" : !button ? "o Enviar da conversa não apareceu"
+            : pressed == 0 ? "o Enviar da conversa não respondeu" : $"o campo da conversa não esvaziou, {pressed} toques"));
+        if (Trace is { } trace) Try(() => { trace(page() is { } root ? Fields(root).Select(Text).LastOrDefault() : null, text); return true; });
+        return full ? Handed.Waiting : Handed.Lost;
+    }
+
+    static string Missing(AutomationElement? page, string text)
+    {
+        if (page == null) return "a conversa não abriu: sem página";
+        var fields = Fields(page).ToList();
+        return fields.Any(f => Holds(f, text)) ? "o texto está no campo, mas ele não diz que é desta pessoa" : $"a conversa não abriu com o texto; {fields.Count} campo(s)";
+    }
+
+    /// <summary>
+    /// O campo é da conversa deste pedido? Pelo nome no rótulo. Há versões do WhatsApp que não põem o nome ali (só "Digite uma
+    /// mensagem") ou põem o número: então vale o texto ter surgido agora, depois de marcada uma única pessoa. Com o nome de
+    /// outra pessoa, nunca.
+    /// </summary>
+    internal static bool Whose(string label, string? row, bool stale) =>
+        row != null && Names(label, row) || !stale && (row == null || Nameless(label));
+
+    static bool Nameless(string label) => OrbGrammar.Plain(label) is "" or "digite uma mensagem" or "escreva uma mensagem" or "mensagem" or "digite uma mensagem aqui"
+        or "type a message" or "write a message" or "message" or "escribe un mensaje" or "escribe un mensaje aqui" or "mensaje"
+        || System.Text.RegularExpressions.Regex.IsMatch(label, @"\+?\d[\d\s().\-\u00A0\u2010-\u2015]{7,}\W*$");
+
+    /// <summary>Algum campo já tem este texto? Na dúvida, sim.</summary>
+    internal static bool Stale(Func<AutomationElement?> page, string text) => Try(() => page() is not { } root || !Fields(root).Any(f => Holds(f, text)) ? "não" : "sim") != "não";
+
+    static AutomationElement? Root() => Page() is { } page ? AutomationElement.FromHandle(page) : null;
+    static IEnumerable<AutomationElement> Fields(AutomationElement root) => root.FindAll(TreeScope.Descendants, Of(ControlType.Edit)).Cast<AutomationElement>();
 
     /// <summary>No último envio, o campo da conversa perdeu as quebras de linha: o que o modo de teste confere.</summary>
     internal static bool Joined { get; private set; }
@@ -181,16 +286,6 @@ static class WhatsAppSearch
         return want.Length == 0 ? new() : rows.Where(r => (OrbGrammar.Plain(r) + " ").StartsWith(want + " ", StringComparison.Ordinal)).OrderBy(r => r.Length).ToList();
     }
 
-    /// <summary>O campo da conversa desta pessoa, já com o texto. O nome dele termina com o da pessoa: "Digite uma mensagem para Maria".</summary>
-    /// <param name="text">null = com qualquer texto.</param>
-    static AutomationElement? Field(string row, string? text)
-    {
-        if (Page() is not { } page) return null;
-        foreach (AutomationElement field in AutomationElement.FromHandle(page).FindAll(TreeScope.Descendants, Of(ControlType.Edit)))
-            if (Names(field.Current.Name, row) && (text == null || Holds(field, text))) return field;
-        return null;
-    }
-
     /// <summary>
     /// O rótulo do campo termina com o nome desta linha? A linha pode ter mais coisas depois do nome (o recado, "(você)"), e o
     /// rótulo tem outras antes: vale o fim de um ser o começo da outra.
@@ -211,18 +306,27 @@ static class WhatsAppSearch
         return want.Length > 0 ? OrbGrammar.Plain(now) == want : now.Trim().Length > 0;
     }
 
-    /// <summary>O Enviar é o último botão da barra, à direita do campo. Com o campo vazio, no lugar dele fica o microfone.</summary>
-    static AutomationElement? SendButton(AutomationElement field)
+    /// <summary>
+    /// O Enviar fica à direita do campo, na mesma altura. Com o campo vazio, no lugar dele fica o microfone, que nunca serve.
+    /// <c>Known</c> = reconhecido pelo nome; senão é o último botão da barra, em qualquer idioma.
+    /// </summary>
+    static (AutomationElement? Button, bool Known) SendButton(AutomationElement field)
     {
-        double right = field.Current.BoundingRectangle.Right;
+        var at = field.Current.BoundingRectangle;
         var bar = field;
-        for (int i = 0; i < 4 && (bar = TreeWalker.ControlViewWalker.GetParent(bar)) != null; i++)
+        for (int i = 0; i < 6 && (bar = TreeWalker.ControlViewWalker.GetParent(bar)) != null; i++)
         {
-            var after = Buttons(bar).Where(b => b.Current.BoundingRectangle.Left >= right - 1).ToList();
-            if (after.Count > 0) return after.MaxBy(b => b.Current.BoundingRectangle.Left) is { Current.IsEnabled: true } last ? last : null;
+            var after = Buttons(bar).Where(b => b.Current.BoundingRectangle is var r && r.Left >= at.Right - 1 && (at.IsEmpty || r.IsEmpty || r.Top < at.Bottom + 40 && r.Bottom > at.Top - 40)).ToList();
+            if (after.Count == 0) continue;
+            if (after.FirstOrDefault(b => OrbGrammar.Plain(b.Current.Name) is "enviar" or "send" or "enviar mensagem" or "send message") is { } sure) return (sure.Current.IsEnabled ? sure : null, true);
+            var last = after.MaxBy(b => b.Current.BoundingRectangle.Left)!;
+            return (last.Current.IsEnabled && !Voice(last.Current.Name) ? last : null, false);
         }
-        return null;
+        return (null, false);
     }
+
+    /// <summary>O botão do microfone, que grava em vez de enviar.</summary>
+    internal static bool Voice(string name) => OrbGrammar.Plain(name).Split(' ').Any(w => w is "voz" or "voice" or "gravar" or "record" or "audio" or "microfone" or "microphone" or "microfono" or "grabar" or "ptt");
 
     /// <summary>
     /// Qual resultado é a pessoa; -1 = em dúvida. O nome igual vale; senão, só um resultado sozinho que comece pelo que foi
@@ -317,7 +421,7 @@ static class WhatsAppSearch
         readonly Task _watch = Task.CompletedTask;
         IntPtr _main, _other;
         int _taken, _minimized;
-        volatile bool _leaving;
+        volatile bool _leaving, _open;
 
         public Backstage()
         {
@@ -353,7 +457,7 @@ static class WhatsAppSearch
             {
                 if (_leaving && end == 0) end = Environment.TickCount64 + 600;
                 Find();
-                if (_main != IntPtr.Zero && _taken < 20 && InFront()) Return();
+                if (_main != IntPtr.Zero && !_open && _taken < 20 && InFront()) Return();
                 await Task.Delay(10);
             }
         }
@@ -383,11 +487,30 @@ static class WhatsAppSearch
 
         void Behind() => SetWindowPos(_main, 1, 0, 0, 0, 0, 0x4013);     // HWND_BOTTOM; sem mover, redimensionar, ativar nem esperar
 
-        /// <summary>Quem não estava aberto não fica aberto: volta minimizado. A janela que já estava atrás das outras fica lá.</summary>
-        public async Task LeaveAsync()
+        /// <summary>Deixa o WhatsApp à vista, sem tomar o teclado: só quando ele não respondeu no fundo.</summary>
+        public void Uncover()
         {
+            if (_front) return;
+            _open = true;
+            Find();
+            if (_main == IntPtr.Zero) return;
+            if (IsIconic(_main) || !IsWindowVisible(_main)) ShowWindow(_main, 4);     // SW_SHOWNOACTIVATE
+            // Quem não está na frente só sobe assim: por cima de todas e, em seguida, como as outras.
+            SetWindowPos(_main, -1, 0, 0, 0, 0, 0x0013);
+            SetWindowPos(_main, -2, 0, 0, 0, 0, 0x0013);
+        }
+
+        /// <summary>Quem não estava aberto não fica aberto: volta minimizado. A janela que já estava atrás das outras fica lá.</summary>
+        /// <param name="stay">Falta a pessoa apertar Enviar: a conversa fica à vista.</param>
+        public async Task LeaveAsync(bool stay)
+        {
+            bool raised = _open;
+            if (stay) Uncover();
+            else _open = false;
             _leaving = true;
             await _watch;
+            if (stay) return;
+            if (raised && _main != IntPtr.Zero) { Behind(); _taken++; }
             if (!_front && !_shown && _taken > 0 && !InFront()) ShowWindow(_main, 7);       // SW_SHOWMINNOACTIVE
         }
     }
