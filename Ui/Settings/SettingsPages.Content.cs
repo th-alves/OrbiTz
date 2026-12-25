@@ -239,7 +239,7 @@ sealed partial class SettingsPage
 
         var quiet = Section("Durante o foco");
         Switch(quiet, "Não perturbar durante o foco",
-            "Os avisos ficam no Inbox e você recebe um resumo no fim. Alarmes do Timer e o fim do foco aparecem normalmente.",
+            "Os avisos ficam em Notificações e você recebe um resumo no fim. Alarmes do Timer e o fim do foco aparecem normalmente.",
             () => S.FocusDnd, v => { S.FocusDnd = v; Hub.EvaluateDnd(); }, SettingsChange.Service, "silêncio dnd notificações");
     }
 
@@ -294,6 +294,16 @@ sealed partial class SettingsPage
         _syncs.Add(Status);
         _show.Add(() => { Svc.WinNotifs.StatusChanged += Later; Status(); });
         _hide.Add(() => Svc.WinNotifs.StatusChanged -= Later);
+        Row(windows, "Avisos do Windows", "Se um aplicativo não avisa aqui, veja se o Windows deixa ele avisar.",
+            SettingsUi.MakeButton("Abrir no Windows", () => { if (!Settings.Ephemeral) Process.Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true })?.Dispose(); }), "permissão central");
+
+        var chat = Section("WhatsApp");
+        Switch(chat, "Responder pela ilha", "Quando chega uma mensagem, a ilha pergunta se você quer responder ali mesmo.",
+            () => S.ReplyWhatsApp, v => S.ReplyWhatsApp = v, SettingsChange.Service, "whatsapp mensagem resposta", () => S.ListenWindowsNotifications && S.BannerEnabled);
+        Switch(chat, "Orb curioso", "Ele espia a sua resposta e reage. É só na tela: o texto não é guardado nem enviado por ele.",
+            () => S.OrbSnoops, v => S.OrbSnoops = v, SettingsChange.Behavior, "orb bisbilhotar espiar animação resposta", () => S.ReplyWhatsApp && S.EyesEnabled);
+        Row(chat, "Ver como fica", "Mostra uma mensagem de exemplo. Nada é enviado.",
+            SettingsUi.MakeButton("Mostrar", () => { _win.Flush(); Hub.Preview(Demo.Message); }), "whatsapp testar exemplo");
 
         var quiet = Section("Não perturbar");
         Switch(quiet, "Enquanto o microfone estiver em uso",

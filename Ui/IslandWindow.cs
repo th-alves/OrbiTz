@@ -408,6 +408,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         Action onCometPreview = () => Dispatcher.InvokeAsync(PreviewCometIntro, DispatcherPriority.Background);
         _onCometPreview = onCometPreview; Settings.PreviewComet += onCometPreview;
         Hub.Banner += ShowBanner;
+        WatchReply();
         BuildOrb();
         System.Collections.Specialized.NotifyCollectionChangedEventHandler onInbox = (_, _) => UpdateBadge();
         _onInbox = onInbox; Hub.Inbox.CollectionChanged += onInbox;
@@ -426,6 +427,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         {
             _bannerT.Stop();
             if (_st != St.Banner) return;
+            if (ReplyBusy) return;
             bool room = DateTime.Now < _bannerHoldUntil;
             if (room && CursorOnIsland()) { HoldBanner(); return; }
             if (room && _bannerHeld)
@@ -439,7 +441,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
                 return;
             }
             if (OrbOn) { ShowOrb(); return; }       // o Orb estava em cena antes deste aviso
-            SetState(St.Collapsed);
+            CloseBanner();
         };
         _previewT.Tick += (_, _) => { _previewT.Stop(); if (_st == St.Expanded && !CursorOnIsland()) Collapse(); };
         // Vidro ao vivo: aberta, a foto é refeita a cada 500 ms (teto de frequência). Antes ela era só a foto do
@@ -685,7 +687,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _island.MouseLeftButtonDown += (_, e) => { _mouseDown = true; _swiped = false; _downPos = e.GetPosition(this); };
         _island.MouseMove += OnIslandMove;
         _island.MouseLeftButtonUp += OnIslandUp;
-        bool AcceptFiles(DragEventArgs e) => !_noExpand && S.IsOn("clipboard")
+        ProductivityPage? ShortcutPage() => _st == St.Expanded && CurrentPage() is ProductivityPage { TakesFiles: true } page ? page : null;
+        bool AcceptFiles(DragEventArgs e) => !_noExpand && (S.IsOn("clipboard") || ShortcutPage() != null)
             && e.Data.GetDataPresent(DataFormats.FileDrop) && (e.AllowedEffects & DragDropEffects.Copy) != 0;
         void CheckDrop(object sender, DragEventArgs e)
         {
@@ -697,6 +700,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             CheckDrop(sender, e);
             if (e.Effects == DragDropEffects.None) return;
             _collapseT.Stop();
+            if (ShortcutPage() != null) return;
             Expand();
             // Com o widget Arquivos à vista, o arquivo cai ali mesmo, sem trocar de tela.
             if (CurrentPage() is not HomePage { ShowsFiles: true }) ShowPage("files");
@@ -706,8 +710,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _island.Drop += (sender, e) =>
         {
             CheckDrop(sender, e);
-            if (e.Effects == DragDropEffects.Copy && e.Data.GetData(DataFormats.FileDrop) is string[] paths)
-                foreach (var p in paths) Svc.Files.Add(p);
+            if (e.Effects != DragDropEffects.Copy || e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
+            if (ShortcutPage() is { } shortcuts) shortcuts.Take(paths);
+            else foreach (var p in paths) Svc.Files.Add(p);
         };
 
         var menu = new ContextMenu();
@@ -1723,6 +1728,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             if (e.Key == Key.Escape) { ClosePalette(); e.Handled = true; }
             return;                                        // o resto é tratado pela caixa de busca
         }
+        if (_st == St.Banner && Replying) { if (e.Key == Key.Escape) { CloseBanner(); e.Handled = true; } return; }
         if (e.Key == Key.K && (Keyboard.Modifiers & ModifierKeys.Control) != 0) { TogglePalette(); e.Handled = true; return; }
         // Esc: primeiro sai do campo de texto (o editor de notas devolve o atalho da ilha ao perder o foco),
         // depois sim fecha a ilha. Antes, Esc no meio de uma anotação recolhia a ilha inteira.
@@ -2707,6 +2713,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _railClick = null;
         _settledPainted = false;
         _phase = s == St.Expanded ? Phase.Entering : Phase.Leaving;
+        if (prev == St.Banner && s != St.Banner) LeaveReply(s);
         if (s != St.Expanded && _palette.Visibility == Visibility.Visible) ClosePalette();
         SyncPaletteHotkey();
         SyncMotionPause();                                      // janela oculta não precisa de quadros
@@ -3641,6 +3648,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     protected override void OnDeactivated(EventArgs e)
     {
         base.OnDeactivated(e);
+        ReplyAway();
         DropTextFocus(null);                // clicar em outro app também encerra a digitação (caret e setas)
         _focusBack = IntPtr.Zero;
         if (CurrentPage() is HomePage { Editing: true } home) home.FinishEdit();     // e a edição aberta pelo atalho
@@ -3685,8 +3693,10 @@ public sealed partial class IslandWindow : Window, IFrameSink
     /// <summary>O balão foi clicado: leva ao que ele anuncia.</summary>
     internal void FollowBanner()
     {
+        if (Replying) return;       // clicar no cartão não joga fora o que está sendo escrito
         _bannerT.Stop();
         if (_bannerItem?.Action == "news") OpenNews();
+        else if (_bannerItem?.Action == "welcome") { ShowPage("home", false); Expand(); }
         else if (_bannerItem?.Action == "update") { SetState(St.Collapsed); _ = Svc.Updates.InstallAsync(); }
         else { ShowPage(_bannerItem?.Action == "orb" ? "orb" : "inbox", false); Expand(); }
     }
@@ -3902,6 +3912,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     {
         // Um aviso qualquer não toma o lugar do Orb no meio de um pedido: ele está nos Avisos. O importante passa.
         if (it.Action != "orb" && !it.Important && _orbStuck && _st == St.Banner && OrbOn) return;
+        if (KeepReply(it)) return;
         _bannerItem = it;
         bool ear = FillOrb(it);
         if (!ear) _banner.Fill(it);
@@ -3921,7 +3932,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         }
         if (LiveBanner) _banner.Play(!open);
         double dur = it.Important ? S.BannerSeconds + 3 : S.BannerSeconds;
-        if (it.Action == "news") dur = Math.Max(dur, 10);       // sai uma vez só: dá tempo de ver e clicar
+        if (it.Action is "news" or "welcome") dur = Math.Max(dur, 10);       // sai uma vez só: dá tempo de ver e clicar
+        if (it.Reply.Length > 0) dur = Math.Max(dur, AskSeconds);       // é uma pergunta: dá tempo de ler e decidir
         if (it.Action == "orb") dur = Math.Max(dur, 2 + it.Text.Length / 15.0);      // dá tempo de ler a resposta
         _bannerT.Interval = TimeSpan.FromSeconds(dur);
         _bannerHoldUntil = DateTime.Now.AddSeconds(dur * 3);   // teto: nem sob o cursor passa disto
@@ -3937,6 +3949,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     {
         if (_st != St.Banner || Math.Abs(_h.Target - BannerHeight) <= .5) return;
         if (!S.Animate) { SetState(St.Banner, true); return; }
+        ResizeCanvas();
         _h.To(BannerHeight);
         UpdateHeaderFrost();
         _loop.Kick();
@@ -4446,7 +4459,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (RenderOnly) return;
         WatchBehind();
         bool fs = IsForegroundFullscreen(out string app);
-        try { if (!fs && Native.SHQueryUserNotificationState(out int st) == 0) fs = st is 3 or 4; } catch { }
+        bool exclusive = false;
+        try { if (Native.SHQueryUserNotificationState(out int st) == 0) { exclusive = st == 3; if (!fs) fs = st is 3 or 4; } } catch { }
         // Estado D3D/apresentação: a janela em primeiro plano não cobre o monitor, mas ainda é o app do jogo.
         if (fs && app.Length == 0) app = Game.ForegroundApp();
         // A camada de captura de tela (Win+Shift+S, Print Screen, ShareX...) cobre a tela inteira, mas não é um app em tela cheia:
@@ -4464,7 +4478,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             default: _noExpand = false; break;
         }
         // Modo jogo depois do estado da ilha: ao sair do jogo, o resumo dos avisos segurados já encontra a ilha visível.
-        Game.Evaluate(fs, app);
+        Game.Evaluate(fs, app, fs && GameSense.Now(exclusive), S.Fullscreen == FullscreenMode.Hide);
         // A varredura fica ligada enquanto a ilha está acordada: entrar em tela cheia sem trocar de janela
         // (F11, jogo em tela cheia exclusiva) não dispara o hook de foreground, e antes a ilha só sumia no
         // próximo Alt+Tab. O hook continua dando a resposta imediata quando a janela em primeiro plano muda.

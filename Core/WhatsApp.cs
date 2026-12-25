@@ -13,7 +13,8 @@ public sealed class Contact
 
 /// <summary>
 /// Mensagens pelo WhatsApp deste PC: o link dele leva o texto e a tela de envio acha a pessoa (<see cref="WhatsAppSearch"/>).
-/// Só envia o que o usuário pediu, para quem ele disse. A ilha não lê conversas.
+/// Só envia o que o usuário pediu, para quem ele disse. A ilha não abre nem lê conversas: de uma mensagem que chega, sabe
+/// só o que o aviso do Windows mostra.
 /// </summary>
 public static class WhatsApp
 {
@@ -148,6 +149,12 @@ public static class WhatsApp
     internal static Func<string, string?, string, Action, CancellationToken, Task<WhatsAppFound>> Search = (find, exact, text, open, token) =>
         Settings.Ephemeral ? Task.FromResult(new WhatsAppFound(WhatsAppPick.Unseen, Array.Empty<string>())) : WhatsAppSearch.RunAsync(find, exact, text, open, token);
 
+    /// <summary>O número de quem só tem um contato possível guardado, ou o próprio nome quando ele é um número (quem não está na agenda).</summary>
+    static string? NumberOf(string who) => Find(Svc.Contacts.Items, who) is [var saved] ? Phone(saved.Phone) : Phone(who);
+
+    /// <summary>Traz o aplicativo para a frente.</summary>
+    internal static void Show() => Launch("whatsapp://");
+
     /// <summary>
     /// Envia a mensagem. Devolve o que aconteceu e o que dizer a quem pediu. Se não der para enviar com certeza de quem é,
     /// nada é enviado; com o número guardado, sobra abrir a conversa com o texto pronto.
@@ -163,10 +170,10 @@ public static class WhatsApp
             var found = await Search(who, exact, text, () => Launch(link), token);
             string name = Short(found.Name.Length > 0 ? found.Name : who, 40);
             if (found.Pick == WhatsAppPick.Sent && exact == null) Svc.Contacts.Remember(who);
-            if (found.Pick is WhatsAppPick.None or WhatsAppPick.Several && exact == null && Find(Svc.Contacts.Items, who) is [var saved] && Phone(saved.Phone) is { } phone && Link(phone, text) is { } chat)
+            if (found.Pick is WhatsAppPick.None or WhatsAppPick.Several && exact == null && NumberOf(who) is { } phone && Link(phone, text) is { } chat)
             {
                 Launch(chat);
-                return (none, $"Conversa com {saved.Name} aberta", "O texto está pronto: falta você apertar Enviar.");
+                return (none with { Pick = WhatsAppPick.Opened }, $"Conversa com {who} aberta", "O texto está pronto: falta você apertar Enviar.");
             }
             return found.Pick switch
             {
@@ -179,6 +186,23 @@ public static class WhatsApp
             };
         }
         catch (Exception e) { Log.Write(e); return (none, "Não foi possível abrir o WhatsApp", "Nada foi enviado."); }
+    }
+
+    /// <summary>O aplicativo da Meta no Windows, como os avisos e o menu Iniciar o identificam.</summary>
+    internal const string AppId = "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App";
+
+    /// <summary>
+    /// Com quem é a conversa de um aviso, pelo título dele: "Marina", "Ana @ Família" (o grupo) ou "Marina (2 mensagens)".
+    /// Vazio = não é uma mensagem do WhatsApp, ou o aviso não diz de quem.
+    /// </summary>
+    internal static string Chat(string appId, string title)
+    {
+        if (!appId.StartsWith("5319275A.WhatsAppDesktop", StringComparison.OrdinalIgnoreCase)) return "";
+        string name = Regex.Replace(title.Trim(), @"\s*\(\d+\s+(?:novas\s+|new\s+)?(?:mensage(?:m|ns)|messages?)\)$", "", RegexOptions.IgnoreCase);
+        int group = name.LastIndexOf(" @ ", StringComparison.Ordinal);
+        if (group > 0) name = name[(group + 3)..];
+        name = name.Trim();
+        return name.StartsWith("WhatsApp", StringComparison.OrdinalIgnoreCase) ? "" : name;
     }
 
     internal static string Short(string text, int most) => text.Length <= most ? text : text[..(most - 1)].TrimEnd() + "…";

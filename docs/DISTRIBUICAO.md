@@ -10,7 +10,7 @@ instala, quem atualiza e qual identidade o Windows enxerga — e não podem coex
 | Instalação sem admin | sim (`%LocalAppData%`) | sim |
 | Atualização automática | sim (`UpdateManager` + GitHub Releases) | sim (App Installer / Store), mas **fora** do controle do app |
 | Identidade de pacote no Windows | **não** | **sim** |
-| `UserNotificationListener` (Inbox do Windows, WhatsApp) | **não** | **sim** |
+| `UserNotificationListener` (avisos do Windows, WhatsApp) | sim, por consulta (medido em 25/12/2026) | sim, também por evento |
 | Assinatura de código | opcional (SmartScreen reclama) | **obrigatória** para instalar fora da Store |
 | Captura de áudio/tela, DDC/CI, WMI | sem restrição | capacidades declaradas; algumas exigem revisão |
 | `--notify`, `--timer`, IPC por pipe | sim | sim (o executável continua sendo um processo) |
@@ -18,7 +18,11 @@ instala, quem atualiza e qual identidade o Windows enxerga — e não podem coex
 
 ## O ponto de conflito
 
-Ler notificações de outros apps **exige** identidade de pacote (MSIX). O Velopack **é** o dono do
+> **Correção de 25/12/2026:** ler avisos de outros apps **não** exige pacote. Sem identidade, o Windows 11 devolve o
+> acesso como permitido e aceita a consulta; só o evento de mudança falha. O app passou a consultar. O que segue sobre os
+> avisos é a análise antiga: esse motivo para migrar deixou de existir.
+
+O Velopack **é** o dono do
 update hoje. Manter os dois significa dois atualizadores escrevendo na mesma instalação — não é
 suportado. Portanto:
 
@@ -43,10 +47,9 @@ ilha), a migração deve ser feita **de uma vez**, não em paralelo:
 4. remover `VelopackApp` do `OnStartup`, o `UpdateService` e as referências `Vpk*` do `.csproj`;
 5. publicar o MSIX no GitHub Releases (App Installer) e desativar os releases Velopack antigos.
 
-Até essa decisão, **não investir nos dois lados**: qualquer trabalho novo no Inbox deve assumir que
-notificações do sistema continuam indisponíveis.
+Até essa decisão, **não investir nos dois lados**.
 
-**Estado em 24/12/2026:** o app sai pelo Velopack (linha 4.8.1); o pacote MSIX é montado por `msix.ps1` e ainda não foi
+**Estado em 25/12/2026:** o app sai pelo Velopack (linha 4.9.0); o pacote MSIX é montado por `msix.ps1` e ainda não foi
 enviado à Store. Instalação/atualização/rollback em máquina limpa da linha 4.x ainda
 não foi validada (ver `docs/VELOPACK.md`).
 

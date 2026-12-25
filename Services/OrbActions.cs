@@ -78,7 +78,7 @@ public static class OrbActions
             case OrbVerb.Settings: IslandWindow.Instance?.OpenSettings(); return ("Configurações", "");
             case OrbVerb.Launch:
                 if (s.Shortcuts.FirstOrDefault(x => x.Name == c.Arg) is not { } shortcut) return ("Atalho não encontrado", c.Arg);
-                ShortcutsTile.Run(shortcut);
+                ShortcutBook.Run(shortcut);
                 return ("Abrindo " + shortcut.Name, "");
             case OrbVerb.App:
                 if (AppCatalog.Find(await AppCatalog.LoadAsync(), c.Arg) is not { } app) return ("Não encontrei esse programa", c.Arg);

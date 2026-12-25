@@ -25,6 +25,33 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
+        new("4.9.0", new(2026, 12, 25), "A ilha se apresenta", new[]
+        {
+            "Na primeira abertura, a ilha mostra como usar e deixa escolher as seções.",
+            "O modo jogo só entra em jogos. Vídeo e trabalho em tela cheia não contam mais.",
+            "Inbox agora é Notificações, e Mirror agora é Espelho.",
+            "Criar atalho ficou simples: digite o nome do programa e clique, ou arraste o arquivo.",
+            "Chegou mensagem no WhatsApp? A ilha pergunta se você quer responder ali mesmo.",
+            "Enquanto você responde, o Orb espia por trás do balão e reage ao que lê. Dá para desligar.",
+            "Os avisos dos outros programas agora chegam também na versão baixada pelo site.",
+            "Os atalhos mostram o ícone de verdade de cada programa.",
+            "Calendário redesenhado, com o dia em destaque. Evento sem hora vale o dia todo."
+        }, new[]
+        {
+            "Avisos que chegam com a ilha escondida por um vídeo esperam você voltar.",
+            "O dia escolhido no calendário não fica mais achatado.",
+            "Se o Windows estiver com os avisos desligados, Configurações diz o motivo."
+        })
+        {
+            Lead = "Quem instala agora aprende a usar em um minuto. Você também pode ver.",
+            Highlights = new Highlight[]
+            {
+                new("send", "accent", "Responda sem sair daqui", "Mensagem do WhatsApp chega, você toca em Sim e escreve.", "notificacoes/Responder pela ilha", "Ver a opção"),
+                new("sparkle", "accent", "Conheça a ilha", "Como abrir, escolher as seções e falar com o Orb.", "geral/Apresentação da ilha", "Ver a apresentação"),
+                new("zap", "violet", "Jogo é jogo", "A ilha reconhece jogos e deixa vídeo e trabalho em paz.", "jogos/Modo jogo automático", "Ver o modo jogo"),
+                new("bell", "sky", "Tudo em português", "Notificações e Espelho, com um nome só em todo lugar.")
+            }
+        },
         new("4.8.1", new(2026, 12, 24), "Ícone novo", new[]
         {
             "O app tem um ícone novo, com o Tz e uma órbita em volta.",

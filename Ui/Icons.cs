@@ -88,6 +88,10 @@ public static class Ico
         ["volume-off"] = "M11 5 L6 9 H2 v6 h4 l5 4 z M22 9 l-6 6 M16 9 l6 6",
         ["sliders"] = "M4 21 v-7 M4 10 V3 M12 21 v-9 M12 8 V3 M20 21 v-5 M20 12 V3 M1 14 h6 M9 8 h6 M17 16 h6",
         ["sun"] = "M12 8 a4 4 0 1 0 0 8 a4 4 0 0 0 0 -8 z M12 2 v2 M12 20 v2 M4.93 4.93 l1.41 1.41 M17.66 17.66 l1.41 1.41 M2 12 h2 M20 12 h2 M6.34 17.66 l-1.41 1.41 M19.07 4.93 l-1.41 1.41",
+        ["search"] = "M11 19 a8 8 0 1 0 0 -16 a8 8 0 0 0 0 16 z M21 21 l-4.35 -4.35",
+        ["lock"] = "M5 11 h14 a2 2 0 0 1 2 2 v7 a2 2 0 0 1 -2 2 H5 a2 2 0 0 1 -2 -2 v-7 a2 2 0 0 1 2 -2 z M7 11 V7 a5 5 0 0 1 10 0 v4",
+        ["user"] = "M20 21 v-1.5 a4.5 4.5 0 0 0 -4.5 -4.5 h-7 A4.5 4.5 0 0 0 4 19.5 V21 M16 7.5 a4 4 0 1 1 -8 0 a4 4 0 0 1 8 0",
+        ["refresh"] = "M21 12 a9 9 0 1 1 -9 -9 c2.52 0 4.93 1 6.74 2.74 L21 8 M21 3 v5 h-5",
         ["zap"] = "M13 2 L4 14 h7 l-1 8 l9 -12 h-7 z",
         ["headphones"] = "M3 14 h3 a2 2 0 0 1 2 2 v3 a2 2 0 0 1 -2 2 H5 a2 2 0 0 1 -2 -2 v-7 a9 9 0 0 1 18 0 v7 a2 2 0 0 1 -2 2 h-1 a2 2 0 0 1 -2 -2 v-3 a2 2 0 0 1 2 -2 h3",
         // ---- Dispositivos Bluetooth
@@ -180,7 +184,7 @@ public static class Ico
     {
         ["Timer"] = "timer", ["Foco"] = "hourglass", ["Tarefas"] = "pen",
         ["Água"] = "drop", ["Downloads"] = "download", ["Capturas"] = "image", ["Bateria"] = "battery",
-        ["Atualização"] = "download", ["Novidades"] = "sparkle", ["Atalhos"] = "zap", ["Área de transferência"] = "clipboard",
+        ["Atualização"] = "download", ["Novidades"] = "sparkle", ["Boas-vindas"] = "sparkle", ["Atalhos"] = "zap", ["Área de transferência"] = "clipboard",
         ["Captura rápida"] = "pen", ["Agenda"] = "calendar", ["TzOrbity"] = "info", ["Orb"] = "orb"
     };
 

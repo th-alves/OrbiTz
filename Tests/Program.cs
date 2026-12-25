@@ -91,6 +91,35 @@ static class Program
                 FocusAnimationTests();
                 FocusFillTests();
                 ScheduleInputTests();
+                ShortcutTests();
+                return Report();
+            }
+            // Conferência à mão: espera o aviso "Teste TzOrbity" chegar do Windows de verdade. Não mostra nenhum outro.
+            if (args is ["--windows-notice"])
+            {
+                if (Application.Current == null) _ = new Application();
+                Settings.Current.Modules["inbox"] = Settings.Current.ListenWindowsNotifications = true;
+                var live = new WindowsNotificationService();
+                int banners = 0;
+                Hub.Banner += it => { if (it.Title == "Teste TzOrbity") banners++; };
+                live.Start();
+                var frame = new System.Windows.Threading.DispatcherFrame();
+                var until = DateTime.Now.AddSeconds(15);
+                var tick = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+                tick.Tick += (_, _) => { if (banners > 0 || DateTime.Now > until) frame.Continue = false; };
+                tick.Start();
+                System.Windows.Threading.Dispatcher.PushFrame(frame);
+                Check("um aviso real do Windows chega ao balão", banners == 1 && live.Active, live.Status);
+                live.Stop();
+                return Report();
+            }
+            if (args is ["--reply"])
+            {
+                if (Application.Current == null) _ = new Application();
+                BannerTests();
+                WindowsNotificationDeduplication();
+                WindowsNotificationsWithoutPackage();
+                ReplyTests();
                 return Report();
             }
             if (args is ["--motion"])
@@ -412,6 +441,24 @@ static class Program
         s.GameProfiles.Add(new GameProfile { App = "vlc", Actions = GameActions.None });
         Check("perfil do app substitui o padrão (sem diferenciar maiúsculas)", Game.Resolve(s, "cs2") == GameActions.QuietAnimations);
         Check("perfil sem ações tira o app do modo jogo", Game.Resolve(s, "VLC") == GameActions.None);
+        var plain = new AppSettings();
+        plain.GameProfiles.Add(new GameProfile { App = "meujogo" });
+        Check("tela cheia que não é jogo só segura os avisos, e só com a ilha escondida",
+            Game.ActionsFor(plain, "chrome", false, true) == GameActions.HoldBanners && Game.ActionsFor(plain, "chrome", false, false) == GameActions.None);
+        Check("jogo reconhecido e app com perfil recebem as reduções",
+            Game.ActionsFor(plain, "cs2", true, true) == GameActions.All && Game.ActionsFor(plain, "MeuJogo", false, false) == GameActions.All);
+        Check("modo jogo desligado: no jogo nada muda, nem os avisos", Game.ActionsFor(new AppSettings { GameMode = false }, "cs2", true, true) == GameActions.None);
+        string[] exes = { @"C:\Jogos\osulazer\current\osu!.exe" }, folders = { "Assetto Corsa", "current" };
+        Check("jogo é o que o Windows reconheceu, a pasta da loja ou o Direct3D exclusivo",
+            GameSense.Judge(@"c:\jogos\OSULAZER\current\osu!.exe", false, exes, folders)
+            && GameSense.Judge(@"D:\x\Assetto Corsa\acs.exe", false, exes, folders)
+            && GameSense.Judge(@"D:\SteamLibrary\steamapps\common\Terraria\Terraria.exe", false, exes, folders)
+            && GameSense.Judge(@"D:\outro\jogo.exe", true, exes, folders) && GameSense.Judge("", true, exes, folders));
+        var (listed, inFolders) = GameSense.Known();
+        Check("a lista de jogos deste Windows é lida, e tudo que está nela é jogo", listed.All(e => GameSense.Judge(e, false, listed, inFolders)), $"{listed.Count} executáveis, {inFolders.Count} pastas");
+        Check("navegador, trabalho e pasta comum não são jogo",
+            !GameSense.Judge(@"C:\Program Files\Google\Chrome\Application\chrome.exe", true, exes, folders)
+            && !GameSense.Judge(@"C:\Apps\current\editor.exe", false, exes, folders) && !GameSense.Judge("", false, exes, folders));
         Check("banner segurado por Não perturbar ou por modo jogo",
             !Hub.HoldRule(false, false) && Hub.HoldRule(true, false) && Hub.HoldRule(false, true));
         Check("ações descritas em português",
@@ -1195,6 +1242,7 @@ static class Program
         EdgeAndDropTests();
         FocusFillTests();
         ScheduleInputTests();
+        ShortcutTests();
         RoutineTests();
         MicDndTests();
         PageCacheTests();
@@ -1206,6 +1254,7 @@ static class Program
         WhatsAppDrafts();
         WindowsNotificationDeduplication();
         WindowsNotificationsWithoutPackage();
+        ReplyTests();
         MediaPillTests();
         SnakeTests();
         NavAndCoverTests();
@@ -2360,75 +2409,268 @@ static class Program
 
     static void WindowsNotificationsWithoutPackage()
     {
-        Console.WriteLine("notificações do Windows: execução sem MSIX");
+        Console.WriteLine("notificações do Windows: leitura e estado");
         if (Application.Current == null) _ = new Application();
         var settings = Settings.Current;
-        bool ephemeral = Settings.Ephemeral;
+        bool ephemeral = Settings.Ephemeral, preview = settings.NotificationPreview, ask = settings.ReplyWhatsApp;
         bool listen = settings.ListenWindowsNotifications;
         bool hadModule = settings.Modules.TryGetValue("inbox", out bool module);
         Settings.Ephemeral = true;
         WindowsNotificationService? service = null;
         try
         {
-            bool packaged = true;
-            try { _ = Windows.ApplicationModel.Package.Current.Id; }
-            catch (Exception e) when (e.HResult == unchecked((int)0x80073D54)) { packaged = false; }
-
-            if (packaged)
-                Console.WriteLine("  skip listener nativo (processo com identidade MSIX)");
-            else
+            settings.Modules["inbox"] = settings.ListenWindowsNotifications = settings.NotificationPreview = settings.ReplyWhatsApp = true;
+            bool allowed = true;
+            string muted = "";
+            int opened = 0;
+            Exception? broken = null;
+            var shown = new List<WindowsNotice>();
+            WindowsNotice Notice(uint id, string app, string name, params string[] texts) => new(id, () => { opened++; return (app, name, texts); });
+            service = new WindowsNotificationService
             {
-                settings.Modules["inbox"] = true;
-                settings.ListenWindowsNotifications = true;
-                service = new WindowsNotificationService();
-                var statuses = new List<string>();
-                service.StatusChanged += () => statuses.Add(service.Status);
-                service.Start();
-                var watch = Health.Get("inbox");
-                Check("StatusChanged avisa verificação e resultado da ativação", statuses.Count == 2
-                    && statuses[0] == "Verificando acesso" && statuses[1] == service.Status);
-                Check("sem MSIX, listener informa indisponibilidade", service.Status.Contains("MSIX") && !service.Active, service.Status);
-                Check("sem MSIX, supervisor não considera inbox quebrado", watch is { Enabled: true, Broken: false });
+                Source = new()
+                {
+                    Allow = _ => Task.FromResult(allowed),
+                    Read = _ => broken != null ? Task.FromException<IReadOnlyList<WindowsNotice>>(broken) : Task.FromResult<IReadOnlyList<WindowsNotice>>(shown.ToList()),
+                    Muted = () => muted
+                }
+            };
+            void Poll() => service.PollAsync().GetAwaiter().GetResult();
+            var statuses = new List<string>();
+            service.StatusChanged += () => statuses.Add(service.Status);
+            shown.Add(Notice(1, WhatsApp.AppId, "WhatsApp", "Antiga", "Já estava lá"));
+            int inbox = Hub.Inbox.Count;
+            service.Start();
+            var watch = Health.Get("inbox");
+            Check("com permissão, a leitura funciona sem MSIX", service.Active && statuses.SequenceEqual(new[] { "Verificando acesso", "Ativo" }), string.Join(" | ", statuses));
+            Check("o que já estava no Windows não é repetido nem aberto", Hub.Inbox.Count == inbox && opened == 0);
 
-                settings.Modules["inbox"] = false;
-                Settings.Apply(SettingsChange.Modules);
-                Check("desligar módulo interrompe listener", !service.Active && service.Status == "Desativado" && watch is { Enabled: false });
-                settings.Modules["inbox"] = true;
-                Settings.Apply(SettingsChange.Modules);
-                Check("religar módulo reavalia ausência de MSIX", service.Status.Contains("MSIX") && watch is { Enabled: true, Broken: false });
+            shown.Add(Notice(2, WhatsApp.AppId, "WhatsApp", "Marina Costa", "Oi!", "Tudo bem?"));
+            shown.Add(Notice(3, "Outro.App", "Outro", "Título", "Texto"));
+            Poll(); Poll();
+            var mine = Hub.Inbox.Take(2).ToList();
+            Check("cada aviso novo chega uma vez", Hub.Inbox.Count == inbox + 2 && opened == 2);
+            Check("só a mensagem do WhatsApp dá para responder", mine[1] is { Source: "WhatsApp", Title: "Marina Costa", Text: "Oi! Tudo bem?", Reply: "Marina Costa" } && mine[0] is { Source: "Outro", Reply: "" });
+            settings.NotificationPreview = false;
+            shown.Add(Notice(4, WhatsApp.AppId, "WhatsApp", "Marina Costa", "Segredo"));
+            Poll();
+            Check("com o conteúdo oculto, ainda dá para responder sem mostrar quem é nem o texto", Hub.Inbox[0] is { Title: "WhatsApp", Text: "Nova notificação", Reply: "Marina Costa" });
+            settings.NotificationPreview = true;
+            settings.ReplyWhatsApp = false;
+            shown.Add(Notice(5, WhatsApp.AppId, "WhatsApp", "Marina Costa", "Oi"));
+            Poll();
+            Check("com a opção desligada, a mensagem é um aviso comum", Hub.Inbox[0] is { Title: "Marina Costa", Reply: "" });
 
-                settings.ListenWindowsNotifications = false;
-                Settings.Apply(SettingsChange.Behavior);
-                Check("desligar captura interrompe listener", !service.Active && service.Status == "Desativado" && watch is { Enabled: false });
-                settings.ListenWindowsNotifications = true;
-                Settings.Apply(SettingsChange.Behavior);
-                Check("religar captura reavalia ausência de MSIX", service.Status.Contains("MSIX") && watch is { Enabled: true, Broken: false });
+            settings.Modules["inbox"] = false;
+            Settings.Apply(SettingsChange.Modules);
+            Check("desligar a seção interrompe a leitura", !service.Active && service.Status == "Desativado" && watch is { Enabled: false });
+            settings.Modules["inbox"] = true;
+            muted = "Os avisos deste Windows estão desligados.";
+            Settings.Apply(SettingsChange.Modules);
+            Check("com os avisos do Windows desligados, o estado diz isso", service is { Active: true, Muted: true } && service.Status == muted && watch is { Enabled: true, Broken: false });
+            int reads = opened;
+            shown.Add(Notice(6, "Outro.App", "Outro", "A", "B"));
+            Poll();
+            Check("e a ilha não fica perguntando à toa", opened == reads);
+            muted = "";
+            for (int i = 0; i < 20; i++) Poll();
+            Check("quando eles voltam, a leitura volta sozinha", service is { Muted: false, Status: "Ativo" } && opened == reads + 1);
 
-                statuses.Clear();
-                service.Stop();
-                Check("StatusChanged avisa desativação por Stop", statuses.SequenceEqual(new[] { "Desativado" }));
-                settings.ListenWindowsNotifications = false;
-                Settings.Apply(SettingsChange.Behavior);
-                settings.ListenWindowsNotifications = true;
-                Settings.Apply(SettingsChange.Behavior);
-                Check("Stop remove inscrição e mantém listener desativado", !service.Active
-                    && service.Status == "Desativado" && watch is { Enabled: false, Broken: false });
-                service.Stop();
-                Check("Stop repetido não emite StatusChanged novamente", statuses.Count == 1);
-            }
+            settings.ListenWindowsNotifications = false;
+            Settings.Apply(SettingsChange.Behavior);
+            Check("desligar a opção interrompe a leitura", !service.Active && service.Status == "Desativado");
+            allowed = false;
+            settings.ListenWindowsNotifications = true;
+            Settings.Apply(SettingsChange.Behavior);
+            Check("sem permissão, o estado diz onde liberar", !service.Active && service.Status.Contains("Privacidade") && watch is { Enabled: true, Broken: false }, service.Status);
+            service.Stop();
+            allowed = true;
+            broken = new System.Runtime.InteropServices.COMException("sem pacote", unchecked((int)0x80073D54));
+            service.Start();
+            Check("se este Windows exigir pacote, não é tratado como defeito", !service.Active && service.Status.Contains("Store") && watch is { Broken: false }, service.Status);
 
-            Hub.Notify("Teste STA", "Mensagem sintética", "Inbox local", banner: false);
-            Check("notificação sintética chega ao Inbox", Hub.Inbox.FirstOrDefault() is
-                { Source: "Teste STA", Title: "Mensagem sintética", Text: "Inbox local" });
+            statuses.Clear();
+            service.Stop(); service.Stop();
+            settings.ListenWindowsNotifications = false; Settings.Apply(SettingsChange.Behavior);
+            settings.ListenWindowsNotifications = true; Settings.Apply(SettingsChange.Behavior);
+            Check("parado, não volta sozinho nem avisa de novo", statuses.SequenceEqual(new[] { "Desativado" }) && !service.Active);
         }
         finally
         {
             service?.Stop();
             if (hadModule) settings.Modules["inbox"] = module;
             else settings.Modules.Remove("inbox");
-            settings.ListenWindowsNotifications = listen;
+            (settings.ListenWindowsNotifications, settings.NotificationPreview, settings.ReplyWhatsApp) = (listen, preview, ask);
             Settings.Ephemeral = ephemeral;
         }
+    }
+
+    static void ReplyTests()
+    {
+        Console.WriteLine("WhatsApp: responder pela ilha");
+        if (Application.Current == null) _ = new Application();
+        string Who(string title) => WhatsApp.Chat(WhatsApp.AppId, title);
+        Check("o título do aviso diz com quem é a conversa", Who("Marina Costa") == "Marina Costa" && Who("Marina (2 mensagens)") == "Marina" && Who("Marina (3 new messages)") == "Marina"
+            && Who("Ana @ Família") == "Família" && Who("João (trabalho)") == "João (trabalho)" && Who("+55 11 91234-5678") == "+55 11 91234-5678");
+        Check("aviso do próprio aplicativo ou de outro não vira resposta", Who("WhatsApp") == "" && Who("") == "" && WhatsApp.Chat("Outro.App", "Marina") == "");
+        Check("iniciais de quem escreveu", ChatCard.Initials("Marina Costa") == "MC" && ChatCard.Initials("maria da silva") == "MS" && ChatCard.Initials("Zé") == "Z" && ChatCard.Initials("+55 11 91234-5678") == "");
+
+        static void Pump() => System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        // O chiclete: estica, rompe uma vez, passa do ponto e assenta.
+        bool broke = false, back = false, wild = false;
+        double far = 0;
+        for (double s = 0; s <= 1; s += 1 / 240d)
+        {
+            var (gap, age) = Goo.Split(s, 0, ChatCard.Gap);
+            back |= broke && age < 0; broke |= age >= 0; far = Math.Max(far, gap); wild |= !double.IsFinite(gap) || gap > Goo.Snap + .01;
+        }
+        Check("os botões esticam, rompem uma vez só e assentam na distância certa", broke && !back && !wild && far > ChatCard.Gap + 4 && Goo.Split(1, 0, ChatCard.Gap).Gap == ChatCard.Gap && Goo.Split(0, 0, 8) == (0, -1));
+        static StreamGeometry Drawn(Action<StreamGeometryContext> draw) { var g = new StreamGeometry { FillRule = FillRule.Nonzero }; using (var c = g.Open()) draw(c); return g; }
+        var neck = Drawn(c => { Goo.Body(c, new Rect(0, 0, 80, 36), 18); Goo.Body(c, new Rect(88, 0, 80, 36), 18); Goo.Neck(c, 80, 88, 18, 18); });
+        Check("o pescoço liga os dois e afina no meio", neck.FillContains(new Point(84, 18)) && !neck.FillContains(new Point(84, 3)) && neck.Bounds.Height <= 36.01);
+        foreach (int side in new[] { 1, -1 })
+        {
+            double edge = side > 0 ? 80 : 0;
+            var tip = Drawn(c => { Goo.Body(c, new Rect(0, 0, 80, 36), 18); Goo.Tip(c, edge, 18, 18, side, .02); });
+            Check(side > 0 ? "a ponta direita recolhe sem furar o botão" : "a ponta esquerda recolhe sem furar o botão",
+                tip.FillContains(new Point(edge + side * 3, 18)) && Enumerable.Range(1, 17).All(i => tip.FillContains(new Point(edge - side * i, 18))));
+        }
+
+        var card = new BannerCard { Width = 420 };
+        var chat = card.Chat;
+        void Lay() { for (int i = 0; i < 3; i++) { card.Measure(new Size(420, 400)); card.Arrange(new Rect(0, 0, 420, card.Tall)); Pump(); } }
+        Button Named(string name) => chat.Children.OfType<Button>().Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == name);
+        void Press(string name) => Named(name).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        var said = new List<string>();
+        chat.Yes += () => said.Add("sim"); chat.No += () => said.Add("não"); chat.Submit += () => said.Add("enviar"); chat.Picked += p => said.Add(p);
+        card.Fill(new InboxItem { Source = "Água", Title = "Hora de beber água", Text = "3 de 8" });
+        Check("um aviso comum não vira conversa", chat.Visibility == Visibility.Collapsed && card.Tall == BannerCard.High);
+        card.Fill(Demo.Message); Lay();
+        double asking = card.Tall;
+        Check("a mensagem vira conversa e o balão cresce", chat is { Visibility: Visibility.Visible, Stage: ReplyStage.Ask } && asking > BannerCard.High + ChatCard.Row
+            && card.Children.OfType<StackPanel>().All(p => p.Visibility == Visibility.Collapsed));
+        Press("Não"); Press("Sim, responder");
+        Check("os dois botões respondem", said.SequenceEqual(new[] { "não", "sim" }));
+        said.Clear();
+        chat.Show(ReplyStage.Write, "", false); Lay();
+        var go = Named("Enviar");
+        Check("o Sim deu lugar ao botão redondo de enviar", Math.Abs(go.ActualWidth - ChatCard.Row) < .5 && chat.Box.IsHitTestVisible && !chat.HasText && Named("Não").Visibility == Visibility.Collapsed);
+        chat.Box.Text = "Oi"; Lay();
+        double narrow = chat.Box.ActualWidth;
+        chat.Box.Text = "Oi, tudo bem com você hoje?"; Lay();
+        Check("o seu balão abraça o texto", chat.Box.ActualWidth > narrow + 60 && Math.Abs(card.Tall - asking) < .5, $"{narrow} {chat.Box.ActualWidth} {asking} {card.Tall} {chat.Box.DesiredSize}");
+        chat.Box.Text = string.Join(" ", Enumerable.Repeat("uma mensagem comprida", 6)); Lay();
+        double writing = card.Tall;
+        chat.Box.Text = string.Join(" ", Enumerable.Repeat("uma mensagem comprida", 50)); Lay();
+        var box = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(chat.Box);
+        var send = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(go);
+        Check("e cresce até um limite, sem sair do cartão nem encostar no enviar", writing > asking && card.Tall - asking <= ChatCard.MostField - ChatCard.Row + .5
+            && box.Left >= 8 && box.Right <= send.Left - 4, $"{asking} {writing} {card.Tall} {box}");
+        Press("Enviar");
+        chat.Show(ReplyStage.Sending, "", false); Lay();
+        Named("Enviar").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Check("enviando, um segundo clique não envia de novo", said.SequenceEqual(new[] { "enviar" }) && chat.Box.IsReadOnly);
+        chat.Show(ReplyStage.Failed, "Não consegui enviar.", false); Lay();
+        Press("Tentar de novo");
+        Check("depois da falha dá para tentar de novo com o mesmo texto", said.Count == 2 && chat.HasText);
+        chat.Show(ReplyStage.Failed, "Pode não ter ido.", false, app: true); Lay();
+        Check("na dúvida não oferece reenviar, só abrir o WhatsApp", Named("Tentar de novo").Visibility == Visibility.Collapsed && Named("Abrir o WhatsApp").Visibility == Visibility.Visible);
+        chat.Show(ReplyStage.Choose, "Qual Marina?", false, new[] { "Marina A", "Marina B" }); Lay();
+        chat.Children.OfType<StackPanel>().Single().Children.OfType<Button>().Last().RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Check("com nomes repetidos, a escolha volta com o nome inteiro", said[^1] == "Marina B");
+        card.Fill(Demo.Message); Lay();
+        Check("a próxima mensagem começa do zero", chat.Stage == ReplyStage.Ask && !chat.HasText && Math.Abs(card.Tall - asking) < .5);
+        chat.Box.Text = "Oi";
+        foreach (var (from, to) in new[] { (ReplyStage.Ask, ReplyStage.Write), (ReplyStage.Write, ReplyStage.Sending), (ReplyStage.Sending, ReplyStage.Sent), (ReplyStage.Sending, ReplyStage.Failed) })
+        {
+            // Cada mudança termina exatamente no desenho parado do ponto novo: nada salta no último quadro.
+            chat.Show(from, "", false); chat.Show(to, "x", false); Lay();
+            string still = Spot();
+            bool fine = true;
+            for (double s = 0; s < 1; s += 1 / 60d) { chat.Seek(s, from); fine &= double.IsFinite(chat.Shape0.Left + chat.Shape0.Width + chat.Shape1.Left + chat.Shape1.Width) && chat.Shape0.Right <= 420 && chat.Shape1.Right <= 412; }
+            chat.Seek(.93, from);
+            Check($"{from} para {to}: movimento finito, dentro do cartão e terminando no lugar", fine && Spot() == still, Spot() + " / " + still);
+        }
+        string Spot() => FormattableString.Invariant($"{chat.Shape0.Left:0} {chat.Shape0.Right:0} {chat.Shape0.Top:0} {chat.Shape1.Left:0} {chat.Shape1.Right:0}");
+        chat.Show(ReplyStage.Sending, "", true);
+        for (int i = 0; i < 100; i++) chat.Step(.05);
+        Check("enviando, a luz segue até a resposta", chat.Step(.05));
+        chat.Show(ReplyStage.Sent, "Enviada", true);
+        bool more = true;
+        for (int i = 0; i < 40 && more; i++) more = chat.Step(.05);
+        Check("e parado não pede quadros", !more);
+        chat.Halt();
+        card.Fill(new InboxItem { Source = "Água", Title = "Hora de beber água", Text = "3 de 8" }); Lay();
+        Check("depois da conversa, o aviso comum volta inteiro", chat.Visibility == Visibility.Collapsed && card.Tall == BannerCard.High && card.Children.OfType<StackPanel>().First().Visibility == Visibility.Visible);
+
+        // O Orb bisbilhotando.
+        Check("ele reage ao que acabou de ser escrito", OrbActs.Reading("Morri kk", "Morri kkk") == OrbAct.Giggle && OrbActs.Reading("ha", "haha") == OrbAct.Giggle && OrbActs.Reading("te am", "te amo") == OrbAct.Proud
+            && OrbActs.Reading("E aí, or", "E aí, Orb") == OrbAct.Hop && OrbActs.Reading("Vamos", "Vamos?") == OrbAct.Curious && OrbActs.Reading("Oi", "Oi!") == OrbAct.Perk);
+        Check("e só uma vez: continuar a mesma risada, escrever à toa ou apagar não repete", OrbActs.Reading("kkk", "kkkk") == OrbAct.None && OrbActs.Reading("", "O") == OrbAct.None && OrbActs.Reading("Oi!", "Oi!!") == OrbAct.None
+            && OrbActs.Reading("kkk", "kk") == OrbAct.None && OrbActs.Reading("", "") == OrbAct.None && OrbActs.Reading("absorb", "absorbe") == OrbAct.None);
+        var spy = chat.Spy;
+        var set = Settings.Current;
+        var (snoops, intensity) = (set.OrbSnoops, set.MotionIntensity);
+        try
+        {
+            (set.OrbSnoops, set.MotionIntensity) = (true, MotionIntensity.Natural);
+            card.Fill(Demo.Message); Lay();
+            Check("na pergunta ele não aparece", !spy.Here);
+            chat.Show(ReplyStage.Write, "", false); Lay();
+            Check("sem animação, já está no lugar, ao lado do balão e parado", spy.Here && !spy.Awake && Math.Abs(chat.Shape0.Left - OrbSpy.Gap - OrbSpy.Ball - spy.At.X) < .5 && spy.At.X - OrbSpy.Ball >= ChatCard.Side - .5);
+            card.Fill(Demo.Message); Lay();
+            chat.Show(ReplyStage.Write, "", true);
+            if (set.Animate && !SystemMotion.Snap)
+            {
+                Check("ao tocar em Sim ele acorda", spy.Awake);
+                void Run(double seconds) { for (double s = 0; s < seconds; s += 1 / 60d) { chat.Step(1 / 60d); spy.Step(1 / 60d); } }
+                Run(3); Lay(); Run(.5);
+                bool clear = true, inside = true;
+                foreach (string text in new[] { "O", "Oi", "Oi, tudo bem com você?", string.Join(" ", Enumerable.Repeat("uma mensagem comprida", 40)), "", "Oi" })
+                {
+                    chat.Box.Text = text;
+                    Lay();
+                    for (int i = 0; i < 90; i++) { spy.Step(1 / 60d); clear &= spy.At.X + OrbSpy.Ball <= chat.Shape0.Left + .01; inside &= spy.At.X - OrbSpy.Ball >= 4 && double.IsFinite(spy.At.X + spy.At.Y); }
+                }
+                Check("o balão empurra e ele corre atrás, sem encostar no texto nem sair do cartão", clear && inside);
+                Check("e para ao lado do balão", Math.Abs(chat.Shape0.Left - OrbSpy.Gap - OrbSpy.Ball - spy.At.X) < 1, $"{chat.Shape0.Left} {spy.At.X}");
+                chat.Box.Text = "Oi kkk"; Lay();
+                Check("ri junto", spy.Doing == OrbAct.Giggle);
+                bool read = false, hid = false, awake = true;
+                for (int i = 0; i < 20 * 60 && awake; i++) { awake = spy.Step(1 / 60d); read |= spy.Doing == OrbAct.Read; hid |= read && spy.Doing == OrbAct.Innocent; }
+                Check("parou de escrever: ele lê, disfarça e dorme sem pedir quadros", read && hid && !awake && !spy.Awake);
+                chat.Box.Text = "Oi kkk a"; Lay();
+                Check("escrever de novo acorda", spy.Awake);
+                set.MotionIntensity = MotionIntensity.Discreet;
+                chat.Box.Text = "Oi kkk a?"; Lay();
+                Check("no movimento discreto só acompanha, sem gestos", spy.Doing != OrbAct.Curious);
+            }
+            chat.Halt();
+            Check("guardar o cartão para o Orb", !spy.Awake);
+            set.OrbSnoops = false;
+            chat.Show(ReplyStage.Write, "", true); Lay();
+            Check("desligado, ele não aparece nem pede quadros", !spy.Here && !spy.Awake);
+            chat.Halt();
+        }
+        finally { (set.OrbSnoops, set.MotionIntensity) = (snoops, intensity); }
+        double before = OrbSpy.Emerge(0), half = OrbSpy.Emerge(.6);
+        Check("sai de trás do balão: escondido, meio rosto, inteiro", before >= OrbSpy.Ball && half is < 0 and > -OrbSpy.Ball && Math.Abs(OrbSpy.Emerge(OrbSpy.Out) + OrbSpy.Gap + OrbSpy.Ball) < .01);
+
+        // Quem não está na agenda aparece pelo número: não achando pelo nome, a conversa abre com o texto pronto.
+        var (search, installed, launch) = (WhatsApp.Search, WhatsApp.Installed, WhatsApp.Launch);
+        var opened = new List<string>();
+        try
+        {
+            WhatsApp.Installed = () => true;
+            WhatsApp.Launch = opened.Add;
+            WhatsApp.Search = (_, _, _, _, _) => Task.FromResult(new WhatsAppFound(WhatsAppPick.None, Array.Empty<string>()));
+            var (found, _, _) = WhatsApp.SendAsync("+55 11 91234-5678", "Oi", null, default).GetAwaiter().GetResult();
+            Check("número fora da agenda abre a conversa com o texto pronto", found.Pick == WhatsAppPick.Opened && opened is [var link] && link.Contains("phone=5511912345678"), string.Join(" ", opened));
+            opened.Clear();
+            (found, _, _) = WhatsApp.SendAsync("Alguém Desconhecido", "Oi", null, default).GetAwaiter().GetResult();
+            Check("nome que não existe não abre nada", found.Pick == WhatsAppPick.None && opened.Count == 0);
+        }
+        finally { (WhatsApp.Search, WhatsApp.Installed, WhatsApp.Launch) = (search, installed, launch); }
     }
 
     static void MediaPillTests()
@@ -6186,20 +6428,48 @@ static class Program
             Settings.Current.OnlineAsked = false;
             Settings.ShowOnline = true;
             Settings.Apply(SettingsChange.Service);
-            Check("primeira abertura: a pergunta sobre a internet ocupa o Início", Named("Permitir").Count == 1 && Named("Não permitir").Count == 1);
+            Check("primeira abertura: a apresentação ocupa o Início e começa por como abrir a ilha",
+                page.Tour is { Step: "abrir" } && Named("Permitir").Count == 0 && Named("Continuar").Count == 1);
+            Click("Continuar");
+            Check("depois vêm as seções, todas menos o Início", page.Tour!.Step == "secoes"
+                && Walk(page.View).OfType<System.Windows.Controls.Primitives.ToggleButton>().Count(t => t.Tag is string id && id != "home") == Modules.All.Length - 1);
+            var orbChip = Walk(page.View).OfType<System.Windows.Controls.Primitives.ToggleButton>().Single(t => t.Tag as string == "orb");
+            orbChip.IsChecked = false;
+            orbChip.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Check("tirar uma seção vale na hora e não reinicia a apresentação", !Settings.Current.IsOn("orb") && page.Tour!.Step == "secoes");
+            Click("Continuar");
+            Check("sem o Orb, o passo dele não aparece", page.Tour!.Step == "internet");
+            Settings.Current.Modules["orb"] = true;
+            Settings.Apply(SettingsChange.Modules);
+            page.Tour!.Back();
+            Click("Continuar");
+            Check("com o Orb, ele tem um passo", page.Tour!.Step == "orb");
+            Click("Voltar");
+            Click("Pular");
+            Check("pular leva à pergunta sobre a internet, sem responder por ninguém",
+                Named("Permitir").Count == 1 && Named("Não permitir").Count == 1 && !Settings.Current.OnlineAsked);
             page.BeginEdit();
             Check("editar esconde a pergunta sem responder", Named("Permitir").Count == 0 && !Settings.Current.OnlineAsked);
             page.FinishEdit();
+            Check("fechar a edição volta ao mesmo passo", page.Tour?.Step == "internet");
             Click("Não permitir");
             Check("Não permitir devolve os widgets e deixa os três desligados",
                 Named("Permitir").Count == 0 && Settings.Current is { OnlineAsked: true, WeatherOn: false, LyricsOn: false, VideoCoversOn: false });
             Settings.Current.OnlineAsked = false;
             Settings.Current.WeatherEnabled = Settings.Current.LyricsEnabled = Settings.Current.VideoCoversEnabled = true;
             Settings.Apply(SettingsChange.Service);
+            Click("Pular");
             Click("Permitir");
             Check("Permitir liga os três e não pergunta de novo",
                 Named("Permitir").Count == 0 && Settings.Current is { WeatherOn: true, LyricsOn: true, VideoCoversOn: true });
             Settings.ShowOnline = false;
+            page.ShowTour();
+            Check("rever a apresentação não pergunta de novo", page.Tour is { Step: "abrir" });
+            Click("Continuar");
+            Click("Continuar");
+            Check("ao rever, o Orb é o último passo", page.Tour!.Step == "orb" && Named("Concluir").Count == 1 && Named("Pular").Count == 0);
+            Click("Concluir");
+            Check("concluir devolve os widgets", page.Tour == null && !Welcome.Pending && Settings.Current is { OnlineAsked: true, WeatherOn: true });
             page.BeginEdit();
             Check("o atalho entra na mesma edição do lápis", page.Editing && page.KeepOpen && Named("Remover ").Count == 4);
             page.FinishEdit();
@@ -6618,6 +6888,123 @@ static class Program
         Check("um dia só não é sequência", one.Describe(wed) == "Hoje 30 min · semana 30 min", one.Describe(wed));
         Check("quatro dias seguidos aparecem na linha", week.Describe(wed) == "Hoje 30 min · semana 60 min · 4 dias seguidos", week.Describe(wed));
         Check("linha com sequência mostra os dias", log.Describe(today) == "Hoje 50 min · semana 50 min · 3 dias seguidos", log.Describe(today));
+    }
+
+    /// <summary>Atalhos: do que a pessoa digita, cola ou arrasta até o que é aberto.</summary>
+    static void ShortcutTests()
+    {
+        Console.WriteLine("atalhos: busca, caminho colado e arraste");
+        var apps = new List<InstalledApp> { new("osu!(lazer)", "osu"), new("Google Chrome", "chrome"), new("Paint", "paint"), new("7-Zip Help", "z") };
+        List<ShortcutPick> For(string typed) => ShortcutBook.Suggest(typed, apps);
+        string Command(string typed) => For(typed).FirstOrDefault()?.Item.Command ?? "";
+
+        Check("digitar o começo do nome acha o programa", Command("osu") == ShortcutBook.AppsFolder + "osu" && Command("chro") == ShortcutBook.AppsFolder + "chrome");
+        Check("sem digitar, a lista vem em ordem e sem arquivos de ajuda", For("").Select(p => p.Label).SequenceEqual(new[] { "Google Chrome", "osu!(lazer)", "Paint" }));
+        Check("endereço de site vira atalho com https e nome", For("youtube.com")[0].Item is { Command: "https://youtube.com", Name: "Youtube" } && Command("https://www.x.com/a") == "https://www.x.com/a");
+        Check("nome de arquivo não é site", !ShortcutBook.IsSite("jogo.exe") && ShortcutBook.IsSite("github.com/jogo.exe"));
+        Check("telas do Windows continuam valendo", Command("ms-settings:display") == "ms-settings:display");
+        Check("texto sem resposta não inventa atalho", For("xyzxyz inexistente").Count == 0);
+        Check("comando do sistema é achado", Command("notepad").EndsWith("notepad.exe", StringComparison.OrdinalIgnoreCase));
+        Check("pasta de rede é oferecida sem consultar a rede", Command(@"\\servidor-ausente\jogos") == @"\\servidor-ausente\jogos");
+
+        string dir = Path.Combine(Path.GetTempPath(), "tz-atalhos-" + Guid.NewGuid().ToString("N"), "Meu Jogo");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string game = Path.Combine(dir, "Meu Jogo.exe");
+            foreach (string name in new[] { "Meu Jogo.exe", "Editor.exe", "unins000.exe", "UnityCrashHandler64.exe" }) File.WriteAllText(Path.Combine(dir, name), "");
+            Check("colar a pasta oferece o jogo primeiro, sem desinstalador, e a pasta por último",
+                For(dir).Select(p => Path.GetFileName(p.Item.Command)).SequenceEqual(new[] { "Meu Jogo.exe", "Editor.exe", "Meu Jogo" }), string.Join(", ", For(dir).Select(p => p.Item.Command)));
+            Check("o .exe que falta é completado", Command(Path.Combine(dir, "Meu Jogo")) == game);
+            Check("aspas do Copiar como caminho são aceitas", Command("\"" + game + "\"") == game);
+            Check("arquivo arrastado vira atalho com o nome dele", ShortcutBook.FromFile(game) is { Name: "Meu Jogo" } item && item.Command == game);
+
+            string link = Path.Combine(dir, "Jogar - Atalho.lnk"), web = Path.Combine(dir, "Loja.url");
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!)!;
+            dynamic made = shell.CreateShortcut(link);
+            made.TargetPath = game; made.Arguments = "-tela cheia"; made.Save();
+            File.WriteAllText(web, "[InternetShortcut]\r\nURL=steam://rungameid/10\r\n");
+            Check("o ícone da área de trabalho vira o programa para onde aponta", ShortcutBook.FromFile(link) is { Name: "Jogar", Args: "-tela cheia" } l && l.Command == game, ShortcutBook.FromFile(link).Command);
+            Check("atalho de internet guarda o endereço", ShortcutBook.FromFile(web) is { Name: "Loja", Command: "steam://rungameid/10" });
+            bool wasEphemeral = Settings.Ephemeral;
+            var kept = Settings.Current.Shortcuts;
+            Settings.Ephemeral = true;      // nada disto pode chegar aos ajustes de verdade
+            var bare = SynchronizationContext.Current;
+            // O que cliques e arrastes têm no app: a continuação volta à linha da interface.
+            SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+            try
+            {
+                Settings.Current.Shortcuts = new();
+                var view = new ShortcutsView();
+                bool Dropped(params string[] paths)
+                {
+                    var task = view.Take(paths);
+                    for (int i = 0; i < 300 && !task.IsCompleted; i++)
+                    {
+                        Thread.Sleep(10);
+                        System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+                    }
+                    if (task.Exception is { } broke) Console.WriteLine("  erro " + broke.InnerException);
+                    return task.IsCompletedSuccessfully;
+                }
+                Check("arrastar dois arquivos cria dois atalhos, e repetir não duplica", Dropped(link, web) && Dropped(link)
+                    && Settings.Current.Shortcuts.Select(s => s.Name).SequenceEqual(new[] { "Jogar", "Loja" }), string.Join(", ", Settings.Current.Shortcuts.Select(s => s.Name)));
+            }
+            finally { Settings.Current.Shortcuts = kept; Settings.Ephemeral = wasEphemeral; SynchronizationContext.SetSynchronizationContext(bare); }
+            Check("o que está na área de trabalho vem antes", ShortcutBook.Suggest("", apps, new[] { link })[0].Label == "Jogar");
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(dir)!, true); }
+
+        Check("programa do sistema tem ícone com transparência", ShellIcons.Load(ShortcutBook.IconTarget(new() { Command = "explorer.exe" })!) is BitmapSource { PixelWidth: > 0 } icon && icon.Format == PixelFormats.Pbgra32);
+        var before = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new SynchronizationContext());      // o que quebrava: entrega em outra linha
+        try
+        {
+            int ui = Environment.CurrentManagedThreadId, got = 0;
+            ShellIcons.Get("teste-" + Guid.NewGuid(), () => ShortcutBook.Locate("explorer"), _ => got = Environment.CurrentManagedThreadId);
+            for (int i = 0; i < 200 && got == 0; i++)
+            {
+                Thread.Sleep(10);
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            }
+            Check("o ícone chega na linha da interface", got == ui, $"{got} / {ui}");
+        }
+        finally { SynchronizationContext.SetSynchronizationContext(before); }
+        Check("site e bloqueio ficam com o desenho", ShortcutBook.IconTarget(new() { Command = "https://x.com" }) == null
+            && ShortcutBook.IconTarget(new() { Command = "rundll32.exe", Args = "user32.dll,LockWorkStation" }) == null);
+        Check("todo desenho de atalho existe", new[] { "ms-settings:", "ms-screenclip:", "https://x", "rundll32.exe", "calc" }
+            .All(c => Ico.Has(ShortcutBook.Glyph(new() { Command = c, Args = c == "rundll32.exe" ? "user32.dll,LockWorkStation" : "" }).Icon)));
+
+        Console.WriteLine("calendário: círculo e evento");
+        Check("o destaque do dia cabe na casa em qualquer tamanho, com quatro a seis semanas",
+            new[] { 80.0, 120, 145, 260 }.All(h => Enumerable.Range(4, 3).All(w => AgendaView.Disc(236, h, w) is var d && d >= 19 && d <= Math.Max(19, h / w) && d <= 236 / 7.0)));
+        var day = new DateTime(2032, 2, 29);
+        static IEnumerable<DependencyObject> Inside(DependencyObject root) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root))
+            .Select(i => VisualTreeHelper.GetChild(root, i)).SelectMany(c => Inside(c).Prepend(c));
+        var month = new AgendaView();
+        bool Round(double w, double h)
+        {
+            month.View.Measure(new Size(w, h));
+            month.View.Arrange(new Rect(0, 0, w, h));
+            month.View.UpdateLayout();
+            var stage = Inside(month.View).OfType<Canvas>().First();
+            var days = stage.Children.OfType<Button>().Where(b => b.Visibility == Visibility.Visible).ToList();
+            var mark = stage.Children.OfType<Border>().Single();
+            var at = (TranslateTransform)mark.RenderTransform;
+            return days.All(b => b.ActualWidth == b.ActualHeight && b.ActualHeight >= 12) && mark.ActualWidth == mark.ActualHeight
+                && days.Count(b => Math.Abs(Canvas.GetLeft(b) - at.X) < 0.01 && Math.Abs(Canvas.GetTop(b) - at.Y) < 0.01) == 1;
+        }
+        bool round = true;
+        foreach (string date in new[] { "2026-12-25", "2027-02-01", "2027-05-31", "2026-08-31" })
+        {
+            month.Go(DateTime.Parse(date, System.Globalization.CultureInfo.InvariantCulture));
+            round &= Round(640, 145) && Round(500, 110) && Round(900, 240);
+        }
+        Check("dia e destaque são círculos, alinhados, em meses de quatro a seis semanas", round);
+        Check("evento sem hora vale o dia todo", AgendaView.Compose(day, " Folga ", "") is { AllDay: true, Title: "Folga" } free && free.Start == day && free.End == day.AddDays(1));
+        Check("evento com hora dura uma hora, e hora errada não grava", AgendaView.Compose(day, "Dentista", "15:00") is { AllDay: false } at && at.Start == day.AddHours(15) && at.End == day.AddHours(16)
+            && AgendaView.Compose(day, "Dentista", "25:00") == null);
+        Check("a distância do dia é dita por extenso", new[] { 0, 1, -1, 5, -3 }.Select(n => AgendaView.Distance(day.AddDays(n), day)).SequenceEqual(new[] { "Hoje", "Amanhã", "Ontem", "Em 5 dias", "Há 3 dias" }));
     }
 
     static void ScheduleInputTests()

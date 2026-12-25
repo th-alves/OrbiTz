@@ -9,6 +9,8 @@ public enum WhatsAppPick
     Sent,
     /// <summary>Mais de um resultado: a pessoa precisa dizer quem é.</summary>
     Several,
+    /// <summary>Não foi enviada, mas a conversa pelo número abriu com o texto pronto.</summary>
+    Opened,
     /// <summary>Ninguém com esse nome.</summary>
     None,
     /// <summary>A pessoa desistiu antes do envio.</summary>

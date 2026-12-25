@@ -270,19 +270,21 @@ internal sealed class CalendarTile : HomeTile
         g.Children.Add(top);
         g.Children.Add(new Border { Height = 1, Background = K.Stroke, Margin = new Thickness(0, 4, 0, 4) }.At(row: 1));
         var bottom = new StackPanel();
+        _next.TextAlignment = _sub.TextAlignment = TextAlignment.Center;
         _next.TextTrimming = TextTrimming.CharacterEllipsis;
         _sub.TextTrimming = TextTrimming.CharacterEllipsis;
         bottom.Children.Add(_next);
         bottom.Children.Add(_sub.M(0, 2, 0, 0));
         var add = K.T("+ Adicionar tarefa", 11, K.Accent, true);
         add.Cursor = Cursors.Hand; add.Margin = new Thickness(0, 8, 0, 0);
+        add.HorizontalAlignment = HorizontalAlignment.Center;
         add.MouseLeftButtonUp += (_, _) => HomePage.OpenTasks();
         FK.Focusable(add, "Adicionar tarefa");
         add.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { e.Handled = true; HomePage.OpenTasks(); } };
         bottom.Children.Add(add);
         _add = add;
         _join = AyaKit.Pill("Entrar", Join, K.Accent, AyaKit.Soft(K.Accent), 26, 11, 14);
-        _join.HorizontalAlignment = HorizontalAlignment.Left;
+        _join.HorizontalAlignment = HorizontalAlignment.Center;
         _join.Visibility = Visibility.Collapsed;
         bottom.Children.Add(_join.M(0, 6, 0, 0));
         g.Children.Add(bottom.At(row: 2));
@@ -1379,15 +1381,11 @@ internal sealed class ShortcutsTile : HomeTile
 
     static Button Tile(ShortcutItem item)
     {
-        var (icon, ink) = Kind(item.Command);
         var face = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var mark = Ico.Make(icon, 16, ink, 1.8);
-        mark.HorizontalAlignment = HorizontalAlignment.Center;
-        face.Children.Add(mark);
-        if (icon == "zap") MarkFolder(item.Command, face);
+        face.Children.Add(ShortcutFace.Mark(item, 20, false));
         var name = K.T(item.Name, 11, K.Fg);
         name.TextAlignment = TextAlignment.Center;
-        face.Children.Add(name.M(0, 4, 0, 0));
+        face.Children.Add(name.M(0, 3, 0, 0));
         var button = new Button
         {
             Style = K.Ghost, Height = 46, Padding = new Thickness(0), Margin = new Thickness(2), Background = K.CardStrong,
@@ -1396,37 +1394,8 @@ internal sealed class ShortcutsTile : HomeTile
         FK.Accessible(button, "Abrir " + item.Name);
         Interaction.Press(button, 0.97);
         Span(button, face, K.Gap / 4);
-        button.Click += (_, _) => Run(item);
+        button.Click += (_, _) => ShortcutBook.Run(item);
         return button;
-    }
-
-    static (string Icon, Brush Ink) Kind(string command)
-    {
-        if (command.StartsWith("ms-settings", StringComparison.OrdinalIgnoreCase)) return ("settings", K.Violet);
-        if (command.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || command.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-            || command.StartsWith("www.", StringComparison.OrdinalIgnoreCase)) return ("cloud", K.Sky);
-        return ("zap", K.Accent);
-    }
-
-    /// <summary>Troca o raio pela pasta. A consulta ao disco fica fora da interface: um HD em repouso leva segundos.</summary>
-    static async void MarkFolder(string command, StackPanel face)
-    {
-        try
-        {
-            if (command.Length < 3 || command[1] != ':' || !await Task.Run(() => Directory.Exists(command))) return;
-            var mark = Ico.Make("folder", 16, K.Orange, 1.8);
-            mark.HorizontalAlignment = HorizontalAlignment.Center;
-            face.Children.RemoveAt(0);
-            face.Children.Insert(0, mark);
-        }
-        catch (Exception e) { Log.Write(e); }
-    }
-
-    // Mesma abertura da página Produtividade.
-    internal static void Run(ShortcutItem s)
-    {
-        try { Process.Start(new ProcessStartInfo(s.Command, s.Args) { UseShellExecute = true }); }
-        catch (Exception e) { Hub.Notify("Atalhos", "Não foi possível executar", s.Name + ": " + e.Message, false); }
     }
 }
 
@@ -1622,7 +1591,7 @@ internal sealed class InboxTile : HomeTile
         _text.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
         _text.LineHeight = 15;
         _text.MaxHeight = 30;
-        var open = AyaKit.Pill("Ver avisos", () => HomePage.Open("inbox"), K.Sky, AyaKit.Soft(K.Sky), 26, 11, 12);
+        var open = AyaKit.Pill("Ver notificações", () => HomePage.Open("inbox"), K.Sky, AyaKit.Soft(K.Sky), 26, 11, 12);
         open.HorizontalAlignment = HorizontalAlignment.Left;
         var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         panel.Children.Add(head);
@@ -1639,14 +1608,14 @@ internal sealed class InboxTile : HomeTile
     public override void Refresh()
     {
         var last = Hub.Inbox.OrderByDescending(i => i.Time).FirstOrDefault();
-        if (last == null) Show("Avisos", "", "Tudo em dia", "Nenhum aviso guardado");
-        else Show(last.Source, Hub.Inbox.Count == 1 ? "1 aviso" : $"{Hub.Inbox.Count} avisos", last.Title, last.Text);
+        if (last == null) Show("Notificações", "", "Tudo em dia", "Nada guardado");
+        else Show(last.Source, Hub.Inbox.Count.ToString(), last.Title, last.Text);
     }
 
     public override void Preview()
     {
         Refresh();
-        if (Hub.Inbox.Count == 0) Show("Agenda", "2 avisos", "Reunião em 10 min", "Sala 2, das 15:00 às 16:00.");
+        if (Hub.Inbox.Count == 0) Show("Agenda", "2", "Reunião em 10 min", "Sala 2, das 15:00 às 16:00.");
     }
 
     void Show(string source, string count, string title, string text)

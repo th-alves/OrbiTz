@@ -227,7 +227,7 @@ Conferência visual da aba (o harness não simula mouse, então o arraste em si 
 
 ## Distribuição
 
-Velopack (atual) vs MSIX (necessário para ler notificações do Windows de outros apps): a análise e a
+Velopack (atual) vs MSIX (Microsoft Store): a análise e a
 recomendação estão em **docs/DISTRIBUICAO.md**.
 
 ## Acessibilidade dos controles desenhados à mão

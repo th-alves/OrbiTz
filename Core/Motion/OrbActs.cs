@@ -1,7 +1,9 @@
+using System.Text.RegularExpressions;
+
 namespace TzOrbity;
 
 /// <summary>Os gestos do Orb: cada um conta uma coisa só.</summary>
-public enum OrbAct { None, Glance, Curious, Wink, Hop, Stretch, Scan, Perk, Nod, Proud, Cheer, Confused, Refuse }
+public enum OrbAct { None, Glance, Curious, Wink, Hop, Stretch, Scan, Perk, Nod, Proud, Cheer, Confused, Refuse, Read, Giggle, Innocent }
 
 /// <summary>
 /// O quanto um gesto tira o rosto do lugar; tudo zero = parado. Olhar de -1 a 1, giro em graus, deslocamento em DIP; os
@@ -28,7 +30,8 @@ public static class OrbActs
     public static double Length(OrbAct act) => act switch
     {
         OrbAct.Glance => 1.5, OrbAct.Curious => 1.7, OrbAct.Wink => .5, OrbAct.Hop => .75, OrbAct.Stretch => 1.9, OrbAct.Scan => 1.6,
-        OrbAct.Perk => .5, OrbAct.Nod => .75, OrbAct.Proud => 1.35, OrbAct.Cheer => 2.6, OrbAct.Confused => 2.7, OrbAct.Refuse => 1.7, _ => 0
+        OrbAct.Perk => .5, OrbAct.Nod => .75, OrbAct.Proud => 1.35, OrbAct.Cheer => 2.6, OrbAct.Confused => 2.7, OrbAct.Refuse => 1.7,
+        OrbAct.Read => 1.7, OrbAct.Giggle => 1.3, OrbAct.Innocent => 2.4, _ => 0
     };
 
     /// <summary>O gesto que combina com o que o Orb acabou de dizer.</summary>
@@ -130,8 +133,39 @@ public static class OrbActs
                 double k = Hold(t, 0, .12, 1.15, end), shake = Math.Sin(2 * Math.PI * t / .34) * Math.Exp(-1.6 * t) * k;
                 return new(LookX: .75 * shake, LookY: .45 * k, X: 8 * shake, Left: -.34 * k, Right: -.34 * k, Y: 2.5 * k, Squint: .25 * k) { Hold = k };
             }
+            case OrbAct.Read:       // lê a linha duas vezes, espremendo os olhos
+            {
+                double k = Hold(t, 0, .15, end - .25, end), line = t < .85 ? Ease(t, .1, .75) : Ease(t, .95, 1.5);
+                return new(LookX: side * (.1 + .85 * line) * k, LookY: .12 * k, Squint: .4 * k, Tilt: side * 4 * k, X: side * 3 * k) { Hold = k };
+            }
+            case OrbAct.Giggle:     // ri baixinho, sacudindo
+            {
+                double k = Hold(t, 0, .14, end - .3, end), shake = Math.Abs(Math.Sin(2 * Math.PI * t / .32));
+                return new(Happy: 1.8 * k, Y: -4 * shake * k, Tall: -.05 * shake * k, Tilt: side * 6 * k * Math.Sin(2 * Math.PI * t / .64), LookY: -.1 * k) { Hold = .5 * k };
+            }
+            case OrbAct.Innocent:   // pego no flagra: leva um susto, olha para o outro lado e assobia, mas dá uma espiadinha
+            {
+                double jump = Arc(t, 0, .26), away = Hold(t, .1, .28, end - .3, end), peek = Hold(t, 1.35, 1.45, 1.68, 1.8);
+                return new(LookX: side * (-.9 * away + 1.55 * peek), LookY: -.6 * away + .5 * peek, Left: .3 * jump - .12 * away, Right: .3 * jump - .12 * away,
+                    Tilt: side * away * (-7 + 3.5 * Math.Sin(2 * Math.PI * t / .8)), X: -side * 3 * away, Y: -6 * jump) { Hold = Math.Max(jump, away) };
+            }
         }
         return default;
+    }
+
+    static readonly Regex Laughs = new("k{3,}|(?:ha|he|hi|rs){2,}|😂|🤣", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
+        Loves = new("❤|😍|🥰|te amo|saudade", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant),
+        Called = new(@"\borb\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>Lendo por cima do ombro: o gesto que combina com o que acabou de ser escrito.</summary>
+    public static OrbAct Reading(string before, string after)
+    {
+        if (after.Length <= before.Length) return OrbAct.None;
+        bool More(Regex what) => what.Count(after) > what.Count(before);
+        if (More(Laughs)) return OrbAct.Giggle;
+        if (More(Loves)) return OrbAct.Proud;
+        if (More(Called)) return OrbAct.Hop;
+        return after[^1] == before.LastOrDefault() ? OrbAct.None : after[^1] switch { '?' => OrbAct.Curious, '!' => OrbAct.Perk, _ => OrbAct.None };
     }
 
     /// <summary>O que ele faz por conta própria, sem ninguém pedir.</summary>

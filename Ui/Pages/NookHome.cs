@@ -24,8 +24,8 @@ public sealed class HomePage : PollingPage
     readonly string?[]?[] _edit = new string?[2][];        // posições da aba em edição (null = vaga)
     readonly Button?[] _slotButtons = new Button?[HomeBoard.Max];
     readonly Grid _board = new();
-    /// <summary>Pergunta da primeira abertura, no lugar dos widgets até a pessoa responder.</summary>
-    OnlineAsk? _ask;
+    /// <summary>A apresentação da primeira abertura, no lugar dos widgets até a pessoa responder à última pergunta.</summary>
+    Welcome? _welcome;
     readonly Grid _body = new();
     /// <summary>Painel de widgets abaixo da ilha: a janela o hospeda fora da <c>Root</c> da página.</summary>
     readonly WidgetTray _tray;
@@ -83,19 +83,27 @@ public sealed class HomePage : PollingPage
 
         Root.IsVisibleChanged += (_, _) => ReleaseHiddenCover();
         SelectTab(0);
-        SyncAsk();
+        SyncWelcome();
     }
 
-    void SyncAsk()
+    void SyncWelcome()
     {
-        bool show = Settings.OnlinePending && !_editing;
-        if (show == (_ask != null)) return;
-        if (_ask != null) { _body.Children.Remove(_ask); _ask = null; }
-        foreach (UIElement part in _body.Children) part.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
-        if (!show) return;
-        _ask = new OnlineAsk();
-        Grid.SetRowSpan(_ask, 2);
-        _body.Children.Add(_ask);
+        bool show = Welcome.Pending && !_editing, shown = _welcome?.Parent != null;
+        if (show != shown)
+        {
+            if (shown) _body.Children.Remove(_welcome);
+            foreach (UIElement part in _body.Children) part.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+            if (show)
+            {
+                _welcome ??= new Welcome(SyncWelcome);
+                Grid.SetRowSpan(_welcome, 2);
+                _body.Children.Add(_welcome);
+            }
+        }
+        if (Welcome.Pending) return;       // editar no meio não perde o passo
+        bool over = _welcome != null;
+        _welcome = null;
+        if (over && CanAnimate) RevealWidgets(_tab == 0 ? _daily : _work);
     }
 
     Border Tab(string text, int index)
@@ -479,7 +487,7 @@ public sealed class HomePage : PollingPage
         _undo = null;
         _edit[0] = _edit[1] = null;
         _header.SetEditing(true);
-        SyncAsk();
+        SyncWelcome();
         Remount();
         IslandWindow.Instance?.SyncTray();
     }
@@ -494,7 +502,7 @@ public sealed class HomePage : PollingPage
         _tray.Cancel();
         _edit[0] = _edit[1] = null;
         _header.SetEditing(false);
-        SyncAsk();
+        SyncWelcome();
         Remount();
         if (keys && Polling) _header.FocusEdit();        // o painel vai sair: o teclado volta ao lápis
         IslandWindow.Instance?.SyncTray();
@@ -568,6 +576,9 @@ public sealed class HomePage : PollingPage
         Root.Dispatcher.BeginInvoke(() => { _slotButtons[slot]?.Focus(); }, DispatcherPriority.Input);
 
     internal bool Editing => _editing;
+    internal Welcome? Tour => _welcome;
+    internal void ShowTour() { ExitEdit(); _welcome = Drop(_welcome); Welcome.Again(); SyncWelcome(); }
+    Welcome? Drop(Welcome? old) { if (old?.Parent != null) _body.Children.Remove(old); return null; }
     internal FrameworkElement? TrayView => _editing ? _tray.View : null;
     internal double TrayHeight(double width) => _tray.HeightFor(width);
     internal double TrayFullHeight(double width) => _tray.FullHeightFor(width);
@@ -705,7 +716,7 @@ public sealed class HomePage : PollingPage
     void SyncBoard()
     {
         if (_editing) return;
-        SyncAsk();
+        SyncWelcome();
         int other = 1 - _tab;
         if (!_mounted[other].SequenceEqual(Desired(other))) _dirty[other] = true;
         if (!_mounted[_tab].SequenceEqual(Desired(_tab))) Mount(_tab);

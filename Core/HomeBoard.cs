@@ -34,7 +34,7 @@ public static class HomeBoard
         new("agents", "Agentes de IA", "sparkle", "O que estão fazendo", "focus"),
         new("weather", "Tempo", "cloud", "Clima de agora", "day"),
         new("water", "Água", "drop", "Copos do dia", "day"),
-        new("inbox", "Avisos", "bell", "Última notificação", "day"),
+        new("inbox", "Notificações", "bell", "A mais recente", "day"),
         new("system", "Sistema", "cpu", "CPU, RAM, disco", "system"),
         new("controls", "Controles", "sliders", "Volume e brilho", "system"),
         new("monitors", "Monitores", "monitor", "Brilho e contraste", "system"),

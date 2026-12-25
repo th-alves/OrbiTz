@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace TzOrbity;
 
 /// <summary>
-/// Modo jogo: com um app em tela cheia ou janela sem bordas em primeiro plano, aplica o perfil do app (ou o
+/// Modo jogo: com um jogo em tela cheia ou janela sem bordas em primeiro plano, aplica o perfil do app (ou o
 /// padrão das Configurações): corta animações decorativas, desliga os olhos, segura banners no Inbox e suspende
 /// as consultas periódicas de clima, calendário, agentes e atualizações. Ao sair, tudo volta e os avisos
 /// segurados viram um resumo. A ilha continua WS_EX_NOACTIVATE, então nunca rouba o foco do jogo.
@@ -33,6 +33,18 @@ public static class Game
         return profile != null ? profile.Actions : s.GameDefaultActions;
     }
 
+    /// <summary>
+    /// O que vale para o app em tela cheia. As reduções são só de jogo, ou de quem tem perfil. Vídeo, apresentação e
+    /// trabalho em tela cheia seguem como sempre; só que, com a ilha escondida, os avisos esperam: ninguém os veria.
+    /// </summary>
+    public static GameActions ActionsFor(AppSettings s, string app, bool game, bool hidden)
+    {
+        if (string.IsNullOrWhiteSpace(app)) return GameActions.None;
+        bool named = s.GameProfiles.Any(p => string.Equals(p.App, app, StringComparison.OrdinalIgnoreCase));
+        var actions = game || named ? Resolve(s, app) : GameActions.None;
+        return hidden && !game ? actions | GameActions.HoldBanners : actions;
+    }
+
     /// <summary>Nome do processo de uma janela (sem .exe); vazio para a própria ilha ou quando não dá para ler.</summary>
     public static string AppOf(IntPtr hwnd)
     {
@@ -50,9 +62,9 @@ public static class Game
     public static string ForegroundApp() => AppOf(Native.GetForegroundWindow());
 
     /// <summary>Chamado pela ilha quando a janela em primeiro plano muda ou a varredura de 2 s roda.</summary>
-    public static void Evaluate(bool fullscreen, string app)
+    public static void Evaluate(bool fullscreen, string app, bool game = true, bool hidden = false)
     {
-        var actions = fullscreen ? Resolve(Settings.Current, app) : GameActions.None;
+        var actions = fullscreen ? ActionsFor(Settings.Current, app, game, hidden) : GameActions.None;
         bool active = actions != GameActions.None;
         string a = active ? app : "";
         if (active == Active && a == App && actions == Actions) return;
@@ -63,9 +75,10 @@ public static class Game
         if (active)
         {
             BeginSession(a);
-            Log.Write(was ? $"jogo: {prev} → {a} · {Describe(actions)}" : $"jogo: {a} · {Describe(actions)}");
+            string what = game ? "jogo" : "tela cheia";
+            Log.Write(was ? $"{what}: {prev} → {a} · {Describe(actions)}" : $"{what}: {a} · {Describe(actions)}");
         }
-        else if (was) Log.Write("jogo: fim · " + LastSummary);
+        else if (was) Log.Write("tela cheia: fim · " + LastSummary);
         ApplyServices();
         Changed?.Invoke();
     }

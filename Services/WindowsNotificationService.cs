@@ -3,10 +3,47 @@ using Windows.UI.Notifications.Management;
 
 namespace TzOrbity;
 
+/// <summary>Um aviso do Windows. O conteúdo só é aberto quando o aviso é novo.</summary>
+internal sealed record WindowsNotice(uint Id, Func<(string AppId, string App, IReadOnlyList<string> Texts)> Open);
+
+/// <summary>O que o Windows responde sobre os avisos, separado para o runner responder no lugar dele.</summary>
+internal sealed class WindowsNoticeSource
+{
+    public Func<CancellationToken, Task<bool>> Allow { get; init; } = async token =>
+    {
+        var listener = UserNotificationListener.Current;
+        // Pedir de novo o que já foi dado custa uma ida ao Windows; sem pacote ele responde direto.
+        return listener.GetAccessStatus() == UserNotificationListenerAccessStatus.Allowed
+            || await listener.RequestAccessAsync().AsTask(token) == UserNotificationListenerAccessStatus.Allowed;
+    };
+
+    public Func<CancellationToken, Task<IReadOnlyList<WindowsNotice>>> Read { get; init; } = async token =>
+        (await UserNotificationListener.Current.GetNotificationsAsync(NotificationKinds.Toast).AsTask(token)).Select(n => new WindowsNotice(n.Id, () =>
+        {
+            var app = n.AppInfo;
+            var texts = n.Notification?.Visual?.GetBinding(KnownNotificationBindings.ToastGeneric)?.GetTextElements();
+            return (app?.AppUserModelId ?? "", app?.DisplayInfo?.DisplayName ?? "Windows", texts?.Select(t => t.Text).ToList() ?? new List<string>());
+        })).ToList();
+
+    /// <summary>Por que nenhum aplicativo consegue avisar neste Windows; vazio = os avisos estão ligados.</summary>
+    public Func<string> Muted { get; init; } = () =>
+    {
+        try
+        {
+            var state = ToastNotificationManager.CreateToastNotifier("Windows.SystemToast.Explorer").Setting;
+            if (state is not (NotificationSetting.DisabledForUser or NotificationSetting.DisabledByGroupPolicy)) return "";
+            using var service = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\WpnService");
+            return service?.GetValue("Start") is 4 ? "O serviço de notificações deste Windows está desativado. Nenhum aplicativo consegue avisar."
+                : "Os avisos deste Windows estão desligados. Nenhum aplicativo consegue avisar.";
+        }
+        catch (Exception e) { Log.Write($"avisos do Windows: estado não lido ({e.HResult:X8})"); return ""; }      // sem saber, a leitura segue
+    };
+}
+
 /// <summary>
-/// Lê as notificações do Windows via UserNotificationListener. Esta API exige "identidade de pacote" (MSIX)
-/// e a permissão do usuário em Configurações > Privacidade > Notificações. Sem isso, o Windows nega o acesso
-/// e o app mostra o motivo em vez de fingir que funciona.
+/// Lê os avisos que os outros aplicativos mandam ao Windows. Não precisa de pacote (MSIX): basta a permissão em
+/// Configurações, Privacidade, Notificações. Se o Windows não deixa, ou se os avisos dele estão desligados, o estado
+/// diz isso em vez de fingir que funciona.
 /// </summary>
 public sealed class WindowsNotificationService
 {
@@ -24,10 +61,15 @@ public sealed class WindowsNotificationService
     }
     public event Action? StatusChanged;
     public bool Active { get; private set; }
+    /// <summary>O Windows está com os avisos de todos os aplicativos desligados: não há o que ler.</summary>
+    public bool Muted { get; private set; }
+    internal WindowsNoticeSource Source { get; init; } = new();
     readonly HashSet<uint> _seen = new();
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
+    /// <summary>Com os avisos do Windows desligados, só vale olhar de vez em quando se voltaram (30 s).</summary>
+    const int MutedTicks = 20;
     bool _enabled, _retry, _initialized, _busy;
-    int _generation;
+    int _generation, _ticks;
     CancellationTokenSource? _cycle;
 
     public WindowsNotificationService() => Health.Track("inbox", "Notificações do Windows",
@@ -59,7 +101,7 @@ public sealed class WindowsNotificationService
     {
         ++_generation;
         StopPolling();
-        _enabled = _retry = _initialized = false;
+        _enabled = _retry = _initialized = Muted = false;
         _seen.Clear();
         Status = "Desativado";
     }
@@ -82,21 +124,18 @@ public sealed class WindowsNotificationService
         Status = "Verificando acesso";
         try
         {
-            // Sem identidade de pacote, repetir a solicitação não resolve.
-            _ = Windows.ApplicationModel.Package.Current.Id;
-            var listener = UserNotificationListener.Current;
             _cycle = new CancellationTokenSource();
-            var access = await listener.RequestAccessAsync().AsTask(_cycle.Token).WaitAsync(Health.RestartTimeout);
+            bool allowed = await Source.Allow(_cycle.Token).WaitAsync(Health.RestartTimeout);
             if (generation != _generation) return;
-            if (access != UserNotificationListenerAccessStatus.Allowed)
+            if (!allowed)
             {
                 Fail(new UnauthorizedAccessException());
                 return;
             }
-            await ReadAsync(listener, generation);
+            await ReadAsync(generation);
             if (generation != _generation) return;
             Active = true;
-            Status = "Ativo";
+            CheckMuted();
             Health.Ok("inbox");
             _timer.Tick += Tick;
             _timer.Start();
@@ -104,12 +143,19 @@ public sealed class WindowsNotificationService
         catch (Exception e) { if (generation == _generation) Fail(e); }
     }
 
+    void CheckMuted()
+    {
+        string why = Source.Muted();
+        Muted = why.Length > 0;
+        Status = Muted ? why : "Ativo";
+    }
+
     void Fail(Exception e)
     {
         StopPolling();
         Status = e switch
         {
-            { HResult: unchecked((int)0x80073D54) } => "Indisponível sem identidade de pacote (MSIX).",
+            { HResult: unchecked((int)0x80073D54) } => "Este Windows só libera a leitura para aplicativos da Store.",
             UnauthorizedAccessException => "Sem permissão do Windows. Confira Privacidade > Notificações.",
             _ => "Falha ao consultar o Windows. Veja Configurações > Diagnóstico."
         };
@@ -118,19 +164,26 @@ public sealed class WindowsNotificationService
         Health.Fail("inbox", Status);
     }
 
-    async void Tick(object? sender, EventArgs args)
+    async void Tick(object? sender, EventArgs args) => await PollAsync();
+
+    /// <summary>Uma olhada nos avisos: o relógio chama a cada 1,5 s.</summary>
+    internal async Task PollAsync()
     {
         if (_busy || !Active) return;
         int generation = _generation;
         _busy = true;
-        try { await ReadAsync(UserNotificationListener.Current, generation); }
+        try
+        {
+            if (++_ticks % MutedTicks == 0) CheckMuted();
+            if (!Muted) await ReadAsync(generation);
+        }
         catch (Exception e) { if (generation == _generation) Fail(e); }
         finally { if (generation == _generation) _busy = false; }
     }
 
-    async Task ReadAsync(UserNotificationListener listener, int generation)
+    async Task ReadAsync(int generation)
     {
-        var list = await listener.GetNotificationsAsync(NotificationKinds.Toast).AsTask(_cycle!.Token).WaitAsync(Health.RestartTimeout);
+        var list = await Source.Read(_cycle!.Token).WaitAsync(Health.RestartTimeout);
         if (generation != _generation) return;
         var ids = new HashSet<uint>();
         foreach (var n in list)
@@ -138,16 +191,15 @@ public sealed class WindowsNotificationService
             if (generation != _generation) return;
             try
             {
-                uint id = n.Id;
-                ids.Add(id);
-                if (!_initialized || _seen.Contains(id)) { _seen.Add(id); continue; }
-                string app = n.AppInfo?.DisplayInfo?.DisplayName ?? "Windows";
-                var texts = n.Notification?.Visual?.GetBinding(KnownNotificationBindings.ToastGeneric)?.GetTextElements();
-                string title = texts != null && texts.Count > 0 ? texts[0].Text : app;
-                string body = texts != null && texts.Count > 1 ? string.Join(" ", texts.Skip(1).Select(x => x.Text)) : "";
+                ids.Add(n.Id);
+                if (!_initialized || _seen.Contains(n.Id)) { _seen.Add(n.Id); continue; }
+                var (appId, app, texts) = n.Open();
+                string title = texts.Count > 0 ? texts[0] : app;
+                string body = texts.Count > 1 ? string.Join(" ", texts.Skip(1)) : "";
+                string reply = Settings.Current.ReplyWhatsApp ? WhatsApp.Chat(appId, title) : "";
                 (title, body) = PreviewText(app, title, body, Settings.Current.NotificationPreview);
-                // Marca antes da publicação: mesmo que um assinante falhe, a Inbox já pode ter recebido o item.
-                PublishOnce(_seen, id, () => Hub.Notify(app, title, body));
+                // Marca antes da publicação: mesmo que um assinante falhe, a página já pode ter recebido o item.
+                PublishOnce(_seen, n.Id, () => Hub.Notify(app, title, body, reply: reply));
                 if (generation != _generation) return;
             }
             catch (Exception e) { Log.Write($"Inbox: item inválido ({e.HResult:X8})"); }

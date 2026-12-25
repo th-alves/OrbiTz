@@ -230,6 +230,10 @@ public class AppSettings
     public bool BannerEnabled { get; set; } = true;
     public double BannerSeconds { get; set; } = 4;
     public bool ListenWindowsNotifications { get; set; } = true;
+    /// <summary>Uma mensagem do WhatsApp chega perguntando se você quer responder ali mesmo.</summary>
+    public bool ReplyWhatsApp { get; set; } = true;
+    /// <summary>O Orb espia enquanto você escreve a resposta. Só na tela.</summary>
+    public bool OrbSnoops { get; set; } = true;
     public bool NotificationPreview { get; set; } = true;
 
     // Foco
@@ -932,13 +936,13 @@ public static class Modules
         new("media", "\uE8D6", "Mídia"),
         new("focus", "\uE916", "Foco"),
         new("ambience", "\uE995", "Ambientação"),
-        new("inbox", "\uE715", "Inbox"),
+        new("inbox", "\uE715", "Notificações"),
         new("productivity", "\uE70F", "Produtividade"),
         new("clipboard", "\uE77F", "Prateleira"),
         new("mixer", "\uE767", "Mixer de volume"),
         new("system", "\uE772", "Sistema"),
         new("ai", "AI", "Agentes de IA"),
-        new("mirror", "\uE722", "Mirror"),
+        new("mirror", "\uE722", "Espelho"),
         new("orb", "\uE720", "E aí, Orb"),
     };
 
@@ -1046,6 +1050,10 @@ public class InboxItem
     public bool Important { get; set; }
     /// <summary>Ação ao tocar no banner (ex.: "update"); vazio = abrir o Inbox.</summary>
     public string Action { get; set; } = "";
+    /// <summary>Com quem é a conversa do WhatsApp que dá para responder pela ilha; vazio = aviso comum. Vale mesmo com o conteúdo oculto.</summary>
+    public string Reply { get; set; } = "";
+    /// <summary>Aviso de exemplo: responder a ele não envia nada.</summary>
+    public bool Sample { get; set; }
 }
 
 /// <summary>Barramento central: qualquer módulo publica notificações e eventos de agentes aqui.</summary>
@@ -1087,13 +1095,13 @@ public static class Hub
         HeldChanged?.Invoke();
     }
 
-    public static void Notify(string source, string title, string text, bool important = false, bool banner = true, bool bypassDnd = false)
+    public static void Notify(string source, string title, string text, bool important = false, bool banner = true, bool bypassDnd = false, string reply = "")
     {
         try
         {
             Application.Current.Dispatcher.Invoke(() =>
             {
-                var it = new InboxItem { Source = source, Title = title, Text = text, Important = important, Action = source == "Atualização" && (title.StartsWith("Nova versão", StringComparison.Ordinal) || title.StartsWith("Voltando", StringComparison.Ordinal)) ? "update" : "" };
+                var it = new InboxItem { Source = source, Title = title, Text = text, Important = important, Reply = reply, Action = source == "Atualização" && (title.StartsWith("Nova versão", StringComparison.Ordinal) || title.StartsWith("Voltando", StringComparison.Ordinal)) ? "update" : "" };
                 Inbox.Insert(0, it);
                 while (Inbox.Count > 200) Inbox.RemoveAt(Inbox.Count - 1);
                 if (!banner || !Settings.Current.BannerEnabled) return;
@@ -1133,7 +1141,7 @@ public static class Hub
         {
             Source = "Não perturbar",
             Title = held.Count == 1 ? "1 notificação esperando" : $"{held.Count} notificações esperando",
-            Text = who.Length > 0 ? $"{who} — toque para abrir o Inbox" : "Toque para abrir o Inbox",
+            Text = who.Length > 0 ? $"{who} — toque para ver" : "Toque para ver",
             Important = true
         };
     }

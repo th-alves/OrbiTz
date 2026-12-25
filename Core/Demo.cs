@@ -78,7 +78,7 @@ static class Demo
     static readonly InboxItem[] Notices =
     {
         new() { Source = "Claude Code", Title = "Tarefa concluída", Text = "Redesign do balão pronto · TzOrbity" },
-        new() { Source = "WhatsApp", Title = "Marina Costa", Text = "Subi a versão nova do layout, dá uma olhada quando puder? Fiz também os ajustes de ontem." },
+        new() { Source = "WhatsApp", Title = "Marina Costa", Reply = "Marina Costa", Sample = true, Text = "Subi a versão nova do layout, dá uma olhada quando puder? Fiz também os ajustes de ontem." },
         new() { Source = "Bateria", Title = "Bateria crítica", Text = "8% restantes. Conecte o carregador.", Important = true },
         new() { Source = "Água", Title = "Hora de beber água", Text = "3 de 8 copos hoje." },
         new() { Source = "Agenda", Title = "Reunião de equipe em 10 min", Text = "Sala 2, 14:30 às 15:30.", Important = true },
@@ -88,6 +88,8 @@ static class Demo
         new() { Source = "Orb", Title = "Brilho em 35%", Text = "Tela interna", Action = "orb" },
         new() { Source = "Orb", Title = "Quem descobriu o Brasil?", Text = "A expedição de Pedro Álvares Cabral chegou à costa da Bahia em 22 de abril de 1500. Milhões de indígenas já viviam aqui quando os portugueses desembarcaram.", Action = "orb" }
     };
+    /// <summary>A mensagem de exemplo do WhatsApp, que dá para responder sem enviar nada.</summary>
+    public static InboxItem Message => Notices.First(n => n.Sample);
     public static int NoticeCount => Notices.Length;
     /// <summary>Avisos de exemplo para fotografar o balão.</summary>
     public static InboxItem Notice(int i) => Notices[i % Notices.Length];

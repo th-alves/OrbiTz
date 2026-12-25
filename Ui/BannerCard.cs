@@ -28,6 +28,39 @@ internal sealed class BannerCard : Grid, IFrameSink
 
     BannerInk _ink = BannerInk.For(((SolidColorBrush)K.Accent).Color);
     double _time = BannerIntro.Total, _left = 1, _opacity = -1;
+
+    // ---------------- Mensagem que dá para responder ----------------
+    /// <summary>O cartão da conversa; toma o lugar do resto num aviso com <see cref="InboxItem.Reply"/>.</summary>
+    public ChatCard Chat { get; } = new() { Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Top };
+    readonly StackPanel _said = new() { Margin = new Thickness(14, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+    /// <summary>A altura mudou com o balão aberto.</summary>
+    public event Action? Resized;
+    bool Replies => Chat.Visibility == Visibility.Visible;
+    double Length => Replies ? BannerIntro.Impact + ChatCard.EnterTime : BannerIntro.Total;
+
+    void Talk(bool on)
+    {
+        Chat.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (!on) Chat.Halt();
+        _badge.Visibility = _said.Visibility = _chip.Visibility = on || _facing ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    void FitChat()
+    {
+        if (!Replies) return;
+        Height = Tall = Chat.Wanted;
+        Repaint();
+        Resized?.Invoke();
+    }
+
+    /// <summary>A conversa andou: troca a mensagem sem mexer no que está sendo escrito.</summary>
+    public void Say(InboxItem it)
+    {
+        Chat.Say(it);
+        AutomationProperties.SetName(this, string.Join(". ", new[] { it.Source, it.Title, it.Text }.Where(s => s.Length > 0)));
+        if (Width > 0) Chat.Measure(new Size(Width, double.PositiveInfinity));
+        FitChat();
+    }
     bool _moving, _quiet;
 
     /// <summary>Altura deste aviso: a de sempre, ou mais quando o Orb responde com um texto longo.</summary>
@@ -53,13 +86,16 @@ internal sealed class BannerCard : Grid, IFrameSink
         _badgeMove = new TransformGroup { Children = { _pop, _swing } };
         Children.Add(_badge);
 
-        var words = new StackPanel { Margin = new Thickness(14, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+        var words = _said;
         _title.Margin = new Thickness(0, 1, 0, 1);
         words.Children.Add(_source); words.Children.Add(_title); words.Children.Add(_text);
         Children.Add(words.At(col: 1));
 
         _chip.Margin = new Thickness(0, 0, Side, 0);
         Children.Add(_chip.At(col: 2));
+        SetColumnSpan(Chat, 3);
+        Children.Add(Chat);
+        Chat.Resized += FitChat;
         _lines = new FrameworkElement[] { _source, _title, _text, _chip };
 
         Back = new Layer(DrawBack);
@@ -166,14 +202,15 @@ internal sealed class BannerCard : Grid, IFrameSink
         _facing = facing;
         _face.Visibility = facing ? Visibility.Visible : Visibility.Collapsed;
         foreach (UIElement child in Children)
-            if (child != _face) child.Visibility = facing ? Visibility.Collapsed : Visibility.Visible;
+            if (child != _face && child != Chat) child.Visibility = facing ? Visibility.Collapsed : Visibility.Visible;
         Repaint();
     }
 
     public void Fill(InboxItem it)
     {
         Swap(false);
-        _ink = BannerInk.For(Tone(it.Source, it.Important));
+        Talk(it.Reply.Length > 0);
+        _ink = BannerInk.For(Replies ? ChatCard.Green : Tone(it.Source, it.Important));
         _source.Text = it.Source;
         _source.Foreground = _ink.Label;
         _title.Text = it.Title;
@@ -205,6 +242,12 @@ internal sealed class BannerCard : Grid, IFrameSink
         if (update) { _action.VerticalAlignment = VerticalAlignment.Center; _chip.Child = _action; }
         else { _arrow.HorizontalAlignment = HorizontalAlignment.Center; _arrow.VerticalAlignment = VerticalAlignment.Center; _chip.Child = _arrow; }
         AutomationProperties.SetName(this, string.Join(". ", new[] { it.Source, it.Title, it.Text }.Where(s => s.Length > 0)));
+        if (Replies)
+        {
+            Chat.Box.Text = "";
+            Chat.Show(ReplyStage.Ask, "", false);
+            Say(it);
+        }
         Repaint();
     }
 
@@ -231,7 +274,8 @@ internal sealed class BannerCard : Grid, IFrameSink
         public Peer(BannerCard owner) : base(owner) { }
         protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Text;
         protected override string GetClassNameCore() => nameof(BannerCard);
-        protected override List<AutomationPeer>? GetChildrenCore() => null;
+        // Um aviso é um item só; com a resposta aberta, os botões e o campo também precisam ser alcançados.
+        protected override List<AutomationPeer>? GetChildrenCore() => ((BannerCard)Owner).Replies ? base.GetChildrenCore() : null;
     }
 
     // ---------------- Tempo ----------------
@@ -254,8 +298,10 @@ internal sealed class BannerCard : Grid, IFrameSink
     /// <summary>Vai para o instante <paramref name="t"/> da entrada (também usado pela folha de quadros).</summary>
     internal void Seek(double t)
     {
-        _time = Math.Clamp(t, 0, BannerIntro.Total);
-        double pop = BannerIntro.Pop(_time);
+        _time = Math.Clamp(t, 0, Length);
+        if (Replies) Chat.Enter(_quiet && _time > BannerIntro.Impact ? ChatCard.EnterTime : _time - BannerIntro.Impact);
+        t = Math.Min(_time, BannerIntro.Total);
+        double pop = BannerIntro.Pop(t);
         _pop.ScaleX = _pop.ScaleY = Math.Max(0, pop);
         _swing.Angle = _quiet ? 0 : BannerIntro.Swing(_time);
         for (int i = 0; i < _lines.Length; i++)
@@ -271,7 +317,7 @@ internal sealed class BannerCard : Grid, IFrameSink
     {
         if (!_moving) return false;
         Seek(_time + dt);
-        if (_time < BannerIntro.Total) return true;
+        if (_time < Length) return true;
         Rest();
         return false;
     }
@@ -286,7 +332,7 @@ internal sealed class BannerCard : Grid, IFrameSink
     void Rest()
     {
         _moving = false;
-        Seek(BannerIntro.Total);
+        Seek(Length);
         _badge.RenderTransform = Transform.Identity;
         foreach (var line in _lines) line.RenderTransform = Transform.Identity;
     }
@@ -378,7 +424,7 @@ internal sealed class BannerCard : Grid, IFrameSink
 
     double Middle => Back.ActualWidth / 2;
     /// <summary>Centro do ícone nas coordenadas das camadas (o balão é centrado nelas).</summary>
-    Point Target => new(Middle - Width / 2 + Side + BadgeSize / 2, Tall / 2);
+    Point Target => Replies ? new(Middle - Width / 2 + Chat.Portrait.X, Chat.Portrait.Y) : new(Middle - Width / 2 + Side + BadgeSize / 2, Tall / 2);
 
     readonly StreamGeometry _track = new(), _lit = new();
 
@@ -388,8 +434,9 @@ internal sealed class BannerCard : Grid, IFrameSink
         var at = Target;
         double lit = Math.Clamp(BannerIntro.Pop(_time), 0, 1), flash = BannerIntro.Flash(_time);
         // Banho de cor que sai do ícone: fica no repouso, bem baixo, e estoura na batida.
-        Glow(dc, _ink.Wash, at, Width * .62, Tall * 1.25, lit);
-        Glow(dc, _ink.Halo, at, BadgeSize * 1.5, BadgeSize * 1.5, lit);
+        // A conversa é calma: a cor fica nos balões, e só a chegada tem luz.
+        if (!Replies) Glow(dc, _ink.Wash, at, Width * .62, Tall * 1.25, lit);
+        if (!Replies) Glow(dc, _ink.Halo, at, BadgeSize * 1.5, BadgeSize * 1.5, lit);
         if (!_moving) return;
         Glow(dc, _ink.Burst, at, 60 + 150 * (1 - flash), 60 + 60 * (1 - flash), flash);
         Wave(dc, at, 0, 1);
@@ -459,7 +506,7 @@ internal sealed class BannerCard : Grid, IFrameSink
     void DrawFront(DrawingContext dc)
     {
         double len = Path.Length;
-        if (_opacity <= 0 || len <= 0 || _facing) return;
+        if (_opacity <= 0 || len <= 0 || _facing || Replies) return;
         var (from, to, f) = Light();
         if (f > .002)
         {

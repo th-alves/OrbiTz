@@ -207,6 +207,7 @@ public partial class App : Application
         win.ContentRendered += StartSecondaryOnce;
         win.Show();
         win.WatchNews();
+        win.WatchWelcome();
         // Auto-diagnóstico de "a ilha não aparece": um ajuste salvo que impede o desenho (tamanho zero, opacidade
         // zero, posição fora de todos os monitores) é corrigido na abertura, antes de virar um chamado de suporte.
         // Roda depois do primeiro layout: antes dele o retângulo e as molas ainda não refletem o que será desenhado,
@@ -548,8 +549,14 @@ public partial class App : Application
         if (Pick<CollapseMode>("--collapse") is { } speed) Settings.Current.CollapseSpeed = speed;
         // --look: dá para fotografar cada tema sem depender do que está salvo (nada é gravado no settings.json).
         if (LookOf(args) is { } look) Settings.Current.Look = look;
-        // --welcome: fotografa a primeira execução (a pergunta sobre a internet) sem mexer na resposta do usuário.
-        if (args.Contains("--welcome")) { Settings.Current.OnlineAsked = false; Settings.ShowOnline = true; }
+        // --welcome [N]: fotografa a primeira execução, no passo N, sem mexer na resposta do usuário.
+        int hi = Array.IndexOf(args, "--welcome");
+        if (hi >= 0)
+        {
+            Settings.Current.OnlineAsked = false;
+            Settings.ShowOnline = true;
+            if (hi + 1 < args.Length && int.TryParse(args[hi + 1], out int step)) Welcome.First = step - 1;
+        }
         // --all-modules: fotografa com todos os módulos ligados (não grava nada no settings.json).
         if (args.Contains("--all-modules"))
             foreach (var m in Modules.All) Settings.Current.Modules[m.Id] = true;
@@ -641,10 +648,12 @@ public partial class App : Application
             if (args.Contains("--live")) { RunNewsLive(shot.Dir); return; }
         }
 
+        if (hi >= 0 && args.Contains("--live")) { RunWelcomeLive(shot.Dir); return; }
+
         // --banner: o balão de notificação quadro a quadro (entrada, contagem, saída) e um de cada origem, offscreen.
         if (args.Contains("--banner"))
         {
-            if (args.Contains("--live")) { RunBannerLive(shot.Dir); return; }
+            if (args.Contains("--live")) { if (args.Contains("--reply")) RunReplyLive(shot.Dir); else RunBannerLive(shot.Dir); return; }
             int code = 0;
             try { Console.WriteLine("balão: " + RunBannerSheet(shot.Dir, shot.EffectiveScale)); }
             catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex); code = 1; }
@@ -1395,7 +1404,165 @@ public partial class App : Application
         ExitHarness(code);
     }
 
+    /// <summary>--welcome --live: o convite sai sozinho, o clique abre a apresentação e tirar uma seção muda a barra na hora.</summary>
+    async void RunWelcomeLive(string dir)
+    {
+        int code = 1;
+        try
+        {
+            Directory.CreateDirectory(dir);
+            bool ok = true;
+            void Say(bool good, string what) { ok &= good; Console.WriteLine((good ? "ok     " : "FALHOU ") + what); }
+            // Um app em tela cheia esconde a ilha do monitor dele: vale outro, se houver.
+            var screens = System.Windows.Forms.Screen.AllScreens;
+            int free = Array.IndexOf(Environment.GetCommandLineArgs(), "--screen") is var at and >= 0 && int.TryParse(Environment.GetCommandLineArgs().ElementAtOrDefault(at + 1), out int n) ? n : 0;
+            Settings.Current.Monitor = Math.Clamp(free, 0, screens.Length - 1);
+            var win = new IslandWindow();
+            win.Show();
+            win.WatchWelcome(harness: true);
+            IntPtr handle = new WindowInteropHelper(win).Handle;
+            for (int i = 0; i < 80 && !win.IsBanner; i++) await Task.Delay(100);
+            Say(win.IsBanner, "o convite sai sozinho");
+            await Task.Delay(1300);
+            await Task.Run(() => Shot.CaptureArea(handle, dir, "convite", 0));
+            win.FollowBanner();
+            await Task.Delay(900);
+            var tour = win.HomeShown?.Tour;
+            Say(tour?.Step == "abrir", "o clique abre a apresentação");
+            for (int i = 1; i <= 4 && tour != null; i++)
+            {
+                await Task.Delay(i == 1 ? 1800 : 1200);
+                if (tour.Step == "secoes")
+                {
+                    foreach (string id in new[] { "mirror", "ai", "ambience" }) Settings.Current.Modules[id] = false;
+                    Settings.Apply(SettingsChange.Modules);
+                    await Task.Delay(900);
+                    Say(ReferenceEquals(win.HomeShown?.Tour, tour) && tour.Step == "secoes", "mudar as seções mantém o passo");
+                }
+                string name = $"passo-{i}-{tour.Step}";
+                await Task.Run(() => Shot.CaptureArea(handle, dir, name, 0));
+                if (i < 4) tour.Next();
+            }
+            Say(tour?.Step == "internet", "termina na pergunta sobre a internet");
+            Settings.Current.AnswerOnline(false);
+            Settings.Apply(SettingsChange.Service);
+            await Task.Delay(1200);
+            Say(win.HomeShown?.Tour == null, "responder devolve os widgets");
+            await Task.Run(() => Shot.CaptureArea(handle, dir, "fim", 0));
+            win.Close();
+            code = ok ? 0 : 1;
+        }
+        catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex); }
+        ExitHarness(code);
+    }
+
     /// <summary>--banner --live: dois avisos na tela de verdade, com capturas, quadros medidos e a volta ao repouso.</summary>
+    /// <summary>--banner --reply --live: responder a uma mensagem na tela de verdade, com um WhatsApp de mentira. Nada é enviado.</summary>
+    async void RunReplyLive(string dir)
+    {
+        int code = 1;
+        try
+        {
+            Directory.CreateDirectory(dir);
+            bool ok = true;
+            void Say(bool good, string what) { ok &= good; Console.WriteLine((good ? "ok     " : "FALHOU ") + what); }
+            var screens = System.Windows.Forms.Screen.AllScreens;
+            int free = Array.IndexOf(Environment.GetCommandLineArgs(), "--screen") is var at and >= 0 && int.TryParse(Environment.GetCommandLineArgs().ElementAtOrDefault(at + 1), out int n) ? n : 0;
+            Settings.Current.Monitor = Math.Clamp(free, 0, screens.Length - 1);
+            Settings.Current.Fullscreen = FullscreenMode.Keep;      // um vídeo em tela cheia não pode atrapalhar a conferência
+            var win = new IslandWindow();
+            win.Show();
+            await Task.Delay(2500);
+            IntPtr handle = new WindowInteropHelper(win).Handle, before = Native.GetForegroundWindow();
+            int sinks = MotionHost.SinksCount;
+            var dock = win.Chat;
+            async Task Film(string name, int frames) { for (int k = 0; k < frames; k++) { int f = k; await Task.Run(() => Shot.CaptureArea(handle, dir, $"{name}-{f:00}", 0)); await Task.Delay(20); } }
+            async Task<bool> Until(Func<bool> what, int ms) { for (int t = 0; t < ms && !what(); t += 40) await Task.Delay(40); return what(); }
+            static void Press(IslandWindow w, string name) => w.Chat.Children.OfType<Button>().Concat(w.Chat.Children.OfType<StackPanel>().SelectMany(p => p.Children.OfType<Button>()))
+                .First(b => b.IsVisible && System.Windows.Automation.AutomationProperties.GetName(b) == name).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            InboxItem Message(string text, bool sample = false) => new() { Source = "WhatsApp", Title = "Marina Costa", Reply = "Marina Costa", Text = text, Sample = sample };
+
+            win.ShowBanner(Demo.Message);
+            await Film("chega", 8);
+            await Task.Delay(600);
+            Say(win.IsBanner && dock.Stage == ReplyStage.Ask, "a mensagem chega perguntando");
+            Press(win, "Não");
+            await Task.Delay(700);
+            Say(!win.IsBanner, "Não recolhe a ilha");
+
+            win.ShowBanner(Demo.Message);
+            await Task.Delay(1300);
+            Press(win, "Sim, responder");
+            await Film("abre", 12);
+            Say(dock.Stage == ReplyStage.Write && dock.Box.IsKeyboardFocusWithin, "Sim abre o campo já com o teclado");
+            await Film("espia", 14);
+            Say(dock.Spy.Here && dock.Spy.Awake, "o Orb sai de trás do balão para espiar");
+            const string typed = "Morri kkkk";
+            for (int i = 1; i <= typed.Length; i++) { dock.Box.Text = typed[..i]; dock.Box.CaretIndex = i; await Film($"digita{i:00}", 1); await Task.Delay(40); }
+            Say(dock.Spy.Doing == OrbAct.Giggle, "ele ri do que leu");
+            await Film("ri", 6);
+            await Task.Delay(700);
+            dock.Box.Text = "Ficou ótimo! Só mudaria o espaço entre os cartões da primeira tela.";
+            dock.Box.CaretIndex = dock.Box.Text.Length;
+            await Film("empurra", 6);
+            Say(dock.Spy.At.X + OrbSpy.Ball <= dock.Shape0.Left, "o balão empurra o Orb, sem passar por cima");
+            Say(dock.Box.IsKeyboardFocusWithin, "e o teclado continua no campo");
+            win.ShowBanner(Demo.Notice(3));
+            Say(win.Replying, "outro aviso não toma o lugar da resposta");
+            win.ShowBanner(Message("E aí, viu?", true));
+            Say(win.Replying && dock.HasText, "outra mensagem dela não apaga o que está escrito");
+            await Task.Delay(500);
+            await Film("escreve", 1);
+            Press(win, "Enviar");
+            await Film("envia", 10);
+            Say(Native.GetForegroundWindow() != handle, "o teclado volta para quem o tinha");
+            Say(await Until(() => dock.Stage == ReplyStage.Sent, 4000), "a mensagem é dada como enviada");
+            await Film("enviada", 6);
+            Say(await Until(() => !win.IsBanner, 4000), "e a ilha recolhe sozinha");
+
+            var asked = new List<(string Who, string? Exact, string Text)>();
+            var answer = new WhatsAppFound(WhatsAppPick.Several, new[] { "Marina Costa", "Marina Costa Trabalho" });
+            WhatsApp.Installed = () => true;
+            WhatsApp.Search = async (who, exact, text, _, _) => { asked.Add((who, exact, text)); await Task.Delay(300); return exact == null ? answer : new(WhatsAppPick.Sent, new[] { exact }, exact); };
+            win.ShowBanner(Message("Me liga?"));
+            await Task.Delay(600);
+            Press(win, "Sim, responder");
+            await Task.Delay(300);
+            dock.Box.Text = "Ligo já";
+            Press(win, "Enviar");
+            Say(await Until(() => dock.Stage == ReplyStage.Choose, 3000), "com duas pessoas do mesmo nome, pergunta qual");
+            await Task.Delay(500); await Film("qual", 1);
+            Press(win, "Marina Costa Trabalho");
+            Say(await Until(() => dock.Stage == ReplyStage.Sent, 3000) && asked is [_, ("Marina Costa", "Marina Costa Trabalho", "Ligo já")], "e envia para quem foi escolhida");
+            await Until(() => !win.IsBanner, 4000);
+
+            answer = new WhatsAppFound(WhatsAppPick.Unseen, Array.Empty<string>());
+            win.ShowBanner(Message("Oi?"));
+            await Task.Delay(600);
+            Press(win, "Sim, responder");
+            await Task.Delay(300);
+            dock.Box.Text = "Rascunho";
+            Press(win, "Enviar");
+            Say(await Until(() => dock.Stage == ReplyStage.Failed, 3000) && dock.Box.Text == "Rascunho", "uma falha guarda o texto e deixa tentar de novo");
+            await Task.Delay(500); await Film("falha", 1);
+            win.CloseBanner();
+            await Task.Delay(600);
+            win.OpenPage("inbox");
+            await Task.Delay(900);
+            win.Answer(Message("Oi?"));
+            await Film("aviso", 10);
+            Say(win.IsBanner && dock.Stage == ReplyStage.Write && dock.Box.Text == "Rascunho", "Responder em Notificações abre o campo com o rascunho");
+            win.CloseBanner();
+            await Task.Delay(2200);
+            Say(!win.IsBanner && MotionHost.SinksCount <= sinks, $"tudo volta ao repouso ({sinks} → {MotionHost.SinksCount}: {MotionHost.Active})");
+            if (before != IntPtr.Zero) Say(Native.GetForegroundWindow() != handle, "a ilha não fica com o teclado");
+            win.Close();
+            code = ok ? 0 : 1;
+        }
+        catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex); }
+        ExitHarness(code);
+    }
+
     async void RunBannerLive(string dir)
     {
         int code = 1;
@@ -1476,6 +1643,44 @@ public partial class App : Application
         for (int i = 0; i < Demo.NoticeCount; i++)
         { win.ShotBanner(Demo.Notice(i), 1.7, .8); kinds.Add((Take(), Demo.Notice(i).Source)); }
         Shot.ContactSheet(kinds, Path.Combine(dir, "balao-origens.png"), 560, 2, Colors.White);
+        // A resposta de uma mensagem, em cada ponto.
+        tall = 262;
+        var replies = new List<(BitmapSource, string)>();
+        void Reply(string name, ReplyStage stage, string typed, string note = "", IReadOnlyList<string>? options = null, bool app = false, double t = -1, ReplyStage from = ReplyStage.Ask)
+        { win.ShotReply(stage, typed, note, options, app, t, from); replies.Add((Take(), name)); }
+        const string said = "Ficou ótimo! Te ligo depois do almoço";
+        Reply("pergunta", ReplyStage.Ask, "");
+        Reply("campo vazio", ReplyStage.Write, "");
+        Reply("escrevendo", ReplyStage.Write, said);
+        Reply("texto longo", ReplyStage.Write, "Ficou ótimo! Só mudaria o espaço entre os cartões da primeira tela, que ainda está apertado. Te mando os detalhes depois do almoço, pode ser?");
+        Reply("enviando", ReplyStage.Sending, said, t: .6, from: ReplyStage.Write);
+        Reply("enviada", ReplyStage.Sent, said, "Enviada");
+        Reply("mais de um", ReplyStage.Choose, said, "Qual Marina?", new[] { "Marina Costa", "Marina Trabalho" });
+        Reply("não achou", ReplyStage.Failed, said, "Não achei Marina Costa na busca do WhatsApp. Nada foi enviado.", app: true);
+        Reply("falhou", ReplyStage.Failed, said, "Não consegui enviar. O WhatsApp não mostrou a tela de envio. Nada foi enviado.");
+        Shot.ContactSheet(replies, Path.Combine(dir, "balao-resposta.png"), 560, 3, Colors.White);
+        // E o movimento, quadro a quadro.
+        replies.Clear(); tall = 200;
+        foreach (double t in new[] { .02, .08, .16, .26, .38, .44, .5, .56, .64, .74, .8, .86, .9, .94, 1, 1.1 })
+        { win.ShotBanner(Demo.Message, BannerIntro.Impact + t); replies.Add((Take(), At("chega", t))); }
+        foreach (double t in new[] { .04, .09, .14, .18, .24, .3, .38, .46, .52, .55, .58, .62, .7, .9 }) Reply(At("sim", t), ReplyStage.Write, "", t: t);
+        foreach (double t in new[] { .03, .07, .11, .15, .2, .26, .34, .7 }) Reply(At("envia", t), ReplyStage.Sending, said, t: t, from: ReplyStage.Write);
+        foreach (double t in new[] { .03, .12, .22, .34 }) Reply(At("enviada", t), ReplyStage.Sent, said, "Enviada", t: t, from: ReplyStage.Sending);
+        foreach (double t in new[] { .06, .2, .4, .48, .52, .6 }) Reply(At("falha", t), ReplyStage.Failed, said, "Não consegui enviar.", t: t, from: ReplyStage.Sending);
+        Shot.ContactSheet(replies, Path.Combine(dir, "balao-resposta-quadros.png"), 560, 4, Colors.White);
+        // O Orb bisbilhotando.
+        replies.Clear();
+        void Spy(string name, string typed, double born, OrbAct act = OrbAct.None, double at = 0, ReplyStage stage = ReplyStage.Write, string note = "")
+        { win.ShotReply(stage, typed, note); win.Chat.Box.CaretIndex = typed.Length; win.Chat.Spy.Shot(born, act, at); replies.Add((Take(), name)); }
+        foreach (double t in new[] { .1, .2, .6, 1.02, 1.1, 1.3 }) Spy(At("espia", t), "", t);
+        Spy("vazio", "", 9); Spy("uma letra", "O", 9); Spy("lendo", said, 9, OrbAct.Read, .3); Spy("lendo", said, 9, OrbAct.Read, .8);
+        Spy("texto longo", "Ficou ótimo! Só mudaria o espaço entre os cartões da primeira tela, que ainda está apertado. Te mando os detalhes depois do almoço, pode ser?", 9);
+        foreach (double t in new[] { .13, .6, 1, 1.55 }) Spy(At("disfarça", t), said, 9, OrbAct.Innocent, t);
+        foreach (double t in new[] { .24, .4 }) Spy(At("ri", t), "Morri kkkkk", 9, OrbAct.Giggle, t);
+        Spy("pergunta", "Amanhã às 10?", 9, OrbAct.Curious, .8); Spy("apagou tudo", "", 9, OrbAct.Confused, .7);
+        Spy("enviada", said, 9, OrbAct.Cheer, .35, ReplyStage.Sent, "Enviada"); Spy("enviada", said, 9, OrbAct.Cheer, 1.6, ReplyStage.Sent, "Enviada");
+        Spy("falhou", said, 9, OrbAct.Refuse, .4, ReplyStage.Failed, "Não consegui enviar.");
+        Shot.ContactSheet(replies, Path.Combine(dir, "balao-orb.png"), 560, 4, Colors.White);
         win.Close();
         return Path.Combine(dir, "balao-quadros.png");
     }

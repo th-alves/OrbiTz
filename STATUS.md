@@ -1071,3 +1071,31 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Sem "Dynamic Island"** na descrição do pacote e do executável.
 - ✅ **Verificado:** 1666 testes, `--smoke` e o MSIX 4.8.1 montado.
 - ⚠️ **Não verificado:** o pacote instalado (a assinatura é da Store).
+
+## Etapa 122 — Primeira abertura, jogo de verdade e nomes em português (4.9.0)
+
+- ✅ **Apresentação (`Ui/Pages/Welcome.cs`):** depois do cometa, a ilha convida ("Sua ilha está pronta"). São quatro passos no Início: como abrir, quais seções ficam na barra (vale na hora), como falar com o Orb e a pergunta sobre a internet, que continua obrigatória. "Pular" leva a ela. Para rever: Configurações, Geral, "Apresentação da ilha".
+- ✅ **Modo jogo só em jogo (`Services/GameSense.cs`):** vale a lista da Barra de Jogos do Windows, as pastas das lojas e o Direct3D exclusivo. Vídeo e trabalho em tela cheia não cortam animações nem pausam consultas; com a ilha escondida, os avisos esperam. Quem não for reconhecido entra pelas Exceções.
+- ✅ **Um nome por seção:** Inbox virou Notificações e Mirror virou Espelho, na barra, nos widgets, nas Configurações e no README.
+- ✅ **Verificado:** testes, `--smoke` e `--welcome --live` (convite, passos, seções e resposta) no segundo monitor.
+- ⚠️ **Não verificado:** instalação nova num PC limpo; um jogo real entrando no modo jogo por esta versão.
+
+## Etapa 123 — Atalhos sem caminho digitado e Calendário novo (4.9.0)
+
+- ✅ **Atalhos (`Ui/Pages/ShortcutsView.cs`, `Services/ShortcutBook.cs`):** "Adicionar" abre uma busca nos programas instalados; um clique cria. Aceita também site, pasta colada (oferece os programas de dentro dela), caminho sem o `.exe`, "Escolher arquivo" e arrastar para a aba. O `.lnk` arrastado vira o programa para onde aponta. Editar e remover ficam no clique direito.
+- ✅ **Ícones (`Services/ShellIcons.cs`):** o ícone real de cada programa, lido fora da interface, na página e no widget do Início.
+- ✅ **Calendário (`Ui/Pages/AgendaView.cs`):** o mês foi para a linha das abas e os dias ganharam a altura. O destaque é sempre um círculo (de 19 a 36) e desliza até o dia escolhido. Ao lado, o dia em número grande, os eventos em faixas de cor e o campo de evento sempre à vista; sem hora, vale o dia todo.
+- ⚠️ **Não verificado:** arrastar um arquivo do Explorador com o mouse; abrir um jogo por um atalho criado na busca.
+
+## Etapa 124 — Responder ao WhatsApp pela ilha (4.9.0)
+
+- ✅ **Resposta no balão, modelo "Conversa" (`Ui/ChatCard.cs`, `Ui/IslandWindow.Reply.cs`):** a mensagem num balão cinza ao lado do retrato, com o símbolo do WhatsApp, e a resposta num balão verde à direita, que cresce com o texto. Enter envia, Shift+Enter quebra a linha, Esc sai. O teclado volta para o programa que o tinha.
+- ✅ **Botões que descolam (`Core/Motion/Goo.cs`):** pescoço que estica, rompe e recolhe, como a ilha ao sair do topo. "Não" sai do "Sim"; o "Sim" engole o "Não", vira o balão e solta o enviar; ao enviar, o balão engole o botão e uma luz o atravessa até "Enviada". Na falha, balança e devolve o botão. O desenho sai inteiro de `ChatCard.Pose`, por tempo.
+- ✅ **Orb curioso (`Ui/OrbSpy.cs`):** mini Orb que sai de trás do balão verde, segue o cursor do texto com os olhos, é empurrado quando o balão cresce e corre atrás quando encolhe. Gestos novos em `OrbActs`: Read, Giggle e Innocent; `OrbActs.Reading` escolhe a reação (risada, carinho, "Orb", "?", "!"). Com o mouse em cima, disfarça. O texto não é guardado nem sai do cartão. Dorme depois de 8 s sem novidade. Opção "Orb curioso" em Notificações; some também com os olhos desligados.
+- ✅ **O que pode dar errado:** nome repetido pergunta qual; falha guarda o texto e deixa tentar de novo; na dúvida se foi, não oferece reenviar. O rascunho fica por pessoa, só na memória. Outro aviso não toma o lugar da resposta.
+- ✅ **Avisos do Windows sem MSIX (`Services/WindowsNotificationService.cs`):** a exigência de pacote era do código, não do Windows. A leitura é por consulta (1,5 s; ~1,3 ms de processador cada). Com os avisos do Windows desligados, o estado diz isso e a consulta cai para uma a cada 30 s.
+- ✅ **Onde mais:** botão "Responder" na página Notificações; opção, exemplo e atalho para o Windows em Configurações, Notificações.
+- ✅ **Agenda do Início centralizada** nas duas abas.
+- ✅ **Verificado:** testes, `--smoke` e `--banner --reply --live` (todo o fluxo na tela, com um WhatsApp de mentira).
+- ✅ **Aviso real do Windows até o balão:** conferido em 25/12/2026 (`Tests -- --windows-notice`), depois de religar os avisos que o SapphireOS desliga: `WpnService` em automático, `ToastEnabled` = 1 em HKLM, sem `DisableNotificationCenter`, e `WpnUserService` reiniciado.
+- ⚠️ **Não verificado:** uma mensagem real do WhatsApp chegando e sendo respondida, nem o formato do título em grupos.

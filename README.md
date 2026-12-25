@@ -30,7 +30,7 @@ sem abrir janelas nem tirar o foco do que você está fazendo.
 | 🎵 | **Mídia** | Controla Spotify, YouTube e outros players, com capa e letra sincronizada |
 | ⏱️ | **Foco** | Pomodoro e timer; durante o foco, as notificações esperam |
 | 🌊 | **Ambientação** | Sons relaxantes: chuva, floresta, café, lareira, ondas… |
-| ✉️ | **Inbox** | Notificações do Windows reunidas em um só lugar |
+| ✉️ | **Notificações** | Notificações do Windows reunidas em um só lugar; mensagem do WhatsApp dá para responder na hora |
 | ✏️ | **Produtividade** | Notas com formatação (negrito, listas, cores) e tarefas |
 | 📋 | **Área de transferência** | Histórico do que você copiou |
 | 🎚️ | **Mixer de volume** | Volume de cada aplicativo separadamente |
@@ -38,7 +38,7 @@ sem abrir janelas nem tirar o foco do que você está fazendo.
 | 📁 | **Arquivos** | Arquivos recentes e downloads à mão |
 | 🤖 | **Agentes de IA** | Acompanha o que seus assistentes de IA estão fazendo |
 | 🎙️ | **E aí, Orb** | Peça por voz ou escrevendo na ilha: brilho dos monitores, volume, música, timer, programas, atalhos e mensagens de WhatsApp ("manda um oi pra Maria"). Reconhecido no próprio PC. Se quiser, ligue uma IA grátis com a sua chave para pedir do seu jeito, perguntar e pesquisar |
-| 📷 | **Mirror** | Veja sua câmera rapidinho |
+| 📷 | **Espelho** | Veja sua câmera rapidinho |
 
 Cada módulo pode ser ligado, desligado e reordenado em **Configurações → Módulos**.
 Desligar Mídia oculta a página e o ícone da barra. A pílula recolhida e o cartão do Início continuam mostrando o que está tocando.

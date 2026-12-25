@@ -220,6 +220,14 @@ public sealed class InboxPage : PageBase
             body.ToolTip = it.Text;
             text.Children.Add(body);
         }
+        if (it.Reply.Length > 0)
+        {
+            var reply = AyaKit.Pill("Responder", () => IslandWindow.Instance?.Answer(it), K.Fg, K.CardStrong, 26, 12, 11);
+            reply.HorizontalAlignment = HorizontalAlignment.Left;
+            reply.Margin = new Thickness(0, 6, 0, 2);
+            System.Windows.Automation.AutomationProperties.SetName(reply, "Responder a " + it.Reply);
+            text.Children.Add(reply);
+        }
         view.Children.Add(text);
 
         var when = K.T(Ago(it.Time), 11, K.Faint);

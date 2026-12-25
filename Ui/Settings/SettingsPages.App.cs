@@ -29,6 +29,8 @@ sealed partial class SettingsPage
         Info(about, "Versão", UpdateService.BuildDate is { } built
             ? $"{UpdateService.CurrentText} · build de {built:dd/MM 'às' HH:mm}"
             : UpdateService.CurrentText, K.Fg, "sobre");
+        Row(about, "Apresentação da ilha", "Como abrir, escolher as seções e falar com o Orb.",
+            SettingsUi.MakeButton("Ver de novo", () => IslandWindow.Instance?.ShowTour()), "tutorial ajuda começar boas-vindas primeira vez");
         Row(about, "Página do projeto", "Código, novidades e problemas conhecidos.",
             SettingsUi.MakeButton("Abrir página", () => OpenShell(UpdateService.RepoUrl)), "github sobre");
 
@@ -182,7 +184,7 @@ sealed partial class SettingsPage
     {
         var game = Section("Modo jogo");
         Switch(game, "Modo jogo automático",
-            "Em tela cheia ou janela sem bordas, a ilha aplica as ações abaixo sem tirar o foco. Ao sair, tudo volta.",
+            "Quando um jogo ocupa a tela, a ilha aplica as ações abaixo sem tirar o foco. Vídeo e trabalho em tela cheia não contam.",
             () => S.GameMode, v => S.GameMode = v, SettingsChange.Behavior, "tela cheia desempenho");
         void Reduce(string title, string help, GameActions flag) => Switch(game, title, help,
             () => (S.GameDefaultActions & flag) != 0,
@@ -190,7 +192,7 @@ sealed partial class SettingsPage
             SettingsChange.Behavior, "jogo", () => S.GameMode);
         Reduce("Cortar animações decorativas", "As transições viram corte seco.", GameActions.QuietAnimations);
         Reduce("Desligar os olhos", "Durante a partida.", GameActions.HideEyes);
-        Reduce("Segurar avisos", "Ficam no Inbox e chegam num resumo ao sair.", GameActions.HoldBanners);
+        Reduce("Segurar avisos", "Ficam em Notificações e chegam num resumo ao sair.", GameActions.HoldBanners);
         Reduce("Pausar consultas", "Clima, calendário, agentes e atualizações.", GameActions.PauseServices);
 
         ProfilesSection();
@@ -226,7 +228,7 @@ sealed partial class SettingsPage
         var panel = new StackPanel { Orientation = Orientation.Horizontal };
         panel.Children.Add(app);
         panel.Children.Add(add);
-        Row(profiles, "Exceções", "Use o nome do processo, sem .exe. Sem nenhuma ação marcada, o app sai do modo jogo.",
+        Row(profiles, "Exceções", "Para um jogo que a ilha não reconheceu ou um app que não é jogo. Use o nome do processo, sem .exe; sem nenhuma ação marcada, ele fica fora.",
             panel, "jogo perfil processo");
 
         var list = new StackPanel();
@@ -422,8 +424,8 @@ sealed partial class SettingsPage
                 catch (Exception e) { Log.Write(e); }
             }), "arquivos explorador");
         Action<string> status = _ => { };
-        Row(data, "Inbox", "Apaga os avisos guardados.",
-            SettingsUi.MakeButton("Limpar Inbox", () => { Hub.ClearInbox(); status("Inbox limpo."); }), "notificações apagar");
+        Row(data, "Notificações", "Apaga as que a ilha guardou.",
+            SettingsUi.MakeButton("Limpar notificações", () => { Hub.ClearInbox(); status("Notificações apagadas."); }), "avisos inbox apagar");
         Row(data, "Excluir dados e backups", "Apaga o que você guardou no app e o fecha. Os ajustes ficam.",
             SettingsUi.MakeButton("Excluir dados e backups…", () =>
             {

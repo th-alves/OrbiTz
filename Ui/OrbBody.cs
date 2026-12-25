@@ -1,7 +1,11 @@
 namespace TzOrbity;
 
 /// <summary>Como o Orb está neste quadro. <paramref name="Eyes"/> = false troca os olhos por um microfone.</summary>
-readonly record struct OrbLook(double Time, double Flow, double Energy, double Voice, double Hears, double Busy, double Pop, double Open, double LookX, double LookY, OrbPose Pose, bool Eyes = true);
+readonly record struct OrbLook(double Time, double Flow, double Energy, double Voice, double Hears, double Busy, double Pop, double Open, double LookX, double LookY, OrbPose Pose, bool Eyes = true)
+{
+    /// <summary>Olhos maiores que o normal, para a esfera pequena.</summary>
+    public double Face { get; init; } = 1;
+}
 
 /// <summary>
 /// O corpo do Orb: esfera de luz, coroa que cresce com a voz e os olhos dentro. O mesmo desenho na página dele
@@ -92,7 +96,7 @@ sealed class OrbBody
         dc.Pop();
         _turn.Angle = flow * 40 % 360;
         dc.DrawEllipse(null, _rim, Mid, R - .75, R - .75);
-        if (k.Eyes) _ink.Draw(dc, 0, 0, Near(k.LookX), Near(k.LookY), k.Open, k.Pose.Happy, k.Pose.Squint, R / Tz.Eyes.BallRadius, left: 1 + k.Pose.Left, right: 1 + k.Pose.Right);
+        if (k.Eyes) _ink.Draw(dc, 0, 0, Near(k.LookX), Near(k.LookY), k.Open, k.Pose.Happy, k.Pose.Squint, R / Tz.Eyes.BallRadius * k.Face, left: 1 + k.Pose.Left, right: 1 + k.Pose.Right);
         else DrawMic(dc);
         dc.Pop();
         if (busy > .01) DrawOrbit(dc, time, busy);

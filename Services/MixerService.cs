@@ -341,7 +341,7 @@ public sealed class MixerService
         return (pname.ToLowerInvariant(), name, path);
     }
 
-    static string? ImagePath(int pid)
+    internal static string? ImagePath(int pid)
     {
         IntPtr h = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
         if (h == IntPtr.Zero) return null;

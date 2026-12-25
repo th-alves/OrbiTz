@@ -228,7 +228,7 @@ public sealed class FocusService
             // Fim do foco: o próprio aviso carrega o resumo do que chegou enquanto você estava concentrado.
             var held = wasFocus ? Hub.TakeHeld() : new List<InboxItem>();
             string txt = wasFocus ? $"Hora de descansar ({Pomo.PhaseLabel.ToLowerInvariant()})." : "Vamos voltar ao foco.";
-            if (held.Count > 0) txt += held.Count == 1 ? " 1 notificação esperando no Inbox." : $" {held.Count} notificações esperando no Inbox.";
+            if (held.Count > 0) txt += held.Count == 1 ? " 1 notificação esperando." : $" {held.Count} notificações esperando.";
             Hub.Notify("Foco", wasFocus ? "Sessão de foco concluída" : "Pausa terminou", txt, true, bypassDnd: true);
             Finished?.Invoke();
         }
