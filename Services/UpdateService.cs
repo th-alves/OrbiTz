@@ -393,8 +393,39 @@ public sealed class UpdateService
     /// <summary>Chamado no OnExit: a troca de arquivos acontece depois que o app fecha.</summary>
     public void ApplyAndRestart()
     {
-        try { _mgr?.ApplyUpdatesAndRestart(_apply ?? _pending?.TargetFullRelease); }
+        try
+        {
+            if (_mgr == null) return;
+            var asset = _apply ?? _pending?.TargetFullRelease;
+            if (asset != null && !PrepareData(asset.Version.ToString(), rollback: _apply != null)) return;
+            _mgr.ApplyUpdatesAndRestart(asset);
+        }
         catch (Exception e) { Log.Write("update apply: " + e.Message); }
+    }
+
+    /// <summary>Uma versão que não lê os arquivos cifrados os recebe abertos. false = não deu: não troque de versão.</summary>
+    static bool PrepareData(string target, bool rollback)
+    {
+        if (!UpdatePlan.NeedsPlainData(target)) return true;
+        // Com um nome anterior, aquela versão lê de outra pasta.
+        string[] dirs = UpdatePlan.TryParse(target, out var version) ? [Settings.DataDir, Rebrand.DirFor(version)] : [Settings.DataDir];
+        // Uma importação à espera do reinício está cifrada e a outra versão a recusaria: entra agora.
+        bool applied = false;
+        try { applied = Backup.ApplyPending(Settings.DataDir) > 0; }
+        catch (Exception e) { Log.Write("importação pendente antes de trocar de versão: " + e.Message); }
+        // Os ajustes importados não trazem a pausa, e a versão antiga baixaria esta de novo.
+        if (applied && rollback) Rebrand.HoldUpdates(Settings.DataDir, CurrentText);
+        if (AtRest.OpenAll(dirs))
+        {
+            foreach (string dir in dirs) Backup.OpenOldBackups(Path.Combine(dir, "backups"));
+            return true;
+        }
+        // A pausa gravada pela volta não vale mais: a pessoa continua onde estava.
+        // Direto no arquivo: os ajustes que acabaram de ser importados não podem ser trocados pelos da memória.
+        if (rollback) Rebrand.HoldUpdates(Settings.DataDir, "");
+        MessageBox.Show($"Não consegui preparar os seus dados para a versão {target}, que não lê os arquivos cifrados.\n\n"
+            + $"Nada foi alterado: o TzOrbity continua na versão {CurrentText}. Abra o app de novo.", "TzOrbity");
+        return false;
     }
 
     public void OpenPage()

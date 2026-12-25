@@ -132,7 +132,7 @@ TzOrbity.exe --shot shots --state expanded --page orb --orb-error idioma    # av
 TzOrbity.exe --shot shots --voice    # carga do reconhecimento de voz sem segurar a ilha, programas instalados na lista de frases e leitura das telas (não abre o microfone)
 TzOrbity.exe --shot shots --voice ouvir     # ABRE o microfone por cerca de um minuto: escuta constante, a lição da voz (abre e desiste), renovação (também no meio de um pedido) e fechamento. Não executa nem mostra o que ouvir
 TzOrbity.exe --shot shots --voice chamado   # mede o chamado ensinado com as vozes do Windows, em silêncio e sem microfone: acertos, com ruído, e enganos com outras frases
-TzOrbity.exe --shot shots --voice leitura   # VOCÊ lê 7 frases que aparecem na tela, com a sua voz e o seu microfone, e sai o placar. Não executa nada. No PowerShell, termine com | Out-Host
+TzOrbity.exe --shot shots --voice leitura   # VOCÊ lê 11 frases que aparecem na tela, com a sua voz e o seu microfone, e sai o placar. Não executa nada. No PowerShell, termine com | Out-Host
 TzOrbity.exe --shot shots --voice whatsapp "Nome"   # no WhatsApp de verdade, faz tudo menos apertar Enviar e mostra quem ficou na frente. Numa build Debug, com "enviar" no fim, ENVIA "Teste do Orb às …"
 TzOrbity.exe --shot shots --voice whatsapp-ilha "Nome"   # só na build Debug: ENVIA quatro mensagens de teste a essa pessoa pelo caminho da ilha (texto, listas, parágrafos) e confere as linhas no campo
 TzOrbity.exe --shot shots --voice troca     # ABRE o microfone por uns 45 s, em silêncio: a sessão que substitui outra recebe som como a aberta do zero, e o vigia percebe quando não?

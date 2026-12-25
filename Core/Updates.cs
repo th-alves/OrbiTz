@@ -33,6 +33,9 @@ public static class UpdatePlan
     public static string? RollbackTarget(string? previous, string current)
         => TryParse(previous, out var p) && TryParse(current, out var c) && p < c ? p.ToString(3) : null;
 
+    /// <summary>Aquela versão recusa os arquivos cifrados? Uma versão que não dá para ler conta como antiga.</summary>
+    public static bool NeedsPlainData(string? target) => !TryParse(target, out var version) || version < AtRest.Since;
+
     /// <summary>
     /// True quando a oferta não deve ser feita: o usuário voltou de <paramref name="hold"/> e essa versão
     /// (ou uma anterior a ela) seria aplicada de novo, desfazendo a volta. Uma versão mais nova passa.

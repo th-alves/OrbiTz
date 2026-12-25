@@ -119,6 +119,14 @@ sair antes.
 
 O botão (a) não aparece em build de desenvolvimento nem quando não há versão anterior registrada.
 
+**Dados cifrados (a partir da 4.14.0).** Uma versão anterior à 4.14.0 não lê os arquivos cifrados (`docs/SEGURANCA.md`). Por isso, ao
+voltar para uma delas, pelo (a) ou por um release retirado (b), o app tenta deixar os dados legíveis antes de aplicar a troca, ao fechar.
+Se algum arquivo não abrir, a troca não acontece e o app segue na versão atual. Uma importação à
+espera do reinício entra antes, e os backups automáticos voltam ao formato que a versão antiga lê. Se o fechamento falhar, nada disso roda
+e a troca também não: na abertura, o Velopack compara com a versão instalada e só deve aplicar um pacote mais novo (não testado com um mais antigo).
+Instalar uma versão anterior à mão, pelo Setup, também pula esse passo: a versão antiga então não abre os dados. Reinstalar a 4.14.0 ou
+uma mais nova resolve, sem perda, porque os arquivos continuam na pasta de dados.
+
 ## 7. Chave de assinatura das atualizações (selo)
 
 Sem ela, quem tomasse a conta do GitHub entregaria um programa qualquer a todos os usuários. Criar uma vez só:
@@ -138,7 +146,7 @@ commit desse arquivo. Daí em diante o `release.ps1` assina sozinho e se recusa 
 - O app recusa uma versão sem selo e diz isso em Configurações → Atualizações. Um Release publicado à mão precisa do `selo.win.json`.
 
 ## Pendências conhecidas
-- As tags remotas acompanham o `<Version>` do `TzOrbity.csproj` (hoje `4.13.1`). Um clone local pode ficar para trás porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
+- As tags remotas acompanham o `<Version>` do `TzOrbity.csproj` (hoje `4.14.0`). Um clone local pode ficar para trás porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
 - Falta o teste real de instalação/atualização/rollback da linha 4.x numa máquina limpa (ver seção 5).
 - O instalador e o executável não são assinados (ver `docs/SEGURANCA.md`); o SmartScreen mostra "editor desconhecido".
 

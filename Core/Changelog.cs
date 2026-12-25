@@ -25,6 +25,28 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
+        new("4.14.0", new(2026, 12, 25), "Suas notas, só suas", new[]
+        {
+            "Notas, tarefas, agenda, contatos e bandeja ficam cifrados neste computador.",
+            "Novo backup com senha: abre em qualquer PC, só com a senha.",
+            "As notas dentro dos backups automáticos também ficam cifradas, até nos antigos.",
+            "Sem IA, o Orb entende \"enviar mensagem\" e mais de 200 nomes, mesmo sem contatos salvos.",
+            "Depois de \"Para quem?\", você pode dizer o nome em voz alta."
+        }, new[]
+        {
+            "Se os dados não abrirem, o app pergunta o que fazer e guarda os arquivos.",
+            "Pedido mal ouvido vira uma pergunta, em vez de \"Não entendi\".",
+            "O Orb não aparece mais por cima da resposta do WhatsApp."
+        })
+        {
+            Lead = "O que você escreve na ilha agora fica cifrado no seu computador.",
+            Highlights = new Highlight[]
+            {
+                new("lock", "accent", "Backup com senha", "Leve seus dados para outro PC sem medo de perder o arquivo.", "privacidade/Exportar", "Fazer um backup"),
+                new("check", "sky", "Notas cifradas no disco", "Quem copiar a pasta ou levar o disco não lê suas notas."),
+                new("monitor", "violet", "Fora das gravações", "Ligue a opção e, numa chamada ou transmissão, só você vê a ilha.", "privacidade/Esconder a ilha em gravações", "Ver a opção")
+            }
+        },
         new("4.13.1", new(2026, 12, 25), "Novidades sem lista comprida", new[]
         {
             "Em Novidades, um seletor mostra todas as versões. Escolha uma e toque em Ver."

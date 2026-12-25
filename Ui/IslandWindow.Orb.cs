@@ -117,10 +117,10 @@ public sealed partial class IslandWindow
     internal IntPtr AuraHandle => _auraWin?.Handle ?? IntPtr.Zero;
 
     /// <summary>Folha de quadros: chama o Orb e anda à mão <paramref name="t"/> segundos; depois troca para <paramref name="then"/> e anda mais.</summary>
-    internal void ShotOrb(OrbMood mood, double voice, string title, string text, double t, OrbMood? then = null, double more = 0, OrbAct act = OrbAct.None, double drowsy = 0)
+    internal void ShotOrb(OrbMood mood, double voice, string title, string text, double t, OrbMood? then = null, double more = 0, OrbAct act = OrbAct.None, double drowsy = 0, bool over = false)
     {
         if (!_root.Children.Contains(_glow.Aura)) _root.Children.Insert(0, _glow.Aura);       // na foto não há segunda janela
-        SetState(St.Collapsed, true);
+        if (!over) SetState(St.Collapsed, true);       // com over, por cima do que já está no balão
         _glow.Stop();
         Svc.Orb.Fixture(mood, voice, title, text);
         ShowBanner(new InboxItem { Source = "Orb", Title = title, Text = text, Action = "orb" });

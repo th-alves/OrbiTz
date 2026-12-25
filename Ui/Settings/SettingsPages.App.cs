@@ -364,18 +364,17 @@ sealed partial class SettingsPage
     void BackupSection()
     {
         var backup = Section("Backup");
-        Switch(backup, "Backup automático diário", "Guarda os 7 mais recentes neste computador.",
+        Switch(backup, "Backup automático diário", "Guarda os 7 mais recentes neste computador. Só servem nesta conta do Windows.",
             () => S.AutoBackup, v => S.AutoBackup = v, SettingsChange.Service, "backup cópia");
 
         var buttons = new List<Button>();
         Action<string> status = _ => { };
-        async void Export(bool portable)
+        async void Export(Func<Task<string>> export)
         {
             try
             {
-                _win.Flush();
                 foreach (var b in buttons) b.IsEnabled = false;
-                string file = await Backup.ExportAsync(portable);
+                string file = await export();
                 if (Dead) return;
                 status(Backup.LastMessage ?? (file.Length > 0 ? $"Backup salvo ({Path.GetFileName(file)})." : "Exportação cancelada."));
             }
@@ -389,18 +388,33 @@ sealed partial class SettingsPage
                 if (!Dead) foreach (var b in buttons) b.IsEnabled = true;
             }
         }
+        void ExportPlain(bool portable)
+        {
+            _win.Flush();
+            Export(() => Backup.ExportAsync(portable));
+        }
+        void ExportProtected()
+        {
+            _win.Flush();
+            var password = PasswordDialog.Create(_win);
+            if (Dead) return;
+            if (password == null) status("Exportação cancelada.");
+            else Export(() => Backup.ExportProtectedAsync(password));
+        }
         void Import(bool withoutClipboard)
         {
-            int count = Backup.Import(withoutClipboard);
+            int count = Backup.Import(withoutClipboard, wrong => PasswordDialog.Ask(_win, wrong));
             status(Backup.LastMessage ?? (count > 0 ? $"Restauração agendada ({count} arquivos). Reinicie para aplicar." : "Importação cancelada."));
         }
 
         var export = Row(backup, "Exportar",
-            "O portátil leva ajustes, notas, tarefas, agenda, foco, água e referências da bandeja para outro computador, sem os itens fixados. O local inclui os fixados e só abre neste perfil do Windows.",
-            keys: "backup salvar cópia portátil local");
+            "Com senha (recomendado): para outro computador ou para guardar uma cópia. Sem a senha, ninguém lê.\n"
+            + "Portátil: o mesmo conteúdo, mas quem tiver o arquivo consegue ler.\n"
+            + "Local: também leva os itens fixados (os outros dois não) e só serve nesta conta do Windows.",
+            keys: "backup salvar cópia portátil local senha criptografado cifrado");
         var import = Row(backup, "Importar",
-            "Sem fixados mantém os fixados deste perfil. Atalhos, endereços, contatos e permissões diferentes dos deste PC são perguntados antes. Reinicie para aplicar: arquivos externos são guardados como referências.",
-            keys: "backup restaurar");
+            "Se o backup tiver senha, ela é pedida. Sem fixados mantém os fixados deste perfil. Atalhos, endereços, contatos e permissões diferentes dos deste PC são perguntados antes. Reinicie para aplicar: arquivos externos são guardados como referências.",
+            keys: "backup restaurar senha criptografado cifrado");
         Button Make(string text, Action click)
         {
             var b = SettingsUi.MakeButton(text, click);
@@ -409,8 +423,9 @@ sealed partial class SettingsPage
             return b;
         }
         var exports = new WrapPanel();
-        exports.Children.Add(Make("Exportar portátil…", () => Export(true)));
-        exports.Children.Add(Make("Exportar local…", () => Export(false)));
+        exports.Children.Add(Make("Exportar com senha…", ExportProtected));
+        exports.Children.Add(Make("Exportar portátil…", () => ExportPlain(true)));
+        exports.Children.Add(Make("Exportar local…", () => ExportPlain(false)));
         export.Below(exports);
         var imports = new WrapPanel();
         imports.Children.Add(Make("Importar dados…", () => Import(false)));
@@ -422,7 +437,8 @@ sealed partial class SettingsPage
     void LocalDataSection()
     {
         var data = Section("Dados neste computador");
-        Row(data, "Pasta de dados", "Notas, tarefas, ajustes e registros ficam na pasta TzOrbity do seu perfil.",
+        Row(data, "Pasta de dados",
+            "Notas, tarefas, agenda, contatos e bandeja ficam cifrados para esta conta do Windows. Se a senha dela for redefinida à força, podem não abrir mais: guarde um backup com senha.",
             SettingsUi.MakeButton("Abrir pasta", () =>
             {
                 try { Process.Start(new ProcessStartInfo(Native.Explorer, $"\"{Settings.DataDir}\"") { UseShellExecute = true }); }

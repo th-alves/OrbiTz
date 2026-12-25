@@ -341,7 +341,7 @@ Com a escuta ligada, em sala quieta (`--bench 18 --defaults --no-media --animate
 | Antes | 11,5% | 0,9% | 9 | 0,47–0,93 MB/s |
 | Depois | 1,2% | 0,3% | 1 | cerca de 0,01 MB/s |
 
-- **Causa:** um microfone com supressão de ruído entrega silêncio puro. O nível parado parecia surdez, e cada troca prepara umas 17 mil frases (510 ms de processador).
+- **Causa:** um microfone com supressão de ruído entrega silêncio puro. O nível parado parecia surdez, e cada troca prepara umas 17 mil frases (510 ms de processador); desde a 4.14.0, com os nomes comuns, são 22 mil (medido: 670 ms até ficar pronta).
 - **Memória:** cada troca prendia uns 8 MB. Com 21 trocas forçadas em 2 min (`--listen trocas`), a memória privada foi de 162 a 199 e ficou em 194 MB; antes subia sem parar (162, 198, 225 MB com 9).
 - **Memória com a escuta ligada:** 123 a 138 MB; o reconhecedor do Windows mora em parte no processo do app.
 - **Voz ensinada:** a comparação custa 0,3% de um núcleo em silêncio e 2,4% com conversa ao fundo. O teste reprova acima de 1% e 6%.

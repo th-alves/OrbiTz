@@ -974,18 +974,20 @@ public partial class App
             Svc.Orb.Raw = (text, sure) => raw.Add($"\"{text}\" ({sure})");
             var grammar = OrbService.Build();
             int right = 0, wrong = 0, missed = 0;
-            foreach (var said in new[] { "diminuir o brilho do segundo monitor", "brilho do notebook em trinta por cento", "aumentar o brilho do monitor externo", "volume em quarenta por cento",
+            foreach (var said in new[] { "enviar mensagem", "enviar mensagem no whatsapp", "enviar mensagem para yuri", "manda mensagem pro daniel", "diminuir o brilho do segundo monitor", "brilho do notebook em trinta por cento", "aumentar o brilho do monitor externo", "volume em quarenta por cento",
                 "timer de quarenta e cinco segundos", "próxima música", "abrir o espelho" })
             {
                 await Until(() => Svc.Orb is { Awake: false, Listening: true }, 9000);
                 got = null; raw.Clear();
                 Console.WriteLine($"\nLEIA: \"E aí, Orb, {said}\"");
-                await Until(() => got != null, 9000);
+                // A mensagem não é executada: ela vira uma pergunta.
+                await Until(() => (got ??= Svc.Orb.Pending is { } p ? new(OrbVerb.Message, Arg: p.Who.ToLowerInvariant()) : null) != null, 9000);
                 var wanted = grammar.Resolve(said)!.Value.Command;
                 bool hit = got == wanted;
                 if (hit) right++; else if (got == null) missed++; else wrong++;
                 Console.WriteLine($"{(hit ? "ok    " : got == null ? "nada  " : "ERRADO")} \"{said}\"{(hit || got == null ? "" : " → ouviu \"" + Svc.Orb.Heard + "\"")} [{string.Join(", ", raw)}]");
                 if (Svc.Orb.Awake) Svc.Orb.Rest();
+                Svc.Orb.NewChat();
             }
             Console.WriteLine($"certos {right}, sem resposta {missed}, errados {wrong}");
             code = wrong == 0 && right > 0 ? 0 : 1;

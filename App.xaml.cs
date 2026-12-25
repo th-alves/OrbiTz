@@ -5,7 +5,7 @@ namespace TzOrbity;
 public partial class App : Application
 {
     Mutex? _mutex;
-    Task _backup = Task.CompletedTask;
+    Task _backup = Task.CompletedTask, _sealing = Task.CompletedTask;
     string? _toolData, _reportDir;
     System.Windows.Forms.NotifyIcon? _tray;
     System.Windows.Threading.DispatcherTimer? _bootTimer;   // 15 s de vida: zera o contador de quedas
@@ -179,15 +179,43 @@ public partial class App : Application
         if (!Settings.Ephemeral) Settings.Load(safeMode);
         // Instancia os stores antes de permitir edições ou iniciar serviços.
         _ = Svc.Tasks;
+        if (!Settings.Ephemeral) AtomicFile.CheckSealed(Settings.DataDir);
         if (!Settings.Ephemeral && AtomicFile.HasUnreadableFiles)
         {
-            Settings.Ephemeral = true;
-            _primary = false;
-            BootGuard.Healthy(Settings.DataDir);
-            BootGuard.CleanExit(Settings.DataDir);
-            MessageBox.Show("Não foi possível ler os dados locais. Feche outros programas que estejam usando os arquivos e abra novamente.", "TzOrbity");
-            Shutdown(1);
-            return;
+            // Sem esta saída, uma senha do Windows redefinida à força trancava a pessoa fora do app para sempre.
+            bool? without = AtomicFile.OnlyLocked ? AskWithoutLocked(AtomicFile.LockedFiles) : null;
+            if (without != true || !AtomicFile.SetAsideLocked())
+            {
+                Settings.Ephemeral = true;
+                _primary = false;
+                BootGuard.Healthy(Settings.DataDir);
+                BootGuard.CleanExit(Settings.DataDir);
+                if (without != false)
+                    MessageBox.Show("Não foi possível ler os dados locais. Feche outros programas que estejam usando os arquivos e abra novamente.", "TzOrbity");
+                Shutdown(1);
+                return;
+            }
+        }
+        // O que uma versão anterior deixou legível é cifrado agora, sem atrasar a abertura.
+        if (_runningMark && !Settings.Ephemeral)
+        {
+            var dirs = Settings.SealDirs(Settings.DataDir, Rebrand.AllDirs,
+                Rebrand.OldInstallActive(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)));
+            _sealing = Task.Run(() =>
+            {
+                // A mesma barreira dos stores, do backup e do "Excluir dados".
+                lock (Settings.WriteGate)
+                    if (!Settings.Ephemeral) AtRest.SealAll(dirs);
+                foreach (string dir in dirs.Distinct(StringComparer.OrdinalIgnoreCase))
+                    try
+                    {
+                        if (Settings.Ephemeral) return;
+                        Backup.SealLeftovers(dir);
+                        // Os da pasta atual ficam com o backup automático, que grava nela.
+                        if (!dir.Equals(Settings.DataDir, StringComparison.OrdinalIgnoreCase)) Backup.SealOldBackups(Path.Combine(dir, "backups"));
+                    }
+                    catch (Exception error) { Log.Write(error); }
+            });
         }
         // "Reduzir movimento" do Windows: lido na abertura e de novo quando a preferência muda.
         // --animate (harness): mede e fotografa com animações mesmo que o Windows esteja com elas desligadas.
@@ -263,9 +291,12 @@ public partial class App : Application
         if (_runningMark && !Packaged.Is && Settings.Current.StartWithWindows != Autostart.IsOn()) Autostart.Set(Settings.Current.StartWithWindows);
         if (cli != null && !Settings.Ephemeral) Hub.HandleIpc(cli);
         // Proteção contra esquecimento: um zip por dia, sem bloquear a abertura.
+        if (AtomicFile.RecoveredFiles is { Count: > 0 } recovered)
+            Hub.Notify("TzOrbity", "Dados recuperados de uma cópia", $"{FriendlyNames(recovered)}: o arquivo não abriu e voltou a cópia anterior. Confira o que mudou por último.", important: true);
         if (restored > 0) Hub.Notify("TzOrbity", "Restauração concluída", $"{restored} arquivos restaurados.");
         if (restored < 0) Hub.Notify("TzOrbity", "Restauração cancelada", "Os dados anteriores foram mantidos. Confira o backup e tente novamente.", important: true);
-        if (_runningMark && Settings.Current.AutoBackup)
+        // Também com ele desligado: os antigos continuam no disco e precisam ser cifrados.
+        if (_runningMark)
         {
             try
             {
@@ -277,6 +308,24 @@ public partial class App : Application
         }
         if (_doctor) { Svc.StartSecondaryNow(); StartDoctor(); }
         else if (_bench > 0) StartBench(e.Args.Contains("--expanded"), e.Args);
+    }
+
+    static string FriendlyNames(IReadOnlyList<string> files) =>
+        string.Join(", ", files.Select(file => Path.GetFileName(file).ToLowerInvariant() switch
+        {
+            "notes.json" => "Notas", "tasks.json" => "Tarefas", "events.json" => "Agenda", ContactsStore.FileName => "Contatos",
+            "tray.json" => "Bandeja", "water.json" => "Água", "focus-history.json" => "Foco", "clipboard.json" => "Itens fixados", var other => other
+        }).Order());
+
+    static bool AskWithoutLocked(IReadOnlyList<string> files)
+    {
+        string names = FriendlyNames(files);
+        return MessageBox.Show($"Não consegui abrir: {names}.\n\n"
+            + "Esses dados foram cifrados por outra conta do Windows, ou a senha do Windows foi redefinida (ou os arquivos estragaram).\n\n"
+            + "Abrir o TzOrbity sem eles? Nada é apagado: os arquivos ficam guardados na pasta de dados, com \".locked\" no nome. "
+            + "Depois você pode importar um backup com senha ou portátil.\n\n"
+            + "Sim: abrir sem eles. Não: fechar e deixar como está.",
+            "TzOrbity", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
     }
 
     /// <summary>
@@ -836,6 +885,24 @@ public partial class App : Application
                     }
                     // --print: o HWND já composto pelo DWM (pixels de tela e ClearType). O RTB acima só tem AA cinza.
                     if (args.Contains("--print")) Log.Write("print: " + Shot.CaptureWindow(sw, shot.Dir, baseName + "-print"));
+                    // --password criar|errada: o diálogo da senha do backup sobre esta janela, já com o aviso à mostra.
+                    if (Array.IndexOf(args, "--password") is >= 0 and var pw && pw + 1 < args.Length)
+                    {
+                        bool wrong = args[pw + 1] == "errada";
+                        var dialog = new PasswordWindow(!wrong, wrong) { Owner = sw, WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false };
+                        dialog.Show();
+                        if (!wrong)
+                        {
+                            dialog.First.Password = dialog.Second!.Password = "curta";
+                            dialog.Confirm.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                        }
+                        await Task.Delay(600);
+                        var face = (FrameworkElement)dialog.Content;
+                        string name = "senha-" + args[pw + 1];
+                        Log.Write("shot: " + Shot.Save(face, face.ActualWidth, face.ActualHeight, shot.Dir, name, shot.EffectiveScale));
+                        Log.Write("print: " + Shot.CaptureWindow(dialog, shot.Dir, name + "-print"));
+                        dialog.Close();
+                    }
                     // --screen: pixels da TELA em volta da janela. O PrintWindow desenha o conteúdo inteiro e não mostra
                     // o que o DWM recortou: é esta a única prova do canto (mesmo caminho do --cycle da ilha).
                     if (args.Contains("--screen")) Log.Write("screen: " + Shot.CaptureWindowArea(sw, shot.Dir, baseName + "-screen", 12));
@@ -2035,6 +2102,9 @@ public partial class App : Application
             win.ShotOrb(OrbMood.Working, 0, "Enviando para Marina em 4 s", "\"oi, tudo bem? já tô saindo\" Diga \"cancelar\" para desistir.", 1.6); Take("enviando", dark);
             foreach (double at in new[] { .3, .8, 1.35 }) { win.ShotOrb(OrbMood.Answering, 0, "Mensagem enviada para Marina", "Enviei \"oi, tudo bem? já tô saindo\" para Marina.", at, act: OrbAct.Cheer); Take($"comemora {at:0.00} s", dark); }
             foreach (double at in new[] { .6, 1, 1.8 }) { win.ShotOrb(OrbMood.Waiting, 0, "Não entendi", "Pode repetir?", at, act: OrbAct.Confused); Take($"confuso {at:0.00} s", dark); }
+            win.ShotReply(ReplyStage.Write, "Oi, tudo"); win.ShotOrb(OrbMood.Waiting, 0, "Não entendi", "Pode repetir?", 1.8, over: true); Take("no meio de uma resposta", dark);
+            win.ShotOrb(OrbMood.Waiting, 0, "Foi \"próxima música\"?", "Diga \"sim\" ou repita o pedido.", 1.8); Take("palpite", dark);
+            win.ShotOrb(OrbMood.Waiting, 0, "Não entendi", "Tente uma frase curta, como \"enviar mensagem\" ou \"pausar a música\".", 1.8); Take("sem IA", light);
             win.ShotOrb(OrbMood.Answering, 0, "Brilho em 60%", "", .32, act: OrbAct.Proud); Take("feito", dark);
             win.ShotOrb(OrbMood.Answering, 0, "Não achei Marina no WhatsApp", "Escreva o nome como está lá.", .5, act: OrbAct.Refuse); Take("não deu certo", dark);
             win.ShotOrb(OrbMood.Waiting, 0, "Me chamou?", "Pode falar.", .9, act: OrbAct.Curious); Take("curioso", dark);
@@ -3163,6 +3233,8 @@ public partial class App : Application
                     Svc.StopOnDispatcher();
                     var stopping = Task.WhenAll(Ipc.StopServerAsync(), Task.Run(Svc.StopAsync));
                     try { _backup.GetAwaiter().GetResult(); }
+                    catch (Exception error) { Log.Write(error); }
+                    try { _sealing.GetAwaiter().GetResult(); }
                     catch (Exception error) { Log.Write(error); }
                     try { ClipboardService.WaitForImages(); }
                     catch (Exception error) { Log.Write(error); if (!DeleteDataOnExit) saved = false; }

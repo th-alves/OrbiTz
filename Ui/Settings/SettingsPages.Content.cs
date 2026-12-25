@@ -405,8 +405,8 @@ sealed partial class SettingsPage
         {
             bool on = S.IsOn("orb"), knows = Svc.Orb.Knows, busy = Svc.Orb.Teaching;
             own.SetHelp(busy ? "Siga o que a ilha pede. Fale com a sala quieta."
-                : knows ? "O Orb conhece a sua voz e só atende a ela. Trocou de microfone ou ele voltou a errar? Ensine de novo."
-                : "Diga \"E aí, Orb\" seis vezes, e ele passa a reconhecer você: ouve melhor e não ativa sozinho. Leva um minuto e nada sai deste PC.");
+                : knows ? "O Orb conhece a sua voz e só atende a ela. Trocou de microfone ou ele não ouve o chamado? Ensine de novo. A lição é só do \"E aí, Orb\": os pedidos não precisam dela."
+                : "Diga \"E aí, Orb\" seis vezes, e ele passa a reconhecer você: ouve melhor e não ativa sozinho. Leva um minuto e nada sai deste PC. A lição é só do chamado: os pedidos não precisam dela.");
             string act = busy ? "Parar" : knows ? "Ensinar de novo" : "Ensinar minha voz";
             ((TextBlock)teach.Content).Text = act;
             FK.Accessible(teach, act);

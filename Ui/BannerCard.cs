@@ -172,7 +172,11 @@ internal sealed class BannerCard : Grid, IFrameSink
     bool _facing;
 
     /// <summary>Troca o conteúdo pelos olhos: sem ícone, sem seta e sem contagem no contorno.</summary>
-    public void Listen() => Swap(true);
+    public void Listen()
+    {
+        Talk(false);        // a conversa que estava aberta apareceria atrás dos olhos
+        Swap(true);
+    }
     /// <summary>Mostrando os olhos.</summary>
     public bool Facing => _facing;
 

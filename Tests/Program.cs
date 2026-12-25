@@ -1243,6 +1243,8 @@ static partial class Program
         SecurityOrbTests();
         SecurityNetTests();
         SecurityDataTests();
+        SecurityBackupTests();
+        SecurityVaultTests();
         SecurityInputTests();
         BootGuardTests();
         ErrorAlertTests();
@@ -1294,6 +1296,7 @@ static partial class Program
         ResetKeepsVersionsTests();
         CityNameTests();
         SettingsWindowTests();
+        PasswordDialogTests();
         SoakTests();
         return Report();
     }
@@ -1329,6 +1332,72 @@ static partial class Program
     {
         Console.WriteLine($"\n{_pass} passaram, {_fail} falharam");
         return _fail == 0 ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Relato de 25/12/2026: sem IA ligada, "enviar mensagem", "enviar mensagem no whatsapp" e "enviar mensagem para yuri"
+    /// davam "Não entendi", com a voz ensinada duas vezes.
+    /// </summary>
+    static void VoiceWithoutAi()
+    {
+        const global::Windows.Media.SpeechRecognition.SpeechRecognitionConfidence High = global::Windows.Media.SpeechRecognition.SpeechRecognitionConfidence.High,
+            Low = global::Windows.Media.SpeechRecognition.SpeechRecognitionConfidence.Low, Rejected = global::Windows.Media.SpeechRecognition.SpeechRecognitionConfidence.Rejected;
+        string ia = Settings.Current.OrbAi;
+        var before = Svc.Contacts.Items;
+        Settings.Current.OrbAi = "";
+        Svc.Contacts.Replace(Array.Empty<Contact>());
+        try
+        {
+            var g = OrbService.Build();
+            foreach (var said in new[] { "enviar mensagem", "enviar mensagem no whatsapp", "enviar uma mensagem", "envia uma mensagem no whatsapp", "mande uma mensagem", "quero mandar uma mensagem", "mandar um zap" })
+                Check($"\"{said}\" é entendido por voz", g.Resolve(said)?.Command is { Verb: OrbVerb.Message, Arg: "" });
+            foreach (var said in new[] { "enviar mensagem para yuri", "mandar mensagem pro yuri", "enviar uma mensagem para o yuri", "enviar mensagem para yuri no whatsapp" })
+                Check($"\"{said}\" vale sem nenhum contato guardado", g.Resolve(said)?.Command is { Verb: OrbVerb.Message, Arg: "yuri" });
+            Check("com o chamado na frente também", g.Resolve("e aí orb enviar uma mensagem no whatsapp") is { Called: true, Command.Verb: OrbVerb.Message });
+            var lines = g.Lines();
+            Check("a lista continua sem repetidos e num tamanho que o Windows prepara rápido", lines.Distinct().Count() == lines.Count && lines.Count < 21_000 && lines.Except(OrbGrammar.Others).All(l => g.Resolve(l) != null), lines.Count + " frases");
+            Check("um nome solto não toma o lugar de um pedido", g.Resolve("sara") == null && g.Resolve("para")?.Command.Verb == OrbVerb.Stop && g.Resolve("thaís") == null);
+            var names = OrbGrammar.Answers(OrbGrammar.Names);
+            Check("depois de \"Para quem?\" o nome vale sozinho", names.Resolve("yuri")?.Command is { Arg: "yuri" } && names.Resolve("pra sara")?.Command is { Arg: "sara" } && names.Resolve("cancelar")?.Command.Verb == OrbVerb.Cancel);
+
+            var done = new List<OrbVerb>();
+            OrbService Fresh() { done.Clear(); return new OrbService { Execute = c => { done.Add(c.Verb); return Task.FromResult(("fiz " + c.Verb, "")); } }; }
+            void Say(OrbService orb, string text, global::Windows.Media.SpeechRecognition.SpeechRecognitionConfidence sure)
+            {
+                for (int t = 0; t < 900; t += 50) orb.EarAsync(.3, 50).GetAwaiter().GetResult();
+                if (text.Length > 0) orb.Catch(text, sure, TimeSpan.FromMilliseconds(900));
+                for (int t = 0; t < 2000 && orb.Speaking; t += 50) orb.EarAsync(.005, 50).GetAwaiter().GetResult();
+            }
+            void Call(OrbService orb) => orb.Catch("e aí orb", High, TimeSpan.FromMilliseconds(700));
+
+            var orb = Fresh(); Call(orb); Say(orb, "enviar mensagem", High);
+            Check("pedir uma mensagem pergunta para quem e continua ouvindo o nome", orb is { Attentive: true, Reply.Title: "Para quem?", Pending: { Who: "", Text: "" } }, orb.Reply.Title);
+            orb.HearAsync("e aí orb", High).GetAwaiter().GetResult();
+            Check("chamar de novo larga a pergunta", orb.Reply.Title == "Pode falar" && orb.Pending == null);
+
+            orb = Fresh(); Call(orb); Say(orb, "enviar mensagem para yuri", High);
+            Check("com o nome, só falta o texto, e o microfone sai de cena", orb is { Attentive: false, Awake: false, Pending: { Who: "Yuri", Text: "" }, Reply.Title: "O que escrever para Yuri?" } && orb.Reply.Text.StartsWith("Escreva na ilha"), orb.Reply.Title);
+
+            foreach (var sure in new[] { Low, Rejected })
+            {
+                orb = Fresh(); Call(orb); Say(orb, "enviar mensagem para daniel", sure);
+                Check($"mensagem mal ouvida ({sure}) pergunta para quem, sem chutar o nome", orb is { Reply.Title: "Para quem?", Pending: { Who: "" } }, orb.Reply.Title);
+            }
+
+            orb = Fresh(); Call(orb); Say(orb, "próxima música", Low);
+            Check("pedido incerto vira pergunta, e nada é feito", orb is { Attentive: true } && orb.Reply.Title == "Foi \"próxima música\"?" && done.Count == 0, orb.Reply.Title);
+            Say(orb, "sim", High);
+            Check("\"sim\" confirma", done is [OrbVerb.Next], string.Join(",", done));
+            orb = Fresh(); Call(orb); Say(orb, "próxima música", Low); Say(orb, "próxima música", Low);
+            Check("repetir também confirma", done is [OrbVerb.Next]);
+            orb = Fresh(); Call(orb); Say(orb, "próxima música", Low); Say(orb, "silenciar", Low);
+            Check("dois palpites diferentes não fazem nada", done.Count == 0 && orb is { Attentive: false, Reply.Title: "Não entendi" });
+            orb = Fresh(); Call(orb); Say(orb, "próxima música", Rejected);
+            Check("ruído parecido com um pedido não vira palpite", done.Count == 0 && orb.Reply.Title == "Não entendi" && orb.Reply.Text.Contains("enviar mensagem"));
+            orb = Fresh(); Call(orb); Say(orb, "sim", High);
+            Check("\"sim\" sem pergunta não faz nada", done.Count == 0 && orb.Reply.Title == "Não entendi", orb.Reply.Title);
+        }
+        finally { Settings.Current.OrbAi = ia; Svc.Contacts.Replace(before); }
     }
 
     static void BannerTests()
@@ -1370,6 +1439,13 @@ static partial class Program
             && BannerCard.Tone("Ollama", false) == Of(K.Accent));
 
         var card = new BannerCard { Width = 420 };
+        card.Fill(Demo.Message);
+        bool talking = card.Chat.Visibility == Visibility.Visible;
+        card.Listen();
+        Check("o Orb chamado no meio de uma resposta não aparece por cima dela", talking && card.Facing && card.Chat.Visibility == Visibility.Collapsed);
+        card.Fill(Demo.Message);
+        Check("e a conversa volta inteira depois", !card.Facing && card.Chat.Visibility == Visibility.Visible);
+        card = new BannerCard { Width = 420 };
         Check("o balão nasce invisível", card.Opacity == 0 && card.Visibility == Visibility.Hidden && card.Front.Opacity == 0);
         card.Body(0, 420, 84, 38);
         card.Fill(new InboxItem { Source = "Água", Title = "Hora de beber água", Text = "" });
@@ -1762,11 +1838,12 @@ static partial class Program
         Ear(.005, 600);
         Check("quando ela se cala, os dois pedidos são feitos na ordem", done.Count == 2 && done[0] == OrbVerb.Brightness && !orb.Attentive && orb.Awake && orb.Reply.Title.Contains(" · "), string.Join(", ", done) + " / " + orb.Reply.Title);
         done.Clear();
-        Phrase("e aí orb", 700); Phrase("silenciar", 700, Windows.Media.SpeechRecognition.SpeechRecognitionConfidence.Low); Ear(.3, 900); Ear(.005, 1900);
+        Phrase("e aí orb", 700); Ear(.3, 900); Ear(.005, 1900);
         Check("fala que ninguém entendeu pede para repetir e continua ouvindo", done.Count == 0 && orb is { Attentive: true, Reply.Title: "Não entendi" });
         Ear(.3, 900); Ear(.005, 1900);
         Check("na segunda vez para de ouvir e explica", orb is { Attentive: false, Mood: OrbMood.Answering, Reply.Title: "Não entendi" });
         orb.Turn();
+        VoiceWithoutAi();
         Check("depois disso não fica insistindo", orb is { Awake: false, Mood: OrbMood.None });
         Phrase("e aí orb", 700); Ear(.3, 900); Phrase("próxima música", 900); Ear(.005, 1300);
         Check("feito o pedido, a resposta fica em cena com os olhos", orb is { Mood: OrbMood.Answering, Awake: true, Reply.Title: "fiz Next" });
@@ -2153,7 +2230,7 @@ static partial class Program
         Check("todo gesto começa e termina no repouso", rest == "", rest);
         Check("nenhum gesto dá salto", jump == "", jump);
         Check("nem tira os olhos do lugar deles no balão", wild == "", wild);
-        Check("comemora o que enviou e o que aprendeu", OrbActs.For("Mensagem enviada para Marina", true) == OrbAct.Cheer && OrbActs.For("Pronto, já conheço a sua voz", false) == OrbAct.Cheer);
+        Check("comemora o que enviou e o que aprendeu", OrbActs.For("Mensagem enviada para Marina", true) == OrbAct.Cheer && OrbActs.For("Pronto, já conheço o seu chamado", false) == OrbAct.Cheer);
         Check("fica confuso quando não entende", OrbActs.For("Não entendi", false) == OrbAct.Confused && OrbActs.For("Ainda não entendo isso", false) == OrbAct.Confused);
         Check("sorri quando fez, balança que não quando falhou", OrbActs.For("Brilho em 60%", false) == OrbAct.Proud && OrbActs.For("Não achei Marina no WhatsApp", false) == OrbAct.Refuse && OrbActs.For("Me chamou?", false) == OrbAct.Curious);
         Check("estados e respostas em texto não pedem gesto", new[] { "", "Orb", "Pode falar", "Pensando", "Enviando para Marina em 4 s", "Diga \"E aí, Orb\"" }.All(t => OrbActs.For(t, false) == OrbAct.None));
@@ -3819,6 +3896,8 @@ static partial class Program
 
     static string TempDir() => Path.Combine(Path.GetTempPath(), "tzi-" + Guid.NewGuid().ToString("N"));
 
+    static string Stored(string path) => AtRest.Text(File.ReadAllBytes(path));
+
     const string OldNotes = "[{\"Id\":\"old\",\"Text\":\"notas antigas\"}]";
     const string NewNotes = "[{\"Id\":\"new\",\"Text\":\"notas novas\"}]";
 
@@ -3850,7 +3929,7 @@ static partial class Program
             {
                 string path = Path.Combine(dir, names[i] + ".json");
                 Check($"FlushAll persiste apenas o snapshot mais recente de {names[i]}", File.Exists(path)
-                    && JsonSerializer.Deserialize<List<int>>(File.ReadAllText(path))?.SequenceEqual(new[] { i, i + 10 }) == true);
+                    && JsonSerializer.Deserialize<List<int>>(AtRest.Text(File.ReadAllBytes(path)))?.SequenceEqual(new[] { i, i + 10 }) == true);
             }
             Check("FlushAll grava ajustes no diretório temporário", File.Exists(Path.Combine(dir, "settings.json")));
             GC.KeepAlive(stores);
@@ -5104,9 +5183,9 @@ static partial class Program
         Backup.ExportTo(zip, a);
         int n = Backup.ImportFrom(zip, b);
         Check("exporta 2 arquivos (sem o log)", n == 2, $"n={n}");
-        Check("conteúdo preservado", File.ReadAllText(restoredNotes) == NewNotes);
+        Check("conteúdo preservado", Stored(restoredNotes) == NewNotes);
         Check("restauração atualiza cópia anterior e cria cópia ausente",
-            File.ReadAllText(restoredNotes + ".bak") == NewNotes && File.ReadAllText(Path.Combine(b, "settings.json.bak")) == "{}");
+            Stored(restoredNotes + ".bak") == NewNotes && File.ReadAllText(Path.Combine(b, "settings.json.bak")) == "{}");
         File.WriteAllText(restoredNotes, "{");
         Check("JSON corrompido após restauração recupera os dados importados",
             AtomicFile.ReadJson<List<Note>>(restoredNotes).SingleOrDefault()?.Id == "new");
@@ -5375,14 +5454,14 @@ static partial class Program
                 && File.ReadAllBytes(targetImage).SequenceEqual(localPng) && File.ReadAllText(targetLegacy) == localLegacy
                 && Directory.GetFiles(targetClips).Length == 1;
 
-            bool ArchiveMatches(string zipPath, IEnumerable<string> names)
+            bool ArchiveMatches(string zipPath, IEnumerable<string> names, int schema = Backup.LocalSchemaVersion)
             {
                 using var zip = ZipFile.OpenRead(zipPath);
                 using var manifestStream = zip.GetEntry("manifest.json")!.Open();
                 var manifest = JsonSerializer.Deserialize<Backup.Manifest>(manifestStream, Settings.JsonOpt);
                 var expected = names.ToHashSet(StringComparer.OrdinalIgnoreCase);
                 var actual = zip.Entries.Where(entry => entry.FullName != "manifest.json").Select(entry => entry.FullName).ToArray();
-                return manifest != null && manifest.Schema == Backup.SchemaVersion && manifest.App == "TzOrbity"
+                return manifest != null && manifest.Schema == schema && manifest.App == "TzOrbity"
                     && manifest.Files == expected.Count && manifest.Names.Length == expected.Count && expected.SetEquals(manifest.Names)
                     && actual.Length == expected.Count && expected.SetEquals(actual);
             }
@@ -5393,7 +5472,7 @@ static partial class Program
             using (var lockedImage = File.Open(foreignImage, FileMode.Open, FileAccess.Read, FileShare.None))
                 Backup.ExportTo(portable, source, portable: true);
             Check("exportação portátil lê todos os stores gerais sem acessar fixados bloqueados",
-                ArchiveMatches(portable, general.Keys));
+                ArchiveMatches(portable, general.Keys, Backup.SchemaVersion));
 
             byte[] portableBytes = File.ReadAllBytes(portable);
             bool fullRejected = false;
@@ -5407,15 +5486,15 @@ static partial class Program
                 && File.ReadAllText(Path.Combine(target, "notes.json.bak")) == "[]" && LocalClipboardPreserved());
             Check("backup portátil restaura após reiniciar", Backup.ApplyPending(target) == general.Count);
             Check("restauração portátil mantém conteúdo e cópia de recuperação de todos os stores gerais", general.All(item =>
-                File.ReadAllText(Path.Combine(target, item.Key)) == item.Value && File.ReadAllText(Path.Combine(target, item.Key + ".bak")) == item.Value));
+                Stored(Path.Combine(target, item.Key)) == item.Value && Stored(Path.Combine(target, item.Key + ".bak")) == item.Value));
             Check("restauração portátil preserva cofre, imagens e legado locais", LocalClipboardPreserved());
 
             // Guarda um agendamento anterior para provar que uma tentativa recusada não o substitui.
             Check("novo agendamento válido", Backup.StageRestore(portable, target) == general.Count);
             byte[] previousPending = File.ReadAllBytes(pending);
             bool PreviousStatePreserved() => File.ReadAllBytes(pending).SequenceEqual(previousPending)
-                && general.All(item => File.ReadAllText(Path.Combine(target, item.Key)) == item.Value
-                    && File.ReadAllText(Path.Combine(target, item.Key + ".bak")) == item.Value) && LocalClipboardPreserved();
+                && general.All(item => Stored(Path.Combine(target, item.Key)) == item.Value
+                    && Stored(Path.Combine(target, item.Key + ".bak")) == item.Value) && LocalClipboardPreserved();
 
             string foreign = Path.Combine(root, "outro-perfil.zip");
             const string foreignNotes = "[{\"Id\":\"outro\",\"Text\":\"notas de outro perfil\"}]";
@@ -5453,21 +5532,21 @@ static partial class Program
                 Backup.StageRestore(foreign, target, withoutClipboard: true) == 1);
             Check("ZIP agendado contém manifesto consistente e só os dados gerais", ArchiveMatches(pending, new[] { "notes.json" }));
             Check("agendamento seletivo preserva os dados ativos e o backup original",
-                File.ReadAllText(Path.Combine(target, "notes.json")) == NewNotes
+                Stored(Path.Combine(target, "notes.json")) == NewNotes
                 && LocalClipboardPreserved() && File.ReadAllBytes(foreign).SequenceEqual(originalForeign));
             File.Delete(foreign);
             Check("restauração seletiva aplica após reiniciar sem depender do ZIP original", Backup.ApplyPending(target) == 1
-                && File.ReadAllText(Path.Combine(target, "notes.json")) == foreignNotes
-                && File.ReadAllText(Path.Combine(target, "notes.json.bak")) == foreignNotes);
+                && Stored(Path.Combine(target, "notes.json")) == foreignNotes
+                && Stored(Path.Combine(target, "notes.json.bak")) == foreignNotes);
             Check("restauração seletiva preserva fixados e os demais stores locais", LocalClipboardPreserved()
-                && general.Where(item => item.Key != "notes.json").All(item => File.ReadAllText(Path.Combine(target, item.Key)) == item.Value));
+                && general.Where(item => item.Key != "notes.json").All(item => Stored(Path.Combine(target, item.Key)) == item.Value));
 
             string legacy = Path.Combine(root, "sem-manifesto.zip");
             CreateBackupZip(legacy, ("notes.json", NewNotes), ("clipboard.json", "[{\"Text\":\"privado\"}]"), ("clips/foreign.png", "ilegível"));
             Check("backup antigo sem manifesto pode ser agendado sem fixados", Backup.StageRestore(legacy, target, withoutClipboard: true) == 1
                 && ArchiveMatches(pending, new[] { "notes.json" }));
             Check("backup antigo filtrado restaura dados e preserva cofre local", Backup.ApplyPending(target) == 1
-                && File.ReadAllText(Path.Combine(target, "notes.json")) == NewNotes && LocalClipboardPreserved());
+                && Stored(Path.Combine(target, "notes.json")) == NewNotes && LocalClipboardPreserved());
         }
         finally { Directory.Delete(root, true); }
     }
@@ -5723,7 +5802,7 @@ static partial class Program
             File.WriteAllText(settings, "{\"SettingsVersion\":5}");
             File.Delete(zip);
             Check("ApplyPending aplica dois arquivos após a gravação antiga", Backup.ApplyPending(dir) == 2);
-            Check("restauração pendente vence a gravação antiga", File.ReadAllText(notes) == NewNotes
+            Check("restauração pendente vence a gravação antiga", Stored(notes) == NewNotes
                 && File.ReadAllText(settings) == "{}");
             Check("restauração pendente é consumida uma única vez", Backup.ApplyPending(dir) == 0);
         }

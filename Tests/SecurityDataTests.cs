@@ -88,7 +88,7 @@ static partial class Program
     }
 
     static string Json<T>(T value) => JsonSerializer.Serialize(value, Settings.JsonOpt);
-    static T FromFile<T>(string dir, string name) => JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine(dir, name)), Settings.JsonOpt)!;
+    static T FromFile<T>(string dir, string name) => JsonSerializer.Deserialize<T>(Stored(Path.Combine(dir, name)), Settings.JsonOpt)!;
 
     static void SecurityBackup()
     {
@@ -155,12 +155,12 @@ static partial class Program
             var people = FromFile<List<Contact>>(target, ContactsStore.FileName);
             Check("o número deste PC vence e o desconhecido sai, os nomes ficam",
                 people.Count == 2 && people[0].Phone == "11 90000-0001" && people[1].Name == "Desconhecido" && people[1].Phone == "");
-            Check("o restante é restaurado", File.ReadAllText(Path.Combine(target, "notes.json")) == notes);
+            Check("o restante é restaurado", Stored(Path.Combine(target, "notes.json")) == notes);
 
             target = Pc();
             Check("confiando, vem tudo como está no backup", Backup.StageRestore(hostile, target, trustAll: true) == 4
                 && Backup.ApplyPending(target) == 4 && File.ReadAllText(Path.Combine(target, "settings.json")) == Json(other)
-                && File.ReadAllText(Path.Combine(target, "tray.json")) == Json(tray));
+                && Stored(Path.Combine(target, "tray.json")) == Json(tray));
 
             string own = Path.Combine(root, "meu.zip");
             Backup.ExportTo(own, Pc(), portable: true);

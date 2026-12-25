@@ -1160,4 +1160,28 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **`Dropdown.Hint`:** o que aparece enquanto nada foi escolhido.
 - ✅ **Verificado:** testes e `--shot shots --settings --tab novidades --pick-version 4.12.0`.
 - ✅ **Da etapa 131:** o `release.ps1` novo publicou a 4.13.0 do começo ao fim, o CI passou com os pacotes travados e os arquivos públicos bateram com o selo.
-- ⚠️ **Não verificado:** a atualização 4.13.0 → 4.13.1 no app instalado, a primeira conferida pelo selo.
+- ✅ **Atualização real 4.13.0 → 4.13.1** no app instalado, por delta e com o selo conferido.
+
+## Etapa 133 — Dados cifrados no disco e backup com senha (4.14.0)
+
+- ✅ **Cifra no disco:** notas, tarefas, agenda, contatos, bandeja, água e foco ficam cifrados com a conta do Windows (DPAPI). Os nomes dos arquivos não mudam; um arquivo legível de versão anterior é cifrado na próxima abertura.
+- ✅ **Ajustes:** continuam legíveis; só os links de calendário são cifrados.
+- ✅ **Arquivo que não abre:** o app pergunta ao iniciar. "Sim" guarda os arquivos como `.locked-<data>` e segue sem eles; "Não" fecha sem mexer em nada.
+- ✅ **Voltar para uma versão anterior à 4.14.0:** o app tenta abrir os dados antes de aplicar a troca ao fechar; se algum não abrir, a troca não acontece. Uma importação à espera entra antes, e os backups automáticos voltam ao formato antigo.
+- ✅ **Backup com senha** (`.tzbackup`): PBKDF2-SHA256 com 600 mil iterações e AES-256-GCM; abre em qualquer PC, só com a senha, sem recuperação; mínimo de 10 caracteres; sem os itens fixados.
+- ✅ **Backup local e automático:** cifrados com a conta do Windows; os automáticos de versões anteriores são regravados cifrados na abertura.
+- ✅ **Testes novos:** `Tests/SecurityVaultTests.cs`, `Tests/SecurityBackupTests.cs` e `Tests/PasswordDialogTests.cs`.
+- ✅ **Conferido com o código real da 4.13.1**, em pastas temporárias: atualizar, voltar, restaurar o automático antigo e voltar com uma importação à espera, sem diferença nos dados.
+- ✅ **Bateria:** 2097 testes, mais fault, smoke, matriz, fixture, soak e stress, sem falha.
+- ⚠️ **Não verificado:** a senha do Windows redefinida à força num PC real; a volta real da 4.14.0 para a 4.13.1 no app instalado; o pacote da Store com uma versão antiga na mesma conta.
+
+## Etapa 134 — O Orb por voz sem IA (4.14.0)
+
+Relato de um usuário em 25/12/2026: "enviar mensagem", "enviar mensagem no whatsapp" e "enviar mensagem para yuri" davam "Não entendi", com a voz ensinada duas vezes.
+
+- ✅ **Causa:** sem IA o Orb só ouve uma lista fechada. "Enviar" não estava nela, e um nome só entrava depois de virar contato. A lição de voz ensina só o chamado, e a página não dizia isso.
+- ✅ **Verbos e nomes (`OrbGrammar.Messages`, `Person`, `Names`):** mandar, enviar e escrever em várias formas, nomes comuns no Brasil e quem mandou mensagem há pouco.
+- ✅ **"Para quem?" por voz (`OrbGrammar.Answers`):** uma lista só de nomes, trocada enquanto a pergunta está no ar. O texto da mensagem, sem IA, continua sendo escrito na ilha.
+- ✅ **Palpite (`OrbService.GuessAsync`):** mensagem mal ouvida pergunta para quem; outro pedido incerto pergunta "Foi isto?" e só vale com "sim" ou repetido. Nada incerto é executado sozinho.
+- ✅ **Sobreposição:** chamado no meio de uma resposta do WhatsApp, o Orb aparecia por cima da caixa. Ela agora sai, o rascunho fica guardado e o teclado volta.
+- ⚠️ **Não verificado:** o acerto com voz de verdade. O reconhecedor do Windows só aceita microfone; use `--voice leitura`, que agora inclui as frases do relato.

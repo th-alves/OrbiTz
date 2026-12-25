@@ -20,28 +20,49 @@ baixa da internet. Este documento diz o que está coberto hoje e o que ainda nã
 ## Dados em disco
 
 - **Sessões do Claude Code** (`~/.claude/projects`, módulo IA): leitura local do fim do arquivo, **só leitura**; nada vai para o log nem sai do PC, só uma mensagem curta aparece na interface.
-- `%AppData%\TzOrbity`: ajustes, notas, tarefas, água, agenda fixada e log. **Não são cifrados** — são do
-  próprio usuário, na pasta do perfil dele, e ficam legíveis para backup e suporte.
-- O cofre **DPAPI (CurrentUser)** cobre só o histórico **fixado** da área de transferência
+- `%AppData%\TzOrbity` guarda ajustes, notas, tarefas, agenda, contatos, bandeja, água, histórico de foco e log.
+  Nem tudo é cifrado; o que é, e o que não é, está nos itens abaixo.
+- **Arquivos cifrados** (`Core/AtRest.cs`): notas, tarefas, agenda, contatos, bandeja, água e histórico de foco são cifrados com o
+  DPAPI da conta do Windows. Os nomes dos arquivos não mudam. Quem copiar a pasta, levar o disco ou usar outra conta do PC não os lê.
+  O conteúdo vai em AES-256-GCM com uma chave nova a cada gravação, e só essa chave passa pelo DPAPI.
+  O DPAPI entrega a chave a qualquer programa que rode na sua conta do Windows, então isso não protege contra um programa rodando como você.
+- **Ajustes** (`settings.json`) ficam legíveis, de propósito: são preferências, e cifrá-los atrapalharia o suporte e o backup.
+  A exceção são os links de calendário (abaixo).
+- O cofre **DPAPI (CurrentUser)** também guarda o histórico **fixado** da área de transferência
   (`clipboard.bin` e as imagens fixadas). O resto do histórico vive em memória e não vai para o disco.
+- **Arquivo que não abre:** se o Windows não abre um arquivo cifrado (outra conta, senha redefinida à força ou arquivo danificado),
+  o app não apaga nada. Ao abrir, pergunta se quer seguir sem esses dados. **Sim:** os arquivos (principal e `.bak`) viram
+  `<nome>.locked-<data>` na pasta de dados, e o app segue sem eles. **Não:** o app fecha e deixa tudo como está. Se houver outro erro
+  de leitura junto, o app fecha com um aviso, sem mexer em nada. Um backup com senha ou portátil pode ser importado depois.
+- **Voltar para uma versão anterior à 4.14.0:** essa versão não lê os arquivos cifrados. Ao trocar de versão, o app tenta deixá-los
+  legíveis antes de fechar para aplicar a troca; se algum não abrir, a troca não acontece. Instalar uma versão antiga à mão pula
+  esse passo: ela não abre os dados, e reinstalar a 4.14.0 ou uma mais nova resolve, sem perda (`docs/VELOPACK.md`, seção 6).
 - **Área de transferência:** o que um gerenciador de senhas marca como fora do histórico não é guardado; na dúvida, também não.
 - **Links de calendário** (`IcsUrls`): o endereço privado abre a agenda inteira para quem o tiver, então vai cifrado com o DPAPI
   (`Core/Sealed.cs`). O backup portátil o leva legível, para servir em outro PC. Uma versão anterior à cifra não o lê: quem voltar
-  precisa colar o link de novo ou atualizar. Backups automáticos feitos antes da cifra ainda o têm legível por até 7 dias de uso.
+  precisa colar o link de novo ou atualizar. Os automáticos de versões anteriores também são regravados cifrados (ver Backup, abaixo).
 - **Gravações e tela compartilhada:** com **Esconder a ilha em gravações** (Privacidade e dados; desligado de fábrica), as janelas do app
   ficam fora de prints, gravações, chamadas e acesso remoto (`Ui/ScreenCapture.cs`). As caixas do próprio
   Windows (abrir e salvar arquivo, perguntas) ainda aparecem. Não impede uma foto da tela nem um programa que leia o próprio app.
 - O log guarda erros e estado da pílula, sem registrar título ou nome do player. Caminhos e URLs são
   ocultados nos registros e relatórios de diagnóstico.
-- **Backup** (`.zip`) usa um manifesto com esquema/versão, valida os dados antes da restauração e limita os
-  arquivos elegíveis aos dados reconhecidos pelo TzOrbity e às imagens fixadas em `clips/`. Os dados gerais
-  dentro do ZIP ficam legíveis, portanto guarde os backups em um local privado.
-  - **Local** (também usado pelo backup automático) inclui os itens fixados da área de transferência.
-    O cofre `clipboard.bin` e as imagens atuais são protegidos pelo DPAPI do perfil de origem. Backups
-    antigos podem conter `clipboard.json` e imagens em claro.
-  - **Portátil** funciona entre computadores e perfis do Windows. Leva ajustes, notas, tarefas, agenda,
-    históricos de foco e água e referências da bandeja. Exclui o cofre `clipboard.bin`, o formato legado
-    `clipboard.json` e todas as entradas de imagens em `clips/`. Usa o mesmo esquema 2 do backup local.
+- **Backup** traz um manifesto com esquema/versão, valida os dados antes da restauração e limita os
+  arquivos elegíveis aos dados reconhecidos pelo TzOrbity e às imagens fixadas em `clips/`. Há três tipos,
+  e cada um protege uma coisa diferente:
+  - **Com senha** (`.tzbackup`, `Core/BackupLock.cs`): o conteúdo do portátil, cifrado com AES-256-GCM. A chave sai da senha por
+    PBKDF2-SHA256 com 600 mil iterações. Abre em qualquer PC, mas só com a senha. **Não há recuperação:** sem a senha, ninguém
+    abre, nem o TzOrbity. A senha tem no mínimo 10 caracteres. Não leva os itens fixados da área de transferência.
+  - **Portátil** (`.zip`): legível, para levar a outro computador ou perfil do Windows. Leva ajustes (com os links de calendário
+    legíveis), notas, tarefas, agenda, históricos de foco e água e referências da bandeja. Exclui o cofre `clipboard.bin`, o formato
+    legado `clipboard.json` e todas as entradas de imagens em `clips/`. Quem tiver o arquivo lê tudo: guarde-o em local privado.
+  - **Local** (`.zip`, também o automático): os dados vão cifrados com o DPAPI, então só abrem nesta conta do Windows. Inclui os
+    itens fixados da área de transferência: o cofre `clipboard.bin` e as imagens, protegidos pelo DPAPI do perfil de origem.
+    Backups antigos podem conter `clipboard.json` e imagens em claro.
+  - **Automático** (`%AppData%\TzOrbity\backups\auto-AAAAMMDD.zip`): um por dia, do tipo local, mantendo os 7 últimos. Os de
+    versões anteriores à 4.14.0 são regravados cifrados uma vez, na abertura, mesmo com o automático desligado (`Backup.SealOldBackups`).
+    Os ajustes dentro do zip continuam legíveis, menos os links de calendário.
+  - **Sobras** (`Backup.SealLeftovers`): restos de gravações e restaurações interrompidas saem na abertura; uma restauração recusada e
+    imagens fixadas em claro são cifradas.
   - Em **Configurações → Privacidade e dados → Backup**, use **Importar sem fixados…** para recuperar os demais dados
     de um backup local de outro perfil, inclusive se o cofre não puder ser aberto. A restauração seletiva
     mantém os itens fixados já existentes no destino e aguarda o reinício do aplicativo para aplicar os dados.
@@ -65,8 +86,9 @@ baixa da internet. Este documento diz o que está coberto hoje e o que ainda nã
   do GitHub, porque o pacote e o feed vêm do mesmo lugar. Os outros pacotes saem da pasta do Velopack, que aplicaria o mais novo.
 - **Selo** (`Core/UpdateSeal.cs`, `tools/selo`): cada versão pode levar um arquivo assinado com uma chave que fica fora do GitHub. Quem
   tomasse a conta trocaria o pacote e o feed, mas não faria o selo, e o app recusaria a versão. Ele cobre o conteúdo do pacote, porque numa
-  atualização por delta o Velopack o remonta com outra compactação. **Só passa a valer quando a chave for criada** (`docs/VELOPACK.md`,
-  seção 7) e só para quem já tem uma versão com a chave dentro. Não cobre o primeiro download do Setup nem a troca por uma versão antiga selada.
+  atualização por delta o Velopack o remonta com outra compactação. A chave já existe desde 25/12/2026 (`docs/VELOPACK.md`,
+  seção 7); a parte privada fica fora do GitHub. Quem tem a 4.13.0 ou posterior só aceita uma versão com selo válido. Isso foi conferido
+  numa atualização real, da 4.13.0 para a 4.13.1. Não cobre o primeiro download do Setup nem a troca por uma versão antiga selada.
 - **Publicação:** o Release sobe como rascunho e só vai ao ar completo. `release.ps1` só envia uma build do commit que está no `main` do GitHub, sem código fora dele, e passa o token ao
   `vpk` pelo ambiente, fora da linha de comando.
 - Release retirado: `AllowVersionDowngrade` faz o app aceitar uma versão menor, só se o Release da instalada não existir mais, como a mais
@@ -198,4 +220,11 @@ decisão à parte e exige repetir build, testes, smoke, matriz e bench.
 - Assinatura de código do instalador e do binário (a Microsoft Store assina o MSIX; falta para o Setup do GitHub). Revisão em 22/12/2026: segue
   sem certificado; não há prazo nem decisão de compra registrada — depende do dono do projeto.
 - Restringir `--notify` a remetentes confiáveis — exigiria assinatura de scripts; hoje é aceito por design.
-- Cifrar os ajustes: não planejado. Não há segredo ali, e cifrar atrapalharia suporte e backup.
+- Cifrar o resto dos ajustes: não planejado. Não há segredo ali, e cifrar atrapalharia suporte e backup. Só os links de calendário são cifrados.
+- Espaço livre do disco: o app regrava os arquivos cifrados, mas o conteúdo legível de antes pode continuar no espaço livre até ser sobrescrito. O app não sobrescreve o espaço livre.
+- Senha do Windows redefinida à força: ainda não testado num PC real. Os arquivos podem não abrir; o backup com senha é a saída (Etapa 133 em `STATUS.md`).
+- Ajustes com segredo dentro: um endereço de agente com chave no link, ou um atalho com senha nos argumentos, fica legível em `settings.json`.
+- Conta do Windows sem senha: num disco retirado, a cifra vale pouco. O BitLocker (ou a criptografia do dispositivo) cobre esse caso.
+- Versão anterior instalada à mão sobre dados cifrados: ela não os abre, e pode mostrar notas e agenda vazias. Os arquivos ficam
+  intactos, e reinstalar a 4.14.0 ou mais nova traz tudo de volta.
+- Volta real para a 4.13.1 no app instalado: ainda não testada (`docs/VELOPACK.md`, seção 6).

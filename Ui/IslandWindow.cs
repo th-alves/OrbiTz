@@ -3900,6 +3900,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
         // Um aviso qualquer não toma o lugar do Orb no meio de um pedido: ele está nos Avisos. O importante passa.
         if (it.Action != "orb" && !it.Important && _orbStuck && _st == St.Banner && OrbOn) return;
         if (KeepReply(it)) return;
+        // O Orb foi chamado no meio de uma resposta: o rascunho fica guardado e o teclado volta para quem o tinha.
+        if (Replying && it.Action == "orb") LeaveReply(St.Collapsed);
         _bannerItem = it;
         bool ear = FillOrb(it);
         if (!ear) _banner.Fill(it);

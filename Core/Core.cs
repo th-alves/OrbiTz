@@ -640,6 +640,18 @@ public static class Settings
         Apply();
     }
 
+    /// <summary>
+    /// Onde cifrar o que ficou legível: a pasta em uso e as dos nomes antigos, que guardam uma cópia das notas.
+    /// <paramref name="standard"/> começa pela atual. Com a versão do nome antigo ainda instalada, a pasta dela fica
+    /// como está: ela não lê a cifra.
+    /// </summary>
+    internal static string[] SealDirs(string dataDir, string[] standard, bool oldInstall)
+    {
+        if (!standard.Contains(dataDir, StringComparer.OrdinalIgnoreCase)) return [dataDir];
+        if (oldInstall) return dataDir.Equals(standard[0], StringComparison.OrdinalIgnoreCase) ? [dataDir] : [];
+        return [dataDir, .. standard];
+    }
+
     public static void WipeData()
     {
         if (Ephemeral) return;
@@ -694,7 +706,10 @@ public static class Settings
                 bool atomicTemp = Path.GetExtension(path).Equals(".tmp", StringComparison.OrdinalIgnoreCase) && stores.Any(store =>
                     name.StartsWith(store + ".", StringComparison.OrdinalIgnoreCase) && Guid.TryParseExact(name[(store.Length + 1)..], "N", out _));
                 if (atomicTemp || path.EndsWith(Rebrand.TempSuffix, StringComparison.OrdinalIgnoreCase)
-                    || Path.GetFileName(path).StartsWith("restore.pending.zip.", StringComparison.OrdinalIgnoreCase))
+                    || Path.GetFileName(path).StartsWith("restore.pending.zip.", StringComparison.OrdinalIgnoreCase)
+                    // As cópias guardadas do que não abria são dados da pessoa do mesmo jeito.
+                    || stores.Any(store => Path.GetFileName(path).StartsWith(store + ".locked-", StringComparison.OrdinalIgnoreCase)
+                        || Path.GetFileName(path).StartsWith(store + ".bak.locked-", StringComparison.OrdinalIgnoreCase)))
                     Attempt(() => File.Delete(path));
                 else Attempt(() => { if (Backup.IsLegacyRestoreTemp(path)) File.Delete(path); });
             }
@@ -813,7 +828,7 @@ internal sealed class PendingJsonWrite(string path, Action? clearData = null)
         if (_snapshotError != null)
             throw new InvalidOperationException("Falha ao serializar " + Path, _snapshotError);
         if (_pending == null) return;
-        AtomicFile.Write(Path, _pending);
+        AtomicFile.Write(Path, AtRest.Close(Path, _pending));
         _pending = null;
     }
 

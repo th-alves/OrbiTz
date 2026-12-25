@@ -39,7 +39,7 @@ public sealed class OrbPage : PageBase
         }),
         ("chat", "WhatsApp", new[]
         {
-            ("manda um oi pra Maria", "com o nome que está no seu WhatsApp"), ("manda mensagem pro João: chego às 8", ""), ("manda mensagem pra Ana", "o Orb pergunta o texto")
+            ("enviar mensagem", "por voz ou escrito: o Orb pergunta para quem"), ("manda um oi pra Maria", "com o nome que está no seu WhatsApp"), ("manda mensagem pro João: chego às 8", ""), ("manda mensagem pra Ana", "o Orb pergunta o texto")
         }),
         ("bulb", "Com uma IA ligada", new[]
         {

@@ -8,7 +8,7 @@ public enum OrbVerb
 {
     Wake, Cancel, Dismiss, Brightness, Contrast, Volume, Again, Nudge, Glide, Stop, Mute, Unmute, Play, Pause, Next, Previous, NowPlaying,
     Timer, TimerStop, PomodoroStart, PomodoroStop, DndOn, DndOff, Open, Close, Settings, Launch, Routine, App, Search, Browse, Message,
-    Water, Time, Date, Weather, Battery
+    Water, Time, Date, Weather, Battery, Yes
 }
 
 /// <summary>
@@ -45,6 +45,8 @@ public sealed class OrbGrammar
 
     readonly Dictionary<string, OrbCommand> _phrases = new();
     readonly List<string> _said = new();
+    /// <summary>Só valem depois do chamado, numa fala à parte: repeti-las com cada jeito de chamar encareceria a lista.</summary>
+    readonly List<string> _loose = new();
 
     /// <summary>Frases sem o chamado, na forma em que são faladas.</summary>
     public IReadOnlyList<string> Commands => _said;
@@ -54,8 +56,9 @@ public sealed class OrbGrammar
     /// <param name="routines">Nomes das rotinas salvas.</param>
     /// <param name="apps">Nomes dos programas instalados, como aparecem no menu Iniciar.</param>
     /// <param name="people">Nomes dos contatos, como se diz (ver <see cref="WhatsApp.Spoken"/>).</param>
+    /// <param name="names">Nomes comuns: quem ainda não tem contato guardado também precisa ser ouvido.</param>
     public OrbGrammar(IEnumerable<string> modules, IEnumerable<string> shortcuts, IEnumerable<string> routines, IEnumerable<string>? apps = null,
-        IEnumerable<string>? people = null)
+        IEnumerable<string>? people = null, IEnumerable<string>? names = null)
     {
         Levels();
         Media();
@@ -69,14 +72,14 @@ public sealed class OrbGrammar
         Add(new(OrbVerb.Cancel), "cancelar", "deixa pra lá", "nada não", "esquece");
         // Terminou a conversa. "Obrigado" e "valeu" ficam de fora: são texto comum de mensagem ditada.
         Add(new(OrbVerb.Dismiss), "dispensar", "dispensado", "dispensa", "pode dispensar", "só isso", "é só isso", "era só isso", "só isso mesmo", "mais nada", "nada mais", "pode ir", "pode sair", "pode fechar");
-        Add(new(OrbVerb.Message), "mandar mensagem", "manda uma mensagem", "escrever mensagem", "nova mensagem", "mandar mensagem no whatsapp", "mensagem no whatsapp");
+        Add(new(OrbVerb.Yes), "sim", "isso mesmo", "foi isso");
+        Messages();
         foreach (var id in modules)
-            if (Sections.TryGetValue(id, out var names))
-                foreach (var name in names)
+            if (Sections.TryGetValue(id, out var titles))
+                foreach (var name in titles)
                     Add(new(OrbVerb.Open, Arg: id), "abrir " + name, "abre " + name);
-        foreach (var name in people ?? Array.Empty<string>())
-            foreach (var to in new[] { "para ", "para a ", "para o ", "pra ", "pro " })
-                Add(new(OrbVerb.Message, Arg: name), "mensagem " + to + name, "mandar mensagem " + to + name, "manda mensagem " + to + name);
+        foreach (var name in people ?? Array.Empty<string>()) Person(name, true);
+        foreach (var name in names ?? Array.Empty<string>()) Person(name, false);
         // Do usuário por último: um nome dele não toma o lugar de uma frase da ilha.
         foreach (var name in routines)
             if (Speakable(name) is { } said) Add(new(OrbVerb.Routine, Arg: name), "rotina " + said, "iniciar rotina " + said);
@@ -85,6 +88,83 @@ public sealed class OrbGrammar
         foreach (var name in apps ?? Array.Empty<string>())
             foreach (var said in AppNames(name)) Add(new(OrbVerb.App, Arg: name), "abrir " + said, "abre " + said, "abrir o " + said, "abre o " + said);
     }
+
+    // ---------------- Mensagens ----------------
+
+    static readonly string[] Senders = { "mandar", "manda", "mande", "enviar", "envia", "envie", "escrever", "escreve", "escreva" };
+
+    /// <summary>Pedir uma mensagem sem dizer para quem: o Orb pergunta. Cada pessoa usa um verbo.</summary>
+    void Messages()
+    {
+        var command = new OrbCommand(OrbVerb.Message);
+        foreach (var send in Senders)
+        {
+            Add(command, send + " mensagem", send + " uma mensagem", send + " mensagem no whatsapp", send + " uma mensagem no whatsapp");
+            Loose(command, send + " mensagem pelo whatsapp", send + " uma mensagem pelo whatsapp", send + " mensagem no zap", send + " uma mensagem no zap");
+        }
+        Add(command, "nova mensagem", "mensagem no whatsapp");
+        Loose(command, "mensagem", "quero mandar uma mensagem", "quero enviar uma mensagem", "quero mandar mensagem", "quero enviar mensagem",
+            "mandar um whatsapp", "mandar um zap", "mensagem no zap", "whatsapp");
+    }
+
+    /// <param name="known">Já é um contato: vale em mais jeitos de pedir, e "manda um oi" pode ir direto.</param>
+    void Person(string name, bool known)
+    {
+        var command = new OrbCommand(OrbVerb.Message, Arg: name);
+        if (!known)
+        {
+            // São centenas de nomes, e o Windows prepara a lista de novo a cada renovação: só os jeitos mais comuns.
+            // Quem disser de outro jeito cai em "Para quem?".
+            foreach (var to in new[] { "para ", "pra ", name[^1] is 'a' or 'ã' ? "para a " : "para o ", name[^1] is 'a' or 'ã' ? "à " : "pro " })
+                Loose(command, "mandar mensagem " + to + name, "enviar mensagem " + to + name, "enviar uma mensagem " + to + name);
+            Loose(command, "manda mensagem para " + name, "manda mensagem pra " + name, "enviar mensagem para " + name + " no whatsapp");
+            return;
+        }
+        foreach (var to in new[] { "para ", "para a ", "para o ", "pra ", "pro " })
+        {
+            Add(command, "mandar mensagem " + to + name, "enviar mensagem " + to + name, "manda mensagem " + to + name);
+            Add(command, "mensagem " + to + name);
+            Loose(command, "envia mensagem " + to + name, "mandar uma mensagem " + to + name, "enviar uma mensagem " + to + name, "manda uma mensagem " + to + name);
+        }
+        foreach (var to in new[] { "para ", "pra " })
+        {
+            Loose(command, "enviar mensagem " + to + name + " no whatsapp", "mandar mensagem " + to + name + " no whatsapp");
+            foreach (var (said, text) in new[] { ("um oi", "Oi"), ("bom dia", "Bom dia"), ("boa tarde", "Boa tarde"), ("boa noite", "Boa noite") })
+                Loose(command with { Text = text }, $"manda {said} {to}{name}", $"mandar {said} {to}{name}", $"enviar {said} {to}{name}");
+        }
+    }
+
+    OrbGrammar(IEnumerable<string> names)
+    {
+        Add(new(OrbVerb.Cancel), "cancelar", "deixa pra lá", "nada não", "esquece");
+        Add(new(OrbVerb.Dismiss), "dispensar", "pode dispensar", "mais nada");
+        foreach (var name in names)
+            Loose(new(OrbVerb.Message, Arg: name), name, "para " + name, "para a " + name, "para o " + name, "pra " + name, "pro " + name);
+    }
+
+    /// <summary>
+    /// A resposta a "Para quem?". Uma lista à parte, só enquanto a pergunta está no ar: soltos no meio dos pedidos, os
+    /// nomes tomariam o lugar deles ("mais" e Thaís, "para" e Sara).
+    /// </summary>
+    internal static OrbGrammar Answers(IEnumerable<string> names) => new(names);
+
+    /// <summary>
+    /// Nomes e apelidos comuns no Brasil. O reconhecedor só ouve o que está na lista: sem eles, quem nunca mandou nada pela
+    /// ilha não conseguia dizer nome nenhum.
+    /// </summary>
+    internal static readonly string[] Names = (
+        "mãe pai amor vó vô tia tio " +
+        "adriana adriano alan alessandra alessandro alex alexandre alice aline allan amanda ana anderson andré andréa andressa ângela antônio ariel arthur augusto " +
+        "bárbara beatriz benício bernardo bia bianca breno bruna bruno caio camila carla carlos carol carolina caroline cauã cecília célia celso césar cíntia clara " +
+        "cláudia cláudio cristiane cristiano cristina daiane daniel daniela danielle danilo davi débora denise diana diego diogo douglas edson eduarda eduardo elaine " +
+        "eliane elias elisa emanuel emily enzo érica eric érico ester eva evandro fabiana fabiano fábio fabrício felipe fernanda fernando flávia flávio francisca francisco " +
+        "gabi gabriel gabriela geovana gilberto giovana giovanni gisele glória guilherme gustavo heitor helena henrique hugo igor ingrid isaac isabel isabela isadora ivan " +
+        "jaqueline jean jefferson jéssica joana joão joaquim jonas jonathan jorge josé josiane júlia juliana juliano júlio júnior karen karina kátia kauê kelly " +
+        "laís lara larissa laura leandro leonardo letícia levi lívia lorena lorenzo luan luana lucas lúcia luciana luciano luísa luiz luiza marcela marcelo márcia márcio " +
+        "marcos margarida maria mariana marina mário marta mateus matheus maurício mayara melissa michel michele miguel milena mirela mônica murilo natália nathan nicolas nicole " +
+        "noah olívia otávio pablo paloma patrícia paula paulo pedro pietra priscila rafa rafael rafaela raquel raul rebeca regina renan renata renato ricardo rita roberta " +
+        "roberto rodrigo rogério rosana rose ruan sabrina samuel sandra sara sebastião sérgio silvana sílvia simone sofia sônia stefany suelen tainá talita tamires tatiana " +
+        "tatiane thaís thales thiago tomás valentina valéria vanessa vera vicente victor vinícius vitória viviane wagner wallace wellington wesley william yara yasmin yuri").Split(' ');
 
     static readonly string[] Makers = { "google", "microsoft", "mozilla", "adobe" };
 
@@ -241,6 +321,12 @@ public sealed class OrbGrammar
             if (_phrases.TryAdd(Plain(phrase), command)) _said.Add(phrase);
     }
 
+    void Loose(OrbCommand command, params string[] phrases)
+    {
+        foreach (var phrase in phrases)
+            if (_phrases.TryAdd(Plain(phrase), command)) _loose.Add(phrase);
+    }
+
     /// <summary>O chamado sozinho: vai numa lista à parte, com peso maior no reconhecedor.</summary>
     public static IEnumerable<string> CallLines => Wakes.Concat(Calls);
 
@@ -253,6 +339,7 @@ public sealed class OrbGrammar
         var lines = new List<string>(Others);
         foreach (var wake in Wakes) lines.AddRange(_said.Select(s => wake + " " + s));
         lines.AddRange(_said);
+        lines.AddRange(_loose);
         return lines;
     }
 
@@ -299,7 +386,7 @@ public sealed class OrbGrammar
     /// <summary>O que liga um pedido ao outro, ou só é educação.</summary>
     static readonly HashSet<string> Glue = new() { "e", "depois", "tambem", "entao", "ai", "em seguida", "por favor" };
     /// <summary>Completos sozinhos. "Mais", "para" ou uma mensagem no meio de uma frase podem ser parte dela.</summary>
-    static bool Joins(OrbCommand c) => c.Verb is not (OrbVerb.Wake or OrbVerb.Cancel or OrbVerb.Dismiss or OrbVerb.Stop or OrbVerb.Again or OrbVerb.Nudge or OrbVerb.Glide or OrbVerb.Message);
+    static bool Joins(OrbCommand c) => c.Verb is not (OrbVerb.Wake or OrbVerb.Cancel or OrbVerb.Dismiss or OrbVerb.Stop or OrbVerb.Again or OrbVerb.Nudge or OrbVerb.Glide or OrbVerb.Message or OrbVerb.Yes);
 
     /// <summary>
     /// "Pause o vídeo e abra o Spotify": cada pedido, na ordem. null = algum pedaço não está na lista; aí nenhum vale, para
