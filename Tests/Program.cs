@@ -6775,6 +6775,11 @@ static class Program
         finally { Directory.Delete(root, true); }
     }
 
+    sealed class FakeWeb(Func<HttpResponseMessage> answer) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop) => Task.FromResult(answer());
+    }
+
     static void UpdatePlanTests()
     {
         Console.WriteLine("volta de versão");
@@ -6789,6 +6794,12 @@ static class Program
         Check("sem anterior registrada não há volta", TzOrbity.UpdatePlan.RollbackTarget("", "3.4.0") == null);
         Check("anterior igual à atual não há volta", TzOrbity.UpdatePlan.RollbackTarget("3.4.0", "3.4.0") == null);
         Check("depois de voltar, o botão não sobe sozinho", TzOrbity.UpdatePlan.RollbackTarget("3.4.0", "3.3.0") == null);
+
+        // A lista do GitHub atrasa logo depois de publicar: só o Release que não existe mais conta como retirado.
+        static bool Withdrawn(Func<HttpResponseMessage> answer) { using var http = new HttpClient(new FakeWeb(answer)); return TzOrbity.UpdatePlan.WithdrawnAsync(http, "https://exemplo.test/feed").GetAwaiter().GetResult(); }
+        Check("versão que segue publicada não é trocada por uma menor", !Withdrawn(() => new(System.Net.HttpStatusCode.OK)));
+        Check("versão retirada do GitHub deixa voltar", Withdrawn(() => new(System.Net.HttpStatusCode.NotFound)));
+        Check("GitHub fora do ar ou limitando não conta como retirada", !Withdrawn(() => new(System.Net.HttpStatusCode.InternalServerError)) && !Withdrawn(() => new(System.Net.HttpStatusCode.Forbidden)) && !Withdrawn(() => throw new HttpRequestException("sem rede")));
 
         Check("a versão de onde voltou fica retida", TzOrbity.UpdatePlan.IsHeld("3.4.0", "3.4.0"));
         Check("uma versão anterior à retida também fica", TzOrbity.UpdatePlan.IsHeld("3.3.9", "3.4.0"));

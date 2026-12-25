@@ -1099,3 +1099,10 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Verificado:** testes, `--smoke` e `--banner --reply --live` (todo o fluxo na tela, com um WhatsApp de mentira).
 - ✅ **Aviso real do Windows até o balão:** conferido em 25/12/2026 (`Tests -- --windows-notice`), depois de religar os avisos que o SapphireOS desliga: `WpnService` em automático, `ToastEnabled` = 1 em HKLM, sem `DisableNotificationCenter`, e `WpnUserService` reiniciado.
 - ⚠️ **Não verificado:** uma mensagem real do WhatsApp chegando e sendo respondida, nem o formato do título em grupos.
+
+## Etapa 125 — Atualização que não volta por engano (4.9.1)
+
+- ✅ **Causa:** logo depois de publicar, a lista de Releases do GitHub alterna entre a nova e a antiga. Com `AllowVersionDowngrade`, a 4.9.0 recém-instalada viu só a 4.8.1 e a baixou como se a 4.9.0 tivesse sido retirada.
+- ✅ **Correção (`UpdatePlan.WithdrawnAsync`):** versão menor só vale se o Release da versão instalada responder 404. Publicado, sem resposta ou limitado: fica como está. Para retirar uma versão ruim, agora é preciso apagar o Release dela (`docs/VELOPACK.md`, seção 6).
+- ✅ **Verificado:** testes, e o endereço real do GitHub (200 para a 4.9.0, 404 para uma versão que não existe).
+- ⚠️ **Não verificado:** o caso numa instalação de verdade. Quem está na 4.9.0 ainda não tem a correção.

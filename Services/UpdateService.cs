@@ -154,6 +154,17 @@ public sealed class UpdateService
             if (info == null) { Available = false; _pending = null; SetStatus($"Você está na versão mais recente ({CurrentText})."); return; }
 
             var tag = info.TargetFullRelease.Version.ToString();
+            if (info.IsDowngrade)
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+                if (!await UpdatePlan.WithdrawnAsync(http, UpdatePlan.FeedUrl(RepoUrl, Channel, CurrentText)))
+                {
+                    Log.Write($"update: lista do GitHub ainda na {tag}; a {CurrentText} segue publicada");
+                    Available = false; _pending = null;
+                    SetStatus($"Você está na versão mais recente ({CurrentText}).");
+                    return;
+                }
+            }
 
             // O usuário voltou desta versão de propósito: oferecê-la de novo desfaria a volta no minuto seguinte.
             if (UpdatePlan.IsHeld(tag, Settings.Current.UpdateHoldVersion))
@@ -183,7 +194,7 @@ public sealed class UpdateService
                 Settings.Save();
             }
 
-            SetStatus($"Versão {tag} baixada: aplique em \"Atualizar agora\" ou ao fechar o app.");
+            SetStatus(info.IsDowngrade ? $"Versão {tag} baixada: aplique em \"Atualizar agora\"." : $"Versão {tag} baixada: aplique em \"Atualizar agora\" ou ao fechar o app.");
 
             if (Settings.Current.UpdateNotifiedTag != tag)
             {

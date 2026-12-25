@@ -25,6 +25,22 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
+        new("4.9.1", new(2026, 12, 25), "Atualização mais segura", new[]
+        {
+            "Antes de voltar para uma versão anterior, a ilha confirma se a atual saiu mesmo do ar."
+        }, new[]
+        {
+            "Logo depois de atualizar, a ilha não oferece mais a versão antiga."
+        })
+        {
+            Lead = "Um acerto na atualização. As novidades de hoje continuam aqui.",
+            Highlights = new Highlight[]
+            {
+                new("download", "accent", "Só para a frente", "A ilha não troca mais a versão nova pela antiga por engano."),
+                new("send", "sky", "Responda sem sair daqui", "Mensagem do WhatsApp chega, você toca em Sim e escreve.", "notificacoes/Responder pela ilha", "Ver a opção"),
+                new("sparkle", "violet", "Conheça a ilha", "Como abrir, escolher as seções e falar com o Orb.", "geral/Apresentação da ilha", "Ver a apresentação")
+            }
+        },
         new("4.9.0", new(2026, 12, 25), "A ilha se apresenta", new[]
         {
             "Na primeira abertura, a ilha mostra como usar e deixa escolher as seções.",

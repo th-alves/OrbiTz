@@ -49,7 +49,7 @@ baixa da internet. Este documento diz o que está coberto hoje e o que ainda nã
 - Pacotes vêm do GitHub Releases por HTTPS e o Velopack confere o checksum do feed antes de aplicar.
 - **Rollback** baixa o pacote cheio do Release daquela versão e confere tamanho e SHA256 (ou SHA1, em feed
   antigo) **contra o feed publicado naquele mesmo Release** — não confia só no TLS do download.
-- Release retirado: `AllowVersionDowngrade` faz o app aceitar uma versão menor publicada como a mais
+- Release retirado: `AllowVersionDowngrade` faz o app aceitar uma versão menor, só se o Release da instalada não existir mais, como a mais
   recente; a versão de onde o usuário voltou fica retida (`UpdateHoldVersion`) para não ser reaplicada.
 - **O instalador e o executável não são assinados.** É a maior lacuna: o SmartScreen mostra "editor
   desconhecido" e o Windows não tem como provar a origem do Setup. Resolver exige certificado de assinatura

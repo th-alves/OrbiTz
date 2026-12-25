@@ -106,16 +106,16 @@ confere o pacote, apaga o pacote mais novo que estivesse baixado e aplica no fec
 se voltou fica **retida** (`UpdateHoldVersion` no `settings.json`), senão a próxima verificação a aplicaria
 de novo em minutos. "Retomar atualizações" libera a pausa; uma versão mais nova que a retida passa sozinha.
 
-**b) O release inteiro está ruim.** Publique a versão boa como o Release mais recente (uma tag nova, por
-exemplo `v3.5.1`, com o código da versão anterior). O app tem `AllowVersionDowngrade`, então ele aceita a
-versão menor, avisa "A versão atual foi retirada: voltando para a X" e aplica pelo caminho normal de
+**b) O release inteiro está ruim.** Apague o Release ruim no GitHub e publique a versão boa como o Release mais recente (uma tag nova, por
+exemplo `v3.5.1`, com o código da versão anterior). O app tem `AllowVersionDowngrade`, mas só aceita a
+versão menor se o Release da instalada não existir mais (a lista do GitHub atrasa logo depois de publicar). Aí ele avisa "A versão atual foi retirada: voltando para a X" e aplica pelo caminho normal de
 atualização — o mesmo que já foi testado. É o caminho para todo mundo de uma vez; o (a) é para quem quer
 sair antes.
 
 O botão (a) não aparece em build de desenvolvimento nem quando não há versão anterior registrada.
 
 ## Pendências conhecidas
-- As tags remotas acompanham o `<Version>` do `TzOrbity.csproj` (hoje `4.9.0`). Um clone local pode ficar para trás porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
+- As tags remotas acompanham o `<Version>` do `TzOrbity.csproj` (hoje `4.9.1`). Um clone local pode ficar para trás porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
 - Falta o teste real de instalação/atualização/rollback da linha 4.x numa máquina limpa (ver seção 5).
 - O instalador e o executável não são assinados (ver `docs/SEGURANCA.md`); o SmartScreen mostra "editor desconhecido".
 

@@ -68,6 +68,21 @@ public static class UpdatePlan
     public static string FeedUrl(string repoUrl, string channel, string version)
         => $"{repoUrl.TrimEnd('/')}/releases/download/v{version}/releases.{channel}.json";
 
+    /// <summary>
+    /// A versão instalada saiu mesmo do ar? Logo depois de uma publicação a lista do GitHub alterna entre a nova e a antiga, e a
+    /// antiga parecia uma retirada: o app recém-atualizado baixava a versão anterior. Só um "não existe" do próprio Release vale.
+    /// </summary>
+    public static async Task<bool> WithdrawnAsync(HttpClient http, string feedUrl)
+    {
+        try
+        {
+            using var ask = new HttpRequestMessage(HttpMethod.Head, feedUrl);
+            using var answer = await http.SendAsync(ask, HttpCompletionOption.ResponseHeadersRead);
+            return answer.StatusCode == System.Net.HttpStatusCode.NotFound;
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return false; }
+    }
+
     /// <summary>Um pacote cheio e o que o Release diz sobre ele.</summary>
     public readonly record struct Asset(string FileName, string? Sha256, string? Sha1, long Size);
 
