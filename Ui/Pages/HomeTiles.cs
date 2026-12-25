@@ -326,7 +326,7 @@ internal sealed class CalendarTile : HomeTile
     void Join()
     {
         if (!MeetingLink.Allowed(_link)) return;
-        try { Process.Start(new ProcessStartInfo(_link) { UseShellExecute = true }); }
+        try { Process.Start(new ProcessStartInfo(new Uri(_link).AbsoluteUri) { UseShellExecute = true }); }
         catch (Exception e) { Log.Write(e); Hub.Notify("Agenda", "Não foi possível abrir a reunião", _next.Text, false); }
     }
 
@@ -1001,7 +1001,8 @@ internal sealed class FilesTile : ListTile
         {
             var file = _shown[i] = items[i];
             var (icon, ink) = Kind(file.Path);
-            Lines[i].Set(icon, ink, file.Name, "Abrir " + file.Name, file.Path + "\nClique para abrir ou arraste para fora");
+            string name = Outside.FileName(file.Name, 34);
+            Lines[i].Set(icon, ink, name, "Abrir " + name, Outside.Line(file.Path, 1000) + "\nClique para abrir ou arraste para fora");
         }
         Filled(n, empty);
     }
@@ -1011,7 +1012,7 @@ internal sealed class FilesTile : ListTile
     {
         string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
         return ext.Length == 0 ? ("folder", K.Orange) : Pictures.Contains(ext) ? ("image", K.Sky) : Videos.Contains(ext) ? ("video", K.Violet)
-            : Songs.Contains(ext) ? ("music", K.Accent) : ("file-text", K.Dim);
+            : Songs.Contains(ext) ? ("music", K.Accent) : Outside.Runs(path) ? ("zap", K.Orange) : ("file-text", K.Dim);
     }
 }
 

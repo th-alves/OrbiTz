@@ -44,22 +44,27 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        Hardening.Apply();
+        ScreenCapture.WatchMenus();
+        var args = Cli.Switches(e.Args);
         // Ferramentas nunca aplicam uma atualização pendente da instalação real.
-        if (e.Args.Contains("--ui-only") && !e.Args.Contains("--bench")) { Shutdown(2); return; }
-        bool tool = e.Args.Contains("--doctor") || e.Args.Contains("--bench") || e.Args.Contains("--smoke")
-            || e.Args.Contains("--soak") || e.Args.Contains("--pages") || e.Args.Contains("--paint") || e.Args.Contains("--endurance")
-            || e.Args.Contains("--fault") || Shot.Parse(e.Args) != null;
+        if (args.Contains("--ui-only") && !args.Contains("--bench")) { Shutdown(2); return; }
+        bool tool = args.Contains("--doctor") || args.Contains("--bench") || args.Contains("--smoke")
+            || args.Contains("--soak") || args.Contains("--pages") || args.Contains("--paint") || args.Contains("--endurance")
+            || args.Contains("--fault") || Shot.Parse(args) != null;
         // Sem --shot, os testes de voz abririam a ilha de verdade, com os dados do usuário.
-        if (e.Args.Contains("--voice") && !tool) { Shutdown(2); return; }
+        if (args.Contains("--voice") && !tool) { Shutdown(2); return; }
         // Instalado pela Store, a pasta é só de leitura e quem atualiza é ela.
-        if (!tool && !Packaged.Is) Velopack.VelopackApp.Build().SetAutoApplyOnStartup(true).Run();
+        // Com --veloapp-… é o próprio Velopack avisando de uma troca, com prazo para responder: não há o que aplicar nem conferir.
+        if (!tool && !Packaged.Is) Velopack.VelopackApp.Build().SetAutoApplyOnStartup(!e.Args.Any(a => a.StartsWith("--veloapp-")) && UpdateSeal.Clean(
+            Path.Combine(AppContext.BaseDirectory, "..", "packages"), UpdateService.CurrentText, UpdateKeys.All, UpdateKeys.LastWithout)).Run();
         base.OnStartup(e);
         // --software: desenha sem placa de vídeo, como num PC fraco ou numa máquina virtual.
-        if (tool && e.Args.Contains("--software")) RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+        if (tool && args.Contains("--software")) RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         // --connect-claude|codex|cursor e --disconnect-...
-        if (AgentHooks.All.FirstOrDefault(a => e.Args.Contains("--connect-" + a.Id) || e.Args.Contains("--disconnect-" + a.Id)) is { } agent)
+        if (AgentHooks.All.FirstOrDefault(a => args.Contains("--connect-" + a.Id) || args.Contains("--disconnect-" + a.Id)) is { } agent)
         {
-            bool on = e.Args.Contains("--connect-" + agent.Id);
+            bool on = args.Contains("--connect-" + agent.Id);
             var problem = agent.Set(on);
             Console.WriteLine(problem ?? (on ? $"{agent.Name} conectado: {AgentHooks.Executable()}" : $"{agent.Name} desconectado."));
             Shutdown(problem == null ? 0 : 1);
@@ -69,49 +74,49 @@ public partial class App : Application
         {
             _reportDir = Settings.DataDir;
             _toolData = Path.Combine(Path.GetTempPath(), "tzorbity-tool-" + Guid.NewGuid().ToString("N"));
-            Settings.LoadToolSession(_toolData, e.Args.Contains("--defaults"));
+            Settings.LoadToolSession(_toolData, args.Contains("--defaults"));
         }
 
         // Isolamento de falhas (dev, offscreen): injeta exceção no construtor de uma página e prova que a ilha e as
         // outras páginas continuam de pé, com aviso único e erro no Diagnóstico (Fase 11.3).
-        if (e.Args.Contains("--fault")) { RunFault(); return; }
+        if (args.Contains("--fault")) { RunFault(); return; }
 
         // Harness de verificação visual (dev): não passa pelo mutex/bandeja/serviços.
-        if (Shot.Parse(e.Args) is Shot.Args shot) { RunShot(shot, e.Args); return; }
+        if (Shot.Parse(args) is Shot.Args shot) { RunShot(shot, args); return; }
 
         // Harness de tempo das páginas (dev): mede construtor, Shown, Hidden e marcha de layout por página.
-        if (e.Args.Contains("--pages")) { RunPages(); return; }
-        if (e.Args.Contains("--paint")) { RunPaint(); return; }
+        if (args.Contains("--pages")) { RunPages(); return; }
+        if (args.Contains("--paint")) { RunPaint(); return; }
 
         // "O app abre": instancia a ilha nos dois estados e falha em qualquer exceção. É o caso que faltava no CI —
         // a última release quebrou exatamente ao construir a janela, e a matriz de DPI só reprovava PNG branco.
-        if (e.Args.Contains("--smoke")) { RunSmoke(); return; }
+        if (args.Contains("--smoke")) { RunSmoke(); return; }
 
         // Estabilidade (dev, offscreen): repete a volta completa pela ilha e reprova crescimento de handles, heap ou erro.
-        if (e.Args.Contains("--soak")) { RunSoak(e.Args); return; }
+        if (args.Contains("--soak")) { RunSoak(args); return; }
 
         // Corrida longa (dev, offscreen): horas de execução e procura de animação/consumidor em repouso (Fase 11.1).
-        if (e.Args.Contains("--endurance")) { RunEndurance(e.Args); return; }
+        if (args.Contains("--endurance")) { RunEndurance(args); return; }
 
         // Diagnóstico completo (dev): roda o app de verdade, imprime tudo e encerra.
-        if (e.Args.Contains("--doctor")) _doctor = true;
+        if (args.Contains("--doctor")) _doctor = true;
 
         // Medição de custo (dev): roda o app de verdade por N segundos e imprime CPU/RAM/p95.
-        int bi = Array.IndexOf(e.Args, "--bench");
-        if (bi >= 0 && bi + 1 < e.Args.Length && int.TryParse(e.Args[bi + 1], out var secs)) _bench = Math.Clamp(secs, 1, 600);
+        int bi = Array.IndexOf(args, "--bench");
+        if (bi >= 0 && bi + 1 < args.Length && int.TryParse(args[bi + 1], out var secs)) _bench = Math.Clamp(secs, 1, 600);
         if (bi >= 0 && _bench == 0) { Shutdown(2); return; }
 
         // Perfil isolado da UI, sem iniciar serviços, bandeja ou captura de tela.
-        if (_bench > 0 && e.Args.Contains("--ui-only"))
+        if (_bench > 0 && args.Contains("--ui-only"))
         {
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
-            ApplyBenchSize(e.Args);
+            ApplyBenchSize(args);
             var uiClock = Stopwatch.StartNew();
             var view = new IslandWindow { RenderOnly = true, WindowStartupLocation = WindowStartupLocation.Manual,
                 Left = -20000, Top = -20000 };
             MeasureStartup(view, uiClock.Elapsed.TotalMilliseconds, null);
             view.Show();
-            StartBench(e.Args.Contains("--expanded"), e.Args);
+            StartBench(args.Contains("--expanded"), args);
             return;
         }
 
@@ -128,6 +133,8 @@ public partial class App : Application
                 return;
             }
             if (cli is { Type: "agent" }) { Shutdown(); return; }   // hooks não devem iniciar o app sozinhos
+            // Um script pode abrir o app de qualquer pasta: sem isto ela ficaria presa, e um programa plantado nela seria achado antes do verdadeiro.
+            Environment.CurrentDirectory = Environment.SystemDirectory;
         }
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -166,7 +173,7 @@ public partial class App : Application
         string? crashReason = crashedLast ? BootGuard.LastReason(Settings.DataDir) : null;
         if (_runningMark) BootGuard.MarkRunning(Settings.DataDir);
         int bootFails = _runningMark ? BootGuard.RegisterAttempt(Settings.DataDir, UpdateService.CurrentText) : 0;
-        bool safeMode = e.Args.Contains("--safe-mode") || bootFails >= BootGuard.Limit;
+        bool safeMode = args.Contains("--safe-mode") || bootFails >= BootGuard.Limit;
         if (safeMode) Log.Write($"abertura em modo seguro ({bootFails} tentativas seguidas sem fechar)");
         // Ferramentas não gravam ajustes: --no-media/--size/--look valem só nesta execução.
         if (!Settings.Ephemeral) Settings.Load(safeMode);
@@ -622,9 +629,14 @@ public partial class App : Application
         if (args.Contains("--orb-page")) { RunOrbPage(shot.Dir); return; }
         if (args.Contains("--tray")) { RunTray(shot.Dir); return; }
         // --voice: carga do reconhecimento de voz sem segurar a ilha, e leitura das telas. Não abre o microfone.
-        // Nenhum desses modos envia mensagem: só "whatsapp", e só com "enviar" no fim.
+        // Nenhum desses modos envia mensagem: só "whatsapp" com "enviar" no fim e "whatsapp-ilha", que não existem no app distribuído.
+#if DEBUG
+        const bool sends = true;
+#else
+        const bool sends = false;
+#endif
         if (args.Contains("--voice")) WhatsApp.Search = (_, _, _, _, _) => Task.FromResult(new WhatsAppFound(WhatsAppPick.Unseen, Array.Empty<string>()));
-        if (args.Contains("--voice")) { if (args.Contains("ouvir")) RunListen(); else if (args.Contains("chamado")) RunCall(); else if (args.Contains("brilho")) RunVoiceBrightness(); else if (args.Contains("troca")) RunSwap(); else if (args.Contains("leitura")) RunReading(); else if (Array.IndexOf(args, "whatsapp-ilha") is >= 0 and var wi && wi + 1 < args.Length) RunWhatsAppChat(args[wi + 1]); else if (Array.IndexOf(args, "whatsapp") is >= 0 and var wa && wa + 1 < args.Length) RunWhatsApp(args[wa + 1], args.Contains("enviar")); else RunVoice(); return; }
+        if (args.Contains("--voice")) { if (args.Contains("ouvir")) RunListen(); else if (args.Contains("chamado")) RunCall(); else if (args.Contains("brilho")) RunVoiceBrightness(); else if (args.Contains("troca")) RunSwap(); else if (args.Contains("leitura")) RunReading(); else if (Array.IndexOf(args, "whatsapp-ilha") is >= 0 and var wi && wi + 1 < args.Length && sends) RunWhatsAppChat(args[wi + 1]); else if (Array.IndexOf(args, "whatsapp") is >= 0 and var wa && wa + 1 < args.Length) RunWhatsApp(args[wa + 1], sends && args.Contains("enviar")); else RunVoice(); return; }
         // --sections: Espelho crescendo e rolagem das seções, na tela de verdade.
         if (args.Contains("--sections")) { RunSections(shot.Dir); return; }
         // --bond: descolar/grudar na borda da tela, quadro a quadro, sem mexer no mouse.
@@ -861,8 +873,9 @@ public partial class App : Application
         // --orb-answer: a conversa termina numa resposta escrita por uma IA, com o botão de avisar.
         if (Settings.Ephemeral && args.Contains("--orb-answer"))
             Svc.Orb.Fixture("por que o céu é azul?", "Orb", "Porque o ar espalha mais a luz azul do sol do que as outras cores, e ela chega aos seus olhos vinda de todos os lados.", generated: true);
-        // --orb-topic N: o assunto aberto no cartão do Orb; com --demo, 7 é a pergunta de quem é.
-        if (Array.IndexOf(args, "--orb-topic") is >= 0 and var ot && ot + 1 < args.Length && int.TryParse(args[ot + 1], out int topic)) { OrbPage.Topic = topic; if (args.Contains("--demo")) { Svc.Orb.Fixture("", "", ""); Svc.Orb.FixtureTopics(); if (topic == 7) { Svc.Orb.Fixture("manda um oi pra Marina", "Qual Marina?", "Achei mais de um no WhatsApp. Escolha na ilha."); Svc.Orb.Fixture(new OrbPending("Marina", "Oi", new[] { "Marina Costa", "Marina Trabalho", "Família da Marina" })); } } }
+        // --orb-topic N: o assunto aberto no cartão do Orb; com --demo, 7 é a pergunta de quem é e 8 o pedido de confirmação.
+        if (Array.IndexOf(args, "--orb-topic") is >= 0 and var ot && ot + 1 < args.Length && int.TryParse(args[ot + 1], out int topic)) { OrbPage.Topic = topic; if (args.Contains("--demo")) { Svc.Orb.Fixture("", "", ""); Svc.Orb.FixtureTopics(); if (topic == 7) { Svc.Orb.Fixture("manda um oi pra Marina", "Qual Marina?", "Achei mais de um no WhatsApp. Escolha na ilha."); Svc.Orb.Fixture(new OrbPending("Marina", "Oi", new[] { "Marina Costa", "Marina Trabalho", "Família da Marina" })); }
+            if (topic == 8) { const string ask = "Oi, Marina! A reunião de sexta passou para as 15h, na sala do segundo andar.\nVocê consegue levar o contrato assinado e avisar o Paulo? Se não der, me fala até quinta que eu remarco com todo mundo."; Svc.Orb.Fixture("escreve pra Marina sobre a reunião", "Enviar para Marina?", ask); Svc.Orb.Fixture(new OrbPending("Marina", ask, Array.Empty<string>(), Confirm: true)); } } }
         int de = Array.IndexOf(args, "--orb-error");
         if (de >= 0 && de + 1 < args.Length && args[de + 1] == "preparando") Svc.Orb.FixturePreparing();
         else if (de >= 0) Svc.Orb.Fixture((de + 1 < args.Length ? args[de + 1] : "") switch

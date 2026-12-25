@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
@@ -10,7 +10,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>TzOrbity</AssemblyName>
     <RootNamespace>TzOrbity</RootNamespace>
-    <Version>4.12.1</Version>
+    <Version>4.13.0</Version>
     <Product>TzOrbity</Product>
     <AssemblyTitle>TzOrbity</AssemblyTitle>
     <Description>Ilha dinâmica para Windows</Description>
@@ -28,9 +28,15 @@
     <TieredCompilationQuickJitForLoops>true</TieredCompilationQuickJitForLoops>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <!-- WPF governa a janela; o manifesto define PerMonitorV2 antes do Main.
-         WFAC010 recomenda o bootstrap WinForms, usado aqui apenas para a bandeja.
+         WFO0003 recomenda o bootstrap WinForms, usado aqui apenas para a bandeja.
          O smoke confirma o contexto DPI real da janela Win32. -->
-    <NoWarn>$(NoWarn);CA1416;CS8618;WFAC010</NoWarn>
+    <!-- CA5394: Random aqui só anima partículas e sons; nada secreto sai dele. -->
+    <NoWarn>$(NoWarn);CA1416;CS8618;WFO0003;CA5394</NoWarn>
+    <!-- Regras de segurança da Microsoft em todo build, e pacote com falha grave conhecida não compila. -->
+    <AnalysisModeSecurity>All</AnalysisModeSecurity>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904;CA5392;CA5393</WarningsAsErrors>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <!-- Velopack (vpk): empacota publish/ como instalador + atualizações -->
     <!-- Identidade da instalação, igual desde a primeira versão: com outra, quem já tem o app não atualizaria. -->
     <VpkPackId>TzIsland</VpkPackId>
@@ -44,6 +50,9 @@
     <!-- Projeto de testes é separado: não entra no app (senão o glob padrão compila os testes aqui dentro). -->
     <Compile Remove="Tests\**" />
     <None Remove="Tests\**" />
+    <!-- Ferramentas de quem publica, com projetos próprios. -->
+    <Compile Remove="tools\**" />
+    <None Remove="tools\**" />
     <!-- Regras do Taskless (.taskless/) guardam fixtures em C#: são casos de teste, não código do app. -->
     <Compile Remove=".taskless\**" />
     <None Remove=".taskless\**" />
@@ -74,7 +83,7 @@
 
   <ItemGroup>
     <PackageReference Include="NAudio" Version="2.2.1" />
-    <PackageReference Include="System.Management" Version="8.0.0" />
+    <PackageReference Include="System.Management" Version="10.0.0" />
     <PackageReference Include="Velopack" Version="1.2.161" />
     <!-- A ferramenta `vpk` (empacotador) não é referência de pacote: instale com
          dotnet tool install vpk (tool-path tools) e use tools\vpk.exe pack; ver docs/VELOPACK.md -->

@@ -174,6 +174,21 @@ public sealed class UpdateService
                 return;
             }
 
+            // Antes de baixar: um pacote sem o selo de quem publica nem chega à pasta de onde o Velopack aplica.
+            UpdateSeal.Package? seal = null;
+            if (UpdateKeys.All.Length > 0)
+            {
+                var full = info.TargetFullRelease;
+                seal = await SealAsync(tag);
+                if (seal == null || seal.FileName != full.FileName || !string.Equals(seal.Sha256, full.SHA256, StringComparison.OrdinalIgnoreCase))
+                {
+                    Log.Write($"update: a {tag} não tem um selo válido");
+                    Available = false; _pending = null;
+                    SetStatus($"A versão {tag} não tem a assinatura do TzOrbity e não foi baixada.");
+                    return;
+                }
+            }
+
             Available = true; _pending = null; LatestTag = tag;       // só fica pronta para aplicar depois de baixar
             Notes = (info.TargetFullRelease.NotesMarkdown ?? "").Trim();
             if (Notes.Length > 400) Notes = Notes[..400] + "…";
@@ -185,6 +200,7 @@ public sealed class UpdateService
             SetStatus($"Baixando {tag}…");
             await mgr.DownloadUpdatesAsync(info, p => { if (p % 10 == 0) SetStatus($"Baixando {tag}… {p}%"); });
 
+            if (seal != null) await CheckSealAsync(seal);
             _pending = info;
 
             // Chegou uma versão mais nova que a fixada: a pausa cumpriu o papel e sai do caminho.
@@ -200,16 +216,42 @@ public sealed class UpdateService
             {
                 Settings.Current.UpdateNotifiedTag = tag; Settings.Save();
                 Hub.Notify("Atualização", info.IsDowngrade ? $"Voltando para a versão {tag}" : $"Nova versão {tag} disponível",
-                    info.IsDowngrade ? "Toque para voltar agora" : "Toque para atualizar o TzOrbity agora", true, bypassDnd: true);
+                    info.IsDowngrade ? "Toque para voltar agora" : "Toque para atualizar o TzOrbity agora", true, bypassDnd: true, action: "update");
             }
         }
         catch (Exception e)
         {
             Log.Write("update: " + e.Message);
-            SetStatus(Available && _pending == null ? $"A versão {LatestTag} não terminou de baixar (sem conexão?). Tente de novo."
+            SetStatus(e is InvalidDataException ? $"O pacote da versão {LatestTag} não confere com a assinatura do TzOrbity e foi apagado."
+                : Available && _pending == null ? $"A versão {LatestTag} não terminou de baixar (sem conexão?). Tente de novo."
                 : "Não foi possível verificar (sem conexão?).");
         }
         finally { _busy = false; LastCheck = DateTime.Now; if (!_stopped) Changed?.Invoke(); }
+    }
+
+    /// <summary>O selo publicado com aquela versão; null = não há, ou não foi feito com a nossa chave. Sem conexão, lança.</summary>
+    static async Task<UpdateSeal.Package?> SealAsync(string version)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 64 << 10 };
+        using var answer = await http.GetAsync($"{RepoUrl}/releases/download/v{version}/{UpdateSeal.FileName}");
+        if (answer.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+        string json = await answer.EnsureSuccessStatusCode().Content.ReadAsStringAsync();
+        var seal = UpdateSeal.Open(json, UpdateKeys.All, PackId, version);
+        // Junto do pacote, para a próxima abertura conferir sem internet (UpdateSeal.Clean).
+        if (seal != null && VelopackLocator.Current.PackagesDir is { Length: > 0 } dir) AtomicFile.Write(Path.Combine(dir, UpdateSeal.FileName), System.Text.Encoding.UTF8.GetBytes(json));
+        return seal;
+    }
+
+    /// <summary>O pacote que ficou na pasta, também o remontado a partir de um delta, é o do selo? Se não for, sai de lá: seria aplicado na abertura.</summary>
+    static async Task CheckSealAsync(UpdateSeal.Package seal)
+    {
+        string file = Path.Combine(VelopackLocator.Current.PackagesDir ?? "", Path.GetFileName(seal.FileName));
+        string? content = null;
+        try { content = await Task.Run(() => UpdateSeal.ContentOf(file)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("update: " + e.Message); }
+        if (content == seal.Content) return;
+        File.Delete(file);
+        throw new InvalidDataException("o pacote baixado não é o do selo");
     }
 
     void SetStatus(string s) { Status = s; if (!_stopped) Changed?.Invoke(); }
@@ -302,18 +344,17 @@ public sealed class UpdateService
                 if (!UpdatePlan.Matches(published, asset.SHA256, asset.SHA1))
                     throw new InvalidDataException("o checksum do pacote não bate com o do Release");
             }
+            if (UpdateKeys.All.Length > 0 && UpdateSeal.Needed(target, UpdateKeys.LastWithout)
+                && (await SealAsync(target) is not { } seal || !string.Equals(seal.Sha256, asset.SHA256, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("aquela versão não tem a assinatura do TzOrbity");
 
             var final = Path.Combine(dir, name);
             File.Move(partial, final, true);
             partial = null;
 
-            // Se a versão nova já estava baixada, ela seria aplicada na próxima abertura (SetAutoApplyOnStartup)
-            // e desfaria a volta antes de o usuário ver a versão antiga.
-            if (_mgr.UpdatePendingRestart is { } pending)
-            {
-                try { if (pending.FileName is { Length: > 0 } f) File.Delete(Path.Combine(dir, f)); }
-                catch (Exception e) { Log.Write("update rollback cleanup: " + e.Message); }
-            }
+            // SetAutoApplyOnStartup aplica o pacote mais novo da pasta: o desta versão, ou o de uma já baixada, desfaria a
+            // volta na abertura seguinte. Se um deles não sair, é melhor não voltar.
+            foreach (string old in UpdatePlan.Leftovers(Directory.EnumerateFiles(dir), name).ToList()) File.Delete(old);
 
             Settings.Current.UpdateHoldVersion = CurrentText;
             Settings.Save();

@@ -208,6 +208,17 @@ public sealed class MirrorPage : PageBase
         _fullscreen?.Close();
     }
 
+    /// <summary>
+    /// PC bloqueado ou suspenso: ninguém está se vendo. Desliga também o que ainda está ligando, e não religa sozinha.
+    /// </summary>
+    internal void Sleep()
+    {
+        _fullscreen?.Close();
+        if (_renderOnly || !Svc.Camera.Requested) return;
+        _err.Text = "";
+        _ = Svc.Camera.StopAsync();
+    }
+
     void OnFrame()
     {
         if (!_active || _busy || _fmtBusy) return;
@@ -371,6 +382,7 @@ public sealed class MirrorPage : PageBase
             WindowStyle = WindowStyle.None, WindowState = WindowState.Maximized, ResizeMode = ResizeMode.NoResize,
             Background = Brushes.Black, Content = img, Topmost = true, ShowInTaskbar = false
         };
+        ScreenCapture.Watch(w);
         _fullscreen = w;
         Svc.Camera.FrameUpdated += Update;
         Svc.Camera.StateChanged += Update;

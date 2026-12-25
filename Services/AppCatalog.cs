@@ -69,5 +69,5 @@ public static class AppCatalog
     }
 
     public static void Open(InstalledApp app) =>
-        Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { "shell:AppsFolder\\" + app.Id } })?.Dispose();
+        Process.Start(new ProcessStartInfo(Native.Explorer) { ArgumentList = { "shell:AppsFolder\\" + app.Id } })?.Dispose();
 }

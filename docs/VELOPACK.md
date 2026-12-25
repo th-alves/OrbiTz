@@ -47,7 +47,8 @@ Saída em `releases\`: `TzIsland-win-Setup.exe` (instalador; o `release.ps1` tro
 `RELEASES-win` e `releases.win.json` (o feed que o app lê).
 
 ### Atalho: `release.cmd` / `release.ps1`
-Faz os passos 2, 3 e 4 de uma vez (atualiza a versão no `.csproj`, publica, empacota e envia ao GitHub).
+Faz os passos 2, 3 e 4 de uma vez (publica, empacota e envia ao GitHub). Antes, aumente `<Version>` no `.csproj`, faça o commit e
+envie ao `main`: o script só publica uma build limpa do commit que está no `main` do GitHub.
 No cmd, dentro da pasta do projeto:
 
     release 2.4.1
@@ -57,7 +58,7 @@ No cmd, dentro da pasta do projeto:
 
     powershell -NoProfile -ExecutionPolicy Bypass -File release.ps1 2.4.1 -Notes "corrige o áudio"
 
-Opções: `-NoPublish` (reaproveita `publish\`), `-NoUpload` (só empacota).
+Opções: `-NoUpload` (só empacota; aqui o script mesmo atualiza a versão) e, junto dela, `-NoPublish` (reaproveita `publish\`).
 Precisa de `GH_TOKEN` (ou `GITHUB_TOKEN`) no ambiente, com permissão *Contents: read and write*.
 
 ## 3. Instalar
@@ -84,6 +85,10 @@ O que precisa ser conferido, na ordem (é o caminho que todo usuário existente 
 > Velopack limpa; o build de desenvolvimento não ativa atualizações. Este teste continua pendente e precisa de uma
 > máquina/conta limpa com o Setup de uma versão 4.x anterior. O rollback (seção 6) também ainda não foi exercitado
 > num ciclo real de instalação Velopack — só coberto por testes do UpdateService e pelo fluxo acima.
+
+> Status em 25/12/2026: ensaio com o selo ligado, em pacotes do Velopack com outro id, na edição portátil e com um servidor local no lugar do
+> GitHub, sem abrir a ilha: atualização por delta e pelo pacote cheio, aplicação na abertura e **rollback** funcionaram; versão sem selo, com selo de outra,
+> com selo editado, delta trocado e pacote deixado na pasta foram recusados. Falta o mesmo caminho pelo GitHub e pelo Setup.
 
 1. **Verificação**: "Nova versão X disponível" e o download chega a 100%.
 2. **Aplicação**: "Atualizar agora" reinicia o app e a versão mostrada em Configurações muda.
@@ -114,8 +119,26 @@ sair antes.
 
 O botão (a) não aparece em build de desenvolvimento nem quando não há versão anterior registrada.
 
+## 7. Chave de assinatura das atualizações (selo)
+
+Sem ela, quem tomasse a conta do GitHub entregaria um programa qualquer a todos os usuários. Criar uma vez só:
+
+    dotnet run --project tools/selo -- nova-chave E:\
+
+São duas chaves. A do dia a dia fica nesta conta do Windows, que só a usa para assinar e não a exporta. A **reserva** vai para a pasta
+indicada (de preferência um pendrive), com a senha pedida na hora. O comando escreve as chaves públicas em `Core/UpdateKeys.cs`; faça o
+commit desse arquivo. Daí em diante o `release.ps1` assina sozinho e se recusa a publicar sem selo.
+
+- Logo depois, sele também a versão que já está no ar: `dotnet run --project tools/selo -- assinar X.Y.Z` e anexe `releases\selo.win.json` ao
+  Release dela. Sem isso, retirar a primeira versão selada não traz ninguém de volta (seção 6b).
+- **Guarde a reserva fora deste PC e a senha em outro lugar.** Formatou o PC? Publique com ela: `release.ps1 ... -Chave E:\tzorbity-chave-reserva.pem`.
+  Sem as duas, quem já tem o app nunca mais atualiza sozinho.
+- Vale a partir da versão **seguinte** à que levar as chaves: é a instalada que confere a nova.
+- Não troque as chaves de `UpdateKeys.cs`: as instalações existentes só aceitam as que já têm dentro.
+- O app recusa uma versão sem selo e diz isso em Configurações → Atualizações. Um Release publicado à mão precisa do `selo.win.json`.
+
 ## Pendências conhecidas
-- As tags remotas acompanham o `<Version>` do `TzOrbity.csproj` (hoje `4.12.1`). Um clone local pode ficar para trás porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
+- As tags remotas acompanham o `<Version>` do `TzOrbity.csproj` (hoje `4.13.0`). Um clone local pode ficar para trás porque `release.ps1` cria a tag só no GitHub; rode `git fetch --tags` para alinhar (não criar tag à mão).
 - Falta o teste real de instalação/atualização/rollback da linha 4.x numa máquina limpa (ver seção 5).
 - O instalador e o executável não são assinados (ver `docs/SEGURANCA.md`); o SmartScreen mostra "editor desconhecido".
 

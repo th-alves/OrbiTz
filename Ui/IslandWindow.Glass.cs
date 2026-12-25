@@ -150,10 +150,10 @@ public sealed partial class IslandWindow
         }
         finally
         {
-            if (shadowHwnd != IntPtr.Zero) { try { Native.SetWindowDisplayAffinity(shadowHwnd, 0); } catch { } }
-            if (auraHwnd != IntPtr.Zero) { try { Native.SetWindowDisplayAffinity(auraHwnd, 0); } catch { } }
-            if (miniHwnd != IntPtr.Zero) { try { Native.SetWindowDisplayAffinity(miniHwnd, 0); } catch { } }
-            if (excluded) { try { Native.SetWindowDisplayAffinity(_hwnd, 0); } catch { } }   // volta a aparecer em prints e gravações
+            if (shadowHwnd != IntPtr.Zero) { try { Native.SetWindowDisplayAffinity(shadowHwnd, ScreenCapture.Resting); } catch { } }
+            if (auraHwnd != IntPtr.Zero) { try { Native.SetWindowDisplayAffinity(auraHwnd, ScreenCapture.Resting); } catch { } }
+            if (miniHwnd != IntPtr.Zero) { try { Native.SetWindowDisplayAffinity(miniHwnd, ScreenCapture.Resting); } catch { } }
+            if (excluded) { try { Native.SetWindowDisplayAffinity(_hwnd, ScreenCapture.Resting); } catch { } }   // volta a aparecer em prints e gravações
             _capturing = false;
             if (_captureAgain)
             {

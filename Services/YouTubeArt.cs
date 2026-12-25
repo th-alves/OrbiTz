@@ -39,11 +39,18 @@ public static class YouTubeArt
     static readonly Regex MetaTagRx = new(@"<meta\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.Compiled);
     static readonly Regex MetaKeyRx = new(@"\b(?:property|name)\s*=\s*[""']([^""']+)[""']", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     static readonly Regex MetaContentRx = new(@"\bcontent\s*=\s*[""']([^""']+)[""']", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    static readonly string[] AmazonDomains =
+    {
+        "amazon.com", "amazon.com.br", "amazon.com.mx", "amazon.com.au", "amazon.com.tr", "amazon.com.be", "amazon.co.uk",
+        "amazon.co.jp", "amazon.de", "amazon.fr", "amazon.it", "amazon.es", "amazon.nl", "amazon.ca", "amazon.in",
+        "amazon.pl", "amazon.se", "amazon.sg", "amazon.ae", "amazon.sa", "amazon.eg", "amazon.ie"
+    };
     static readonly string[] ImageMetaKeys = { "og:image", "og:image:secure_url", "twitter:image", "twitter:image:src" };
 
     static HttpClient CreateHttp()
     {
-        var c = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
+        // Sem cookies e sem alcançar este PC ou a rede local: o endereço vem de uma página qualquer.
+        var c = new HttpClient(PublicWeb.Handler()) { Timeout = TimeSpan.FromSeconds(6), MaxResponseContentBufferSize = 8 << 20 };
         c.DefaultRequestHeaders.UserAgent.ParseAdd(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
         c.DefaultRequestHeaders.AcceptLanguage.ParseAdd("pt-BR,pt;q=0.9,en;q=0.8");
@@ -68,8 +75,8 @@ public static class YouTubeArt
             return host == "music.youtube.com" ? VideoPlatform.None : VideoPlatform.YouTube;
         if (H("netflix.com")) return VideoPlatform.Netflix;
         if (H("primevideo.com")) return VideoPlatform.PrimeVideo;
-        bool amazon = host == "amazon.com" || host.StartsWith("amazon.", StringComparison.Ordinal)
-            || host.Contains(".amazon.", StringComparison.Ordinal);
+        // Domínio exato: "amazon.golpe.com" não é a Amazon.
+        bool amazon = AmazonDomains.Any(H);
         if (amazon && (path.Contains("/video", StringComparison.Ordinal) || path.Contains("prime-video", StringComparison.Ordinal)))
             return VideoPlatform.PrimeVideo;
         if (H("crunchyroll.com")) return VideoPlatform.Crunchyroll;
@@ -81,7 +88,7 @@ public static class YouTubeArt
         if (H("paramountplus.com")) return VideoPlatform.ParamountPlus;
         if (H("pluto.tv")) return VideoPlatform.PlutoTv;
         if (H("viki.com")) return VideoPlatform.Viki;
-        if (host.Contains("starplus", StringComparison.Ordinal)) return VideoPlatform.StarPlus;
+        if (H("starplus.com")) return VideoPlatform.StarPlus;
         if (H("discoveryplus.com")) return VideoPlatform.DiscoveryPlus;
         if (H("vimeo.com")) return VideoPlatform.Vimeo;
         if (H("dailymotion.com") || H("dai.ly")) return VideoPlatform.Dailymotion;
@@ -464,6 +471,8 @@ public static class YouTubeArt
     internal static async Task<BitmapImage?> FetchPlatformThumbAsync(string pageUrl, CancellationToken token)
     {
         if (!Settings.Current.VideoCoversOn) return null;
+        if (ToHttps(pageUrl) is not { } secure) return null;
+        pageUrl = secure;
         try
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -504,12 +513,20 @@ public static class YouTubeArt
             if (raw.StartsWith("//", StringComparison.Ordinal)) abs = "https:" + raw;
             else if (Uri.TryCreate(new Uri(pageUrl), raw, out var u)
                      && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps)) abs = u.AbsoluteUri;
-            if (abs == null) continue;
+            if (abs == null || (abs = ToHttps(abs)) == null) continue;
             best = abs;
             bestRank = rank;
             if (rank == 0) break;
         }
         return best;
+    }
+
+    /// <summary>Página e capa só por https; http é promovido, qualquer outro esquema é recusado.</summary>
+    internal static string? ToHttps(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return null;
+        if (u.Scheme == Uri.UriSchemeHttps) return u.AbsoluteUri;
+        return u.Scheme == Uri.UriSchemeHttp ? "https://" + u.AbsoluteUri[7..] : null;
     }
 
     static async Task<string?> ReadTextLimitedAsync(HttpContent content, int max, CancellationToken token)

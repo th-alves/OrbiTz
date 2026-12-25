@@ -104,6 +104,7 @@ public static class Backup
 
     static void CreateArchive(string zipPath, string dir, bool portable)
     {
+        if (!portable) ClipboardService.WaitForReprotect();     // imagens antigas sendo cifradas
         var files = Directory.Exists(dir)
             ? Directory.EnumerateFiles(dir).Select(Path.GetFileName)
                 .Where(n => n != null && Allowed(n) && (!portable || !IsClipboardEntry(n))).Select(n => n!).ToList()
@@ -116,13 +117,35 @@ public static class Backup
 
         using var zip = ZipFile.Open(zipPath, ZipArchiveMode.Create);
         WriteManifest(zip, files.ToArray());
-        void Add(string name) => zip.CreateEntryFromFile(
-            Path.Combine(dir, name.Replace('/', Path.DirectorySeparatorChar)), name, CompressionLevel.Optimal);
+        void Add(string name)
+        {
+            string path = Path.Combine(dir, name.Replace('/', Path.DirectorySeparatorChar));
+            if (portable && name.Equals("settings.json", StringComparison.OrdinalIgnoreCase) && Portable(path) is { } readable)
+            {
+                using var output = zip.CreateEntry(name, CompressionLevel.Optimal).Open();
+                output.Write(readable);
+            }
+            else zip.CreateEntryFromFile(path, name, CompressionLevel.Optimal);
+        }
         // A trava só cobre os dados, que são pequenos. Com as imagens dentro dela, mexer num ajuste durante a
         // exportação travava a janela até o zip acabar.
         lock (Settings.WriteGate)
             foreach (var name in files.Where(n => !n.Contains('/'))) Add(name);
         foreach (var name in files.Where(n => n.Contains('/'))) Add(name);
+    }
+
+    /// <summary>Os ajustes com os links de calendário abertos: cifrados, não serviriam em outro PC. null = nada a trocar.</summary>
+    static byte[]? Portable(string path)
+    {
+        try
+        {
+            var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllBytes(path));
+            if (json?[nameof(AppSettings.IcsUrls)] is not System.Text.Json.Nodes.JsonArray { Count: > 0 } links) return null;
+            for (int i = 0; i < links.Count; i++)
+                if (links[i]?.GetValueKind() == JsonValueKind.String) links[i] = SealedList.Open(links[i]!.GetValue<string>());
+            return Encoding.UTF8.GetBytes(json.ToJsonString(Settings.JsonOpt));
+        }
+        catch (JsonException) { return null; }
     }
 
     // Backups feitos antes da troca de nome continuam valendo.
@@ -152,8 +175,25 @@ public static class Backup
             Filter = "Backup do TzOrbity (*.zip)|*.zip"
         };
         if (dlg.ShowDialog() != true) return 0;
-        try { return StageRestore(dlg.FileName, Settings.DataDir, withoutClipboard); }
+        try { return StageRestore(dlg.FileName, Settings.DataDir, withoutClipboard, Ask); }
         catch (Exception e) { Log.Write(e); LastMessage = "Falha ao importar: " + e.Message; return 0; }
+    }
+
+    const int AskLines = 12;
+
+    /// <summary>true = trazer tudo; false = manter os itens deste PC; null = não importar. O padrão é o seguro.</summary>
+    static bool? Ask(List<string> lines)
+    {
+        string list = BackupReview.Short(lines, AskLines);
+        return MessageBox.Show(
+            "Este backup traz itens que podem abrir programas ou mandar dados para fora deste computador:\n\n" + list
+            + "\n\nAceite só se o backup for seu.\n\nSim: trazer tudo.\nNão: importar o resto e manter estes itens como estão neste PC.\nCancelar: não importar.",
+            "Importar backup do TzOrbity", MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.No) switch
+        {
+            MessageBoxResult.Yes => true,
+            MessageBoxResult.No => false,
+            _ => null
+        };
     }
 
     const string Pending = "restore.pending.zip";
@@ -240,22 +280,35 @@ public static class Backup
         using var inputZip = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
         var entries = Validate(inputZip, withoutClipboard: true);
         if (entries.Count == 0) throw new InvalidDataException("Nenhum dado disponível sem os itens fixados.");
-        // O ZIP agendado só contém os dados selecionados. O reinício usa a restauração normal.
+        Rewrite(entries, destination);
+    }
+
+    // O ZIP agendado só contém os dados selecionados. O reinício usa a restauração normal.
+    static void Rewrite(Dictionary<string, ZipArchiveEntry> entries, Stream destination, Dictionary<string, byte[]>? changed = null)
+    {
         using var zip = new ZipArchive(destination, ZipArchiveMode.Create, leaveOpen: true);
         WriteManifest(zip, entries.Keys.ToArray());
         foreach (var (name, entry) in entries)
         {
-            using var input = entry.Open();
             using var output = zip.CreateEntry(name, CompressionLevel.Optimal).Open();
+            if (changed != null && changed.TryGetValue(name, out var bytes)) { output.Write(bytes); continue; }
+            using var input = entry.Open();
             input.CopyTo(output);
         }
     }
 
     // A sessão atual ainda pode gravar seus dados. Só a próxima instância aplica o ZIP.
-    public static int StageRestore(string zipPath, string dir, bool withoutClipboard = false)
+    /// <param name="trustAll">false = atalhos, endereços, IA, pastas em rede, contatos e permissões ficam como neste PC.</param>
+    public static int StageRestore(string zipPath, string dir, bool withoutClipboard = false, bool trustAll = false)
+        => StageRestore(zipPath, dir, withoutClipboard, _ => trustAll);
+
+    /// <param name="decide">Chamado só quando há o que perguntar (ver <see cref="BackupReview"/>).</param>
+    /// <param name="current">Ajustes deste PC; nulo = os da sessão ou os gravados em <paramref name="dir"/>.</param>
+    internal static int StageRestore(string zipPath, string dir, bool withoutClipboard, Func<List<string>, bool?> decide, AppSettings? current = null)
     {
         Directory.CreateDirectory(dir);
         string temp = Path.Combine(dir, Pending + "." + Guid.NewGuid().ToString("N") + ".tmp");
+        string kept = Path.Combine(dir, Pending + "." + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
             using (var source = File.OpenRead(zipPath))
@@ -267,15 +320,105 @@ public static class Backup
                 dest.Flush(true);
             }
             int count;
-            using (var zip = ZipFile.OpenRead(temp)) count = Validate(zip).Count;
-            if (count == 0) throw new InvalidDataException("Nenhum dado reconhecido.");
-            File.Move(temp, Path.Combine(dir, Pending), true);
-            LastMessage = $"Restauração agendada ({count} arquivo(s)). Reinicie para aplicar.";
+            string ready = temp, note = "";
+            // Confere e regrava a mesma cópia: trocar o arquivo escolhido depois da pergunta não muda nada.
+            using (var zip = ZipFile.OpenRead(temp))
+            {
+                var entries = Validate(zip);
+                count = entries.Count;
+                if (count == 0) throw new InvalidDataException("Nenhum dado reconhecido.");
+                var (lines, safe, always) = Review(entries, dir, current);
+                var changed = always;
+                if (lines.Count > 0)
+                {
+                    if (decide(lines) is not { } all) { LastMessage = "Importação cancelada."; return 0; }
+                    if (all) note = " Veio tudo, inclusive os itens do aviso.";
+                    else
+                    {
+                        changed = safe;
+                        note = " Os itens do aviso ficam como estão neste computador.";
+                    }
+                }
+                if (always.Count > 0)
+                {
+                    foreach (var (name, bytes) in always) changed.TryAdd(name, bytes);
+                    note += " Os calendários do backup foram cifrados em outra conta do Windows e não abrem aqui: ficaram os deste computador.";
+                }
+                if (changed.Count > 0)
+                {
+                    using (var dest = File.Create(kept))
+                    {
+                        Rewrite(entries, dest, changed);
+                        dest.Flush(true);
+                    }
+                    ready = kept;
+                }
+            }
+            File.Move(ready, Path.Combine(dir, Pending), true);
+            LastMessage = $"Restauração agendada ({count} arquivo(s)). Reinicie para aplicar." + note;
             if (withoutClipboard) LastMessage += " Os itens fixados deste computador serão mantidos.";
             return count;
         }
         catch (Exception e) { LastMessage = "Backup recusado: " + e.Message; return 0; }
-        finally { File.Delete(temp); }
+        finally { DeleteTemp(temp); DeleteTemp(kept); }
+    }
+
+    /// <summary>O que perguntar, o conteúdo que entra no lugar se a resposta for não e o que é trocado mesmo com um sim.</summary>
+    static (List<string> Lines, Dictionary<string, byte[]> Safe, Dictionary<string, byte[]> Always) Review(Dictionary<string, ZipArchiveEntry> entries, string dir, AppSettings? current)
+    {
+        bool live = Path.GetFullPath(dir).Equals(Path.GetFullPath(Settings.DataDir), StringComparison.OrdinalIgnoreCase);
+        // A bandeja e os contatos gravam com atraso: conclui antes de comparar com o disco.
+        if (live) try { Settings.FlushAll(); } catch (Exception e) { Log.Write(e); }
+        current ??= live ? Settings.Current : Local<AppSettings>(dir, "settings.json");
+
+        T? Incoming<T>(string name) where T : class
+        {
+            if (!entries.TryGetValue(name, out var entry)) return null;
+            using var stream = entry.Open();
+            return JsonSerializer.Deserialize<T>(stream, Settings.JsonOpt);
+        }
+        var settings = Incoming<AppSettings>("settings.json");
+        var files = Incoming<List<TrayFile>>("tray.json");
+        var people = Incoming<List<Contact>>(ContactsStore.FileName);
+        var tray = Local<List<TrayFile>>(dir, "tray.json");
+        var contacts = Local<List<Contact>>(dir, ContactsStore.FileName);
+
+        var lines = new List<string>();
+        var safe = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var always = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        // Só o arquivo que tem algo a perguntar é regravado; os outros entram byte a byte.
+        void Add<T>(string name, List<string> found, Func<T> replacement)
+        {
+            if (found.Count == 0) return;
+            lines.AddRange(found);
+            safe[name] = JsonSerializer.SerializeToUtf8Bytes(replacement(), Settings.JsonOpt);
+        }
+        if (settings != null)
+        {
+            Add("settings.json", BackupReview.Lines(settings, current), () => { BackupReview.Keep(settings, current); return settings; });
+            // Cifrados em outra conta do Windows, não abrem aqui: apagariam os que funcionam em troca de nada.
+            if (settings.IcsUrls?.Any(SealedList.Locked) == true)
+            {
+                settings.IcsUrls = settings.IcsUrls.Where(u => !SealedList.Locked(u)).Union(current.IcsUrls ?? new()).ToList();
+                always["settings.json"] = JsonSerializer.SerializeToUtf8Bytes(settings, Settings.JsonOpt);
+            }
+        }
+        if (files != null)
+            Add("tray.json", BackupReview.Lines(files, tray), () => BackupReview.KeepTray(files, tray));
+        if (people != null)
+            Add(ContactsStore.FileName, BackupReview.Lines(people, contacts), () => BackupReview.KeepContacts(people, contacts));
+        return (lines, safe, always);
+    }
+
+    // Sem o arquivo deste PC (ou ilegível), compara com o vazio: na dúvida, pergunta.
+    static T Local<T>(string dir, string name) where T : new()
+    {
+        try
+        {
+            string path = Path.Combine(dir, name);
+            return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path), Settings.JsonOpt) ?? new T() : new T();
+        }
+        catch (Exception e) { Log.Write(e); return new T(); }
     }
 
     // Builds antigas usavam apenas o GUID para a cópia temporária de restauração.

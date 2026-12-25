@@ -38,7 +38,7 @@ public sealed class OrbAi
     // ---------------- Chave ----------------
 
     // A chave da IA do usuário vale só para o endereço em que foi dada: trocar o endereço não a leva junto.
-    static string Slot(OrbProvider p) => p.Id == "custom" ? "custom|" + new Uri(p.Url).Authority : p.Id;
+    internal static string Slot(OrbProvider p) => p.Id == "custom" ? "custom|" + new Uri(p.Url).Authority : p.Id;
 
     Dictionary<string, string> Keys()
     {

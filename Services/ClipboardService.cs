@@ -72,8 +72,47 @@ public sealed class ClipboardService
         }
         if (!_vaultUnreadable && !File.Exists(VaultPath) && Items.Count > 0) Persist();
         if (!_vaultUnreadable && File.Exists(VaultPath) && !Settings.Ephemeral)
+        {
             RetryOrphanCleanup();
+            CleanLegacy();
+        }
     }
+
+    // Uma tarefa à parte, fora de PendingImages: nela, o item sairia do cofre enquanto a gravação não termina.
+    static Task _reprotect = Task.CompletedTask;
+    internal static void WaitForReprotect() => Volatile.Read(ref _reprotect).GetAwaiter().GetResult();
+
+    /// <summary>Sobras de versões antigas: o índice e as imagens fixadas em claro, ao lado do cofre já legível.</summary>
+    void CleanLegacy()
+    {
+        foreach (string name in new[] { "clipboard.json", "clipboard.json.bak" })
+            try { File.Delete(Path.Combine(Settings.DataDir, name)); }
+            catch (Exception e) { Log.Write(e); }
+
+        var images = Items.Where(i => i.Pinned && i.Kind == ClipKind.Image).Select(i => i.ImagePath).ToArray();
+        if (images.Length == 0) return;
+        var previous = _reprotect;
+        _reprotect = Task.Run(async () =>
+        {
+            await previous;
+            foreach (string path in images) Reprotect(path);
+        });
+    }
+
+    static void Reprotect(string path)
+    {
+        try
+        {
+            var bytes = File.ReadAllBytes(path);
+            if (IsPlainPng(bytes)) AtomicFile.Write(path, Dpapi.Protect(bytes));
+            File.Delete(path + ".bak");
+        }
+        catch (Exception e) { Log.Write(e); }    // fica como estava; a próxima abertura tenta de novo
+    }
+
+    // PNG em claro de uma build anterior começa com a assinatura; o resto é DPAPI.
+    static bool IsPlainPng(byte[] bytes) =>
+        bytes.Length > 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
 
     void RetryOrphanCleanup()
     {
@@ -102,55 +141,80 @@ public sealed class ClipboardService
     {
         for (int i = 0; i < 6; i++)
         {
-            try { if (Enabled) Read(); return; }
+            try
+            {
+                if (!Enabled || Read()) return;
+                await Task.Delay(60 + i * 40);                                  // mudou no meio da leitura
+            }
             catch (System.Runtime.InteropServices.COMException) { await Task.Delay(60 + i * 40); }   // outro app está com a área aberta
             catch (Exception e) { Log.Write(e); return; }
         }
     }
 
+    /// <summary>false = a área mudou durante a leitura: nada foi guardado, vale tentar de novo.</summary>
     bool Read()
     {
-        var data = Clipboard.GetDataObject();
-        if (data == null || Excluded(data)) return false;
+        if (!TryCapture(Native.GetClipboardSequenceNumber, Clipboard.GetDataObject, ReadContent, out var item)) return false;
+        if (item != null) Push(item);
+        return true;
+    }
 
+    /// <summary>
+    /// A conferência só vale para o conteúdo conferido: uma senha copiada entre ela e a leitura muda o número da área,
+    /// e o que foi lido é descartado.
+    /// </summary>
+    internal static bool TryCapture(Func<uint> number, Func<IDataObject?> look, Func<ClipItem?> read, out ClipItem? item)
+    {
+        item = null;
+        uint before = number();
+        var data = look();
+        if (data == null || Excluded(data)) return true;
+        var found = read();
+        if (number() != before) return false;
+        item = found;
+        return true;
+    }
+
+    static ClipItem? ReadContent()
+    {
         if (Clipboard.ContainsFileDropList())
         {
             var l = Clipboard.GetFileDropList().Cast<string>().ToList();
-            if (l.Count > 0) { Push(new ClipItem { Kind = ClipKind.Files, Text = string.Join("\n", l) }); return true; }
+            if (l.Count > 0) return new ClipItem { Kind = ClipKind.Files, Text = string.Join("\n", l) };
         }
         if (Clipboard.ContainsText())
         {
             var t = Clipboard.GetText();
-            if (string.IsNullOrWhiteSpace(t)) return false;
+            if (string.IsNullOrWhiteSpace(t)) return null;
             if (t.Length > MaxText) t = t[..MaxText];
-            Push(new ClipItem { Kind = ClipKind.Text, Text = t });
-            return true;
+            return new ClipItem { Kind = ClipKind.Text, Text = t };
         }
         if (Clipboard.ContainsImage())
         {
             var img = Clipboard.GetImage();
-            if (img == null) return false;
+            if (img == null) return null;
             if (img.CanFreeze) img.Freeze();
-            Push(new ClipItem { Kind = ClipKind.Image, Image = img, Text = $"{img.PixelWidth}×{img.PixelHeight}" });
-            return true;
+            return new ClipItem { Kind = ClipKind.Image, Image = img, Text = $"{img.PixelWidth}×{img.PixelHeight}" };
         }
-        return false;
+        return null;
     }
 
     /// <summary>Gerenciadores de senha pedem para o conteúdo não entrar em históricos: respeitamos.</summary>
-    static bool Excluded(IDataObject d)
+    internal static bool Excluded(IDataObject d)
     {
         try
         {
-            if (d.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing")) return true;
-            if (d.GetDataPresent("CanIncludeInClipboardHistory") && d.GetData("CanIncludeInClipboardHistory") is MemoryStream ms)
+            if (d.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing") || d.GetDataPresent("Clipboard Viewer Ignore")) return true;
+            if (d.GetDataPresent("CanIncludeInClipboardHistory"))
             {
-                var b = new byte[4]; int n = ms.Read(b, 0, 4);
-                if (n == 4 && BitConverter.ToInt32(b, 0) == 0) return true;
+                var b = new byte[4];
+                return d.GetData("CanIncludeInClipboardHistory") is not MemoryStream ms || ms.Read(b, 0, 4) != 4 || BitConverter.ToInt32(b, 0) == 0;
             }
+            return false;
         }
-        catch { }
-        return false;
+        // Área ocupada: quem chamou tenta de novo. Qualquer outra falha conta como "não guardar".
+        catch (System.Runtime.InteropServices.COMException) { throw; }
+        catch (Exception e) { Log.Write(e); return true; }
     }
 
     static bool Same(ClipItem a, ClipItem b) =>
@@ -232,6 +296,7 @@ public sealed class ClipboardService
     /// <summary>Recarrega as prévias das imagens fixadas (o repouso profundo solta os bitmaps).</summary>
     public void EnsurePinnedImages()
     {
+        WaitForReprotect();                  // não ler um PNG no instante em que ele é trocado
         foreach (var it in Items)
         {
             if (!it.Pinned || it.Kind != ClipKind.Image || it.Image != null || it.ImagePath.Length == 0) continue;
@@ -313,6 +378,7 @@ public sealed class ClipboardService
 
     public static void WaitForImages()
     {
+        WaitForReprotect();
         Exception? failure = null;
         foreach (var (path, entry) in PendingImages.ToArray())
         {
@@ -377,6 +443,7 @@ public sealed class ClipboardService
     void DeletePng(ClipItem it)
     {
         if (Settings.Ephemeral) return;
+        WaitForReprotect();                  // senão a cifragem em andamento recriaria o arquivo apagado
         if (PendingImages.Remove(it.ImagePath, out var pending))
             try { pending.Work.GetAwaiter().GetResult(); } catch (Exception e) { Log.Write(e); }
         if (it.ImagePath.Length > 0) _deleteAfterCommit.Add(it.ImagePath);
@@ -390,9 +457,7 @@ public sealed class ClipboardService
             if (!File.Exists(path)) return null;
             var bytes = File.ReadAllBytes(path);
             if (bytes.Length == 0) return null;
-            // PNG em claro de uma build anterior começa com a assinatura; o resto é DPAPI.
-            bool plain = bytes.Length > 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
-            var data = plain ? bytes : Dpapi.Unprotect(bytes);
+            var data = IsPlainPng(bytes) ? bytes : Dpapi.Unprotect(bytes);
             var b = new BitmapImage();
             // Fixadas são só prévia de lista: decodificar em 1024 px evita dezenas de screenshots 4K na RAM
             // (o arquivo em disco continua no tamanho original e não é regravado a partir desta prévia).

@@ -89,7 +89,7 @@ public static class UpdatePlan
     /// <summary>
     /// Acha o pacote **cheio** da versão no feed. É o que permite conferir o download do rollback contra o
     /// que o Release publica — sem isso, a integridade de um pacote aplicado sobre a instalação dependeria
-    /// só do TLS do caminho.
+    /// só do TLS do caminho. Pega um download corrompido ou trocado no caminho; quem controla o Release controla os dois.
     /// </summary>
     public static bool TryPickFullAsset(string json, string id, string version, out Asset asset)
     {
@@ -114,10 +114,18 @@ public static class UpdatePlan
         return false;
     }
 
-    /// <summary>O arquivo baixado é exatamente o que o Release publicou? (SHA256; SHA1 se o feed for antigo)</summary>
+    /// <summary>O arquivo baixado é exatamente o que o Release publicou? O SHA1 só vale num feed antigo, que não tem SHA256.</summary>
     public static bool Matches(Asset expected, string? sha256, string? sha1)
-        => (expected.Sha256 is { Length: > 0 } s256 && string.Equals(s256, sha256, StringComparison.OrdinalIgnoreCase))
-        || (expected.Sha1 is { Length: > 0 } s1 && string.Equals(s1, sha1, StringComparison.OrdinalIgnoreCase));
+        => expected.Sha256 is { Length: > 0 } s256 ? string.Equals(s256, sha256, StringComparison.OrdinalIgnoreCase)
+        : expected.Sha1 is { Length: > 0 } s1 && string.Equals(s1, sha1, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Os pacotes que saem da pasta do Velopack numa volta de versão: todos, menos o de destino. Ao abrir, ele aplica o mais
+    /// novo que achar ali, e o da versão de onde o usuário está saindo continua guardado: a volta se desfaria sozinha.
+    /// </summary>
+    public static IEnumerable<string> Leftovers(IEnumerable<string> files, string keep)
+        => files.Where(f => Path.GetExtension(f).Equals(".nupkg", StringComparison.OrdinalIgnoreCase)
+            && !Path.GetFileName(f).Equals(keep, StringComparison.OrdinalIgnoreCase));
 
     static string? Str(JsonElement e, string name)
         => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

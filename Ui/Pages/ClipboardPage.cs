@@ -194,8 +194,11 @@ sealed class ClipboardPanel : Grid
         {
             if (e.OriginalSource is DependencyObject d && IsInside<Button>(d)) return;
             e.Handled = true;
-            if (e.ClickCount >= 2) { PasteSoon(); return; }
+            // Cola o que o primeiro clique copiou: a lista já mudou de ordem, e o segundo pode cair em outro cartão.
+            if (e.ClickCount >= 2) { if (_copied != null) PasteSoon(_copied); return; }
+            _copied = null;
             if (!Svc.Clipboard.Copy(it)) return;
+            _copied = it;
             IslandWindow.Instance?.PulseNav("clipboard");
             MotionEngine.To(done, UIElement.OpacityProperty, 1, Tz.Springs.Fade, 0,
                 () => MotionEngine.To(done, UIElement.OpacityProperty, 0, Tz.Springs.Fade, 0.55));
@@ -219,11 +222,21 @@ sealed class ClipboardPanel : Grid
         return b;
     }
 
-    static void PasteSoon()
+    static ClipItem? _copied;
+
+    static void PasteSoon(ClipItem it)
     {
         Application.Current.Dispatcher.InvokeAsync(async () =>
         {
             await Task.Delay(140);
+            // O cartão mostra só o começo do texto, e num terminal a quebra de linha já executa o que foi colado.
+            var kind = new System.Text.StringBuilder(64);
+            Native.GetClassName(Native.GetForegroundWindow(), kind, kind.Capacity);
+            if (it.Kind == ClipKind.Text && Outside.IsTerminal(kind.ToString()) && Outside.RunsWhenPasted(it.Text))
+            {
+                Hub.Notify("Área de transferência", "Copiado, mas não colado", "O texto tem mais de uma linha e rodaria no terminal. Confira e cole com Ctrl+V.", false);
+                return;
+            }
             const byte Ctrl = 0x11, V = 0x56; const uint Up = 2;
             Native.keybd_event(Ctrl, 0, 0, UIntPtr.Zero); Native.keybd_event(V, 0, 0, UIntPtr.Zero);
             Native.keybd_event(V, 0, Up, UIntPtr.Zero); Native.keybd_event(Ctrl, 0, Up, UIntPtr.Zero);
@@ -233,7 +246,7 @@ sealed class ClipboardPanel : Grid
     static string CompactWs(string s)
     {
         var t = System.Text.RegularExpressions.Regex.Replace(s.Trim(), @"[ \t]*\r?\n[ \t]*", "↵ ");
-        return t.Length > 160 ? t[..160] : t;
+        return Outside.Line(t, 160);
     }
 
     static bool LooksLikeCode(string s) => s.Contains('{') && s.Contains('}') || s.Contains("=>") || s.Contains(";\n") || s.Contains("</");

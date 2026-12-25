@@ -138,6 +138,8 @@ internal static class ShortcutBook
         try
         {
             if (Directory.Exists(path)) return new() { Name = LastPart(path), Command = path };
+            // Veio da internet: guardar só o destino dele pularia o aviso que o Windows dá ao abrir o arquivo.
+            if (Outside.Runs(path) && !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && Outside.Downloaded(path)) return new() { Name = name, Command = path };
             if (path.EndsWith(".url", StringComparison.OrdinalIgnoreCase)
                 && File.ReadLines(path).FirstOrDefault(l => l.StartsWith("URL=", StringComparison.OrdinalIgnoreCase)) is { Length: > 4 } line)
                 return new() { Name = name, Command = line[4..].Trim() };
@@ -199,7 +201,7 @@ internal static class ShortcutBook
             string command = Clean(s.Command);
             // O Explorador abre os itens do menu Iniciar, inclusive os da Store.
             var start = command.StartsWith(AppsFolder, StringComparison.OrdinalIgnoreCase)
-                ? new ProcessStartInfo("explorer.exe") { ArgumentList = { command } }
+                ? new ProcessStartInfo(Native.Explorer) { ArgumentList = { command } }
                 : new ProcessStartInfo(command, s.Args) { UseShellExecute = true };
             // Jogos procuram os próprios arquivos na pasta de onde são abertos.
             if (IsLocal(command) && command.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && Path.GetDirectoryName(command) is { } dir) start.WorkingDirectory = dir;

@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32;
 
@@ -33,13 +34,32 @@ public class IpcMessage
 /// </summary>
 public static class Cli
 {
+    /// <summary>
+    /// Só o que pode ser opção: o texto de um aviso vem de outros programas (assunto de e-mail, resposta de um agente), e um
+    /// que fosse "--disconnect-claude" não pode valer como ordem.
+    /// </summary>
+    internal static string[] Switches(string[] a)
+    {
+        int notify = At(a, "--notify");
+        if (notify >= 0) a = a[..(notify + 1)];
+        return a.Where((_, i) => !IsText(a, i)).ToArray();
+    }
+
+    static bool IsText(string[] a, int i) => i > 0 && a[i - 1] is ("--message" or "--routine") && !IsText(a, i - 1);
+
+    static int At(string[] a, string key)
+    {
+        for (int i = 0; i < a.Length; i++) if (a[i] == key && !IsText(a, i)) return i;
+        return -1;
+    }
+
     public static IpcMessage? Parse(string[] a)
     {
-        string? Val(string k) { int i = Array.IndexOf(a, k); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
-        bool Has(string k) => Array.IndexOf(a, k) >= 0;
+        string? Val(string k) { int i = At(a, k); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
+        bool Has(string k) => At(a, k) >= 0;
         double? Num(string k) => double.TryParse(Val(k), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
 
-        int n = Array.IndexOf(a, "--notify");
+        int n = At(a, "--notify");
         if (n >= 0)
             return new IpcMessage
             {
@@ -49,7 +69,7 @@ public static class Cli
             };
         if (Val("--routine") is { } routine)
             return new IpcMessage { Type = "routine", Mode = routine };
-        if (a.Contains("--agent"))
+        if (Has("--agent"))
             return new IpcMessage
             {
                 Type = "agent", Agent = AgentOf(Val("--agent"), Environment.GetEnvironmentVariable("CURSOR_VERSION")), State = Val("--state"), Text = Val("--message"),
@@ -128,14 +148,27 @@ public static class Ipc
         {
             try
             {
-                using var c = new NamedPipeClientStream(".", PipeName, PipeDirection.Out);
+                // Identification: quem estiver do outro lado não pode agir em nome deste usuário.
+                using var c = new NamedPipeClientStream(".", PipeName, PipeDirection.Out, PipeOptions.None, TokenImpersonationLevel.Identification);
                 c.Connect(1500);
+                if (!Ours(c)) return;
                 using var w = new StreamWriter(c) { AutoFlush = true };
                 w.WriteLine(JsonSerializer.Serialize(m));
                 return;
             }
             catch { if (attempt == 0) Thread.Sleep(150); /* instância principal indisponível */ }
         }
+    }
+
+    /// <summary>
+    /// O nome do pipe é da máquina toda: outra conta poderia criá-lo antes e receber os avisos deste usuário.
+    /// <c>CurrentUserOnly</c> não serve aqui: recusaria um terminal aberto como administrador, que fala com a ilha comum.
+    /// </summary>
+    internal static bool Ours(PipeStream pipe)
+    {
+        using var me = WindowsIdentity.GetCurrent();
+        var owner = pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier));
+        return owner != null && (owner.Equals(me.User) || owner.Equals(me.Owner));
     }
 
     static readonly CancellationTokenSource Shutdown = new();

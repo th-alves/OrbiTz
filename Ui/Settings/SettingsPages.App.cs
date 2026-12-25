@@ -324,6 +324,11 @@ sealed partial class SettingsPage
         Switch(mic, "Monitorar uso do microfone", "Mostra qual app está usando. O áudio não é gravado.",
             () => S.MonitorMicrophone, v => S.MonitorMicrophone = v, SettingsChange.Service, "sensor privacidade");
 
+        var screen = Section("Tela compartilhada");
+        Switch(screen, "Esconder a ilha em gravações",
+            "Prints, gravações, chamadas e acesso remoto não mostram a ilha nem esta janela. Você continua vendo tudo.",
+            () => S.HideFromCapture, v => { S.HideFromCapture = v; ScreenCapture.ApplyAll(); }, SettingsChange.Service, "print captura reunião transmissão privacidade obs");
+
         var clipboard = Section("Área de transferência");
         Switch(clipboard, "Guardar histórico",
             "Fica na memória e some ao sair. Só os itens fixados vão para o disco; senhas marcadas como privadas são ignoradas.",
@@ -394,7 +399,7 @@ sealed partial class SettingsPage
             "O portátil leva ajustes, notas, tarefas, agenda, foco, água e referências da bandeja para outro computador, sem os itens fixados. O local inclui os fixados e só abre neste perfil do Windows.",
             keys: "backup salvar cópia portátil local");
         var import = Row(backup, "Importar",
-            "Sem fixados mantém os fixados deste perfil. Reinicie para aplicar e confira pastas e atalhos: arquivos externos são guardados como referências.",
+            "Sem fixados mantém os fixados deste perfil. Atalhos, endereços, contatos e permissões diferentes dos deste PC são perguntados antes. Reinicie para aplicar: arquivos externos são guardados como referências.",
             keys: "backup restaurar");
         Button Make(string text, Action click)
         {
@@ -420,7 +425,7 @@ sealed partial class SettingsPage
         Row(data, "Pasta de dados", "Notas, tarefas, ajustes e registros ficam na pasta TzOrbity do seu perfil.",
             SettingsUi.MakeButton("Abrir pasta", () =>
             {
-                try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Settings.DataDir}\"") { UseShellExecute = true }); }
+                try { Process.Start(new ProcessStartInfo(Native.Explorer, $"\"{Settings.DataDir}\"") { UseShellExecute = true }); }
                 catch (Exception e) { Log.Write(e); }
             }), "arquivos explorador");
         Action<string> status = _ => { };

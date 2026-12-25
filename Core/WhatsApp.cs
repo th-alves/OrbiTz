@@ -185,7 +185,12 @@ public static class WhatsApp
                 _ => (found, "Não consegui enviar", "O WhatsApp não mostrou a tela de envio. Nada foi enviado.")
             };
         }
-        catch (Exception e) { Log.Write(e); return (none, "Não foi possível abrir o WhatsApp", "Nada foi enviado."); }
+        catch (Exception e)
+        {
+            // Nunca a exceção inteira: a do Process.Start traz o link, com o texto e o número.
+            Log.Write($"whatsapp: {e.GetType().Name} (0x{e.HResult:X8}{(e is System.ComponentModel.Win32Exception w ? ", " + w.NativeErrorCode : "")})");
+            return (none, "Não foi possível abrir o WhatsApp", "Nada foi enviado.");
+        }
     }
 
     /// <summary>O aplicativo da Meta no Windows, como os avisos e o menu Iniciar o identificam.</summary>
@@ -200,6 +205,8 @@ public static class WhatsApp
         if (!appId.StartsWith("5319275A.WhatsAppDesktop", StringComparison.OrdinalIgnoreCase)) return "";
         string name = Regex.Replace(title.Trim(), @"\s*\(\d+\s+(?:novas\s+|new\s+)?(?:mensage(?:m|ns)|messages?)\)$", "", RegexOptions.IgnoreCase);
         int group = name.LastIndexOf(" @ ", StringComparison.Ordinal);
+        // Dois " @ ": um grupo chamado "x @ Mãe" pareceria o contato "Mãe". Na dúvida, sem resposta rápida.
+        if (group > 0 && name.IndexOf(" @ ", StringComparison.Ordinal) != group) return "";
         if (group > 0) name = name[(group + 3)..];
         name = name.Trim();
         return name.StartsWith("WhatsApp", StringComparison.OrdinalIgnoreCase) ? "" : name;

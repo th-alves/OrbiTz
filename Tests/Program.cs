@@ -16,7 +16,7 @@ namespace TzOrbity.Tests;
 /// Cobre o que é testável sem janela: física das molas, perfis de intensidade, geometria do notch,
 /// cascata radial, backup (incluindo zip malicioso) e o registro de diagnóstico.
 /// </summary>
-static class Program
+static partial class Program
 {
     static int _pass, _fail;
 
@@ -1239,6 +1239,11 @@ static class Program
         HomeListTests();
         HomeSettingsCompat();
         UpdatePlanTests();
+        SecurityCoreTests();
+        SecurityOrbTests();
+        SecurityNetTests();
+        SecurityDataTests();
+        SecurityInputTests();
         BootGuardTests();
         ErrorAlertTests();
         IslandHealthTests();

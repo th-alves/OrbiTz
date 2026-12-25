@@ -251,7 +251,7 @@ public sealed class ClaudeCodeAdapter : ProcessAdapter
 /// <summary>Servidores locais compatíveis com HTTP (Ollama, LM Studio, endpoints personalizados).</summary>
 public class HttpAdapter : IAgentAdapter
 {
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMilliseconds(900) };
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMilliseconds(900), MaxResponseContentBufferSize = 4 << 20 };
     readonly string _url;
     readonly Func<JsonElement, string?> _describe;
     public string Id { get; }

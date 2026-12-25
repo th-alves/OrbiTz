@@ -1,0 +1,24 @@
+<Project>
+  <!-- O app leva o .NET embutido, na versão que o SDK conhece. Com um SDK atrasado, ele sairia sem as correções de
+       segurança mais novas: aqui fica o mínimo aceito. Um SDK mais novo continua mandando. Ver docs/SEGURANCA.md. -->
+  <PropertyGroup>
+    <!-- packages.lock.json guarda versão e hash de cada pacote. No CI e no release.ps1 a restauração não pode mudar nada. -->
+    <RestoreLockedMode Condition="'$(GITHUB_ACTIONS)' == 'true'">true</RestoreLockedMode>
+  </PropertyGroup>
+  <PropertyGroup>
+    <MinRuntimePatch>10.0.16</MinRuntimePatch>
+  </PropertyGroup>
+  <Target Name="RaiseRuntimePatch" BeforeTargets="ProcessFrameworkReferences">
+    <ItemGroup>
+      <KnownFrameworkReference Condition="'%(KnownFrameworkReference.TargetFramework)' == 'net10.0' and '%(KnownFrameworkReference.RuntimeFrameworkName)' != ''
+          and $([MSBuild]::ValueOrDefault('%(KnownFrameworkReference.LatestRuntimeFrameworkVersion)', '').StartsWith('10.0.'))
+          and $([MSBuild]::VersionLessThan('%(KnownFrameworkReference.LatestRuntimeFrameworkVersion)', '$(MinRuntimePatch)'))">
+        <LatestRuntimeFrameworkVersion>$(MinRuntimePatch)</LatestRuntimeFrameworkVersion>
+      </KnownFrameworkReference>
+      <!-- Este pacote segue a versão do SDK, e cada SDK pediria outra: o packages.lock.json gerado aqui falharia no CI. -->
+      <KnownILLinkPack Condition="'%(KnownILLinkPack.TargetFramework)' == 'net10.0'">
+        <ILLinkPackVersion>$(MinRuntimePatch)</ILLinkPackVersion>
+      </KnownILLinkPack>
+    </ItemGroup>
+  </Target>
+</Project>

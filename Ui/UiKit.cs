@@ -1162,6 +1162,7 @@ public sealed class Dropdown : Border
         // O clique que fecha o popup (fora dele) também chega no campo: sem este respiro, o seletor fecharia e
         // reabriria no mesmo gesto.
         _popup.Closed += (_, _) => _closedTick = Environment.TickCount64;
+        _popup.Opened += (_, _) => ScreenCapture.HidePopup(_panel);
     }
 
     /// <summary>Troca rótulos e seleção. Rótulos iguais não reconstroem as linhas (reconstruir com o popup aberto perde o foco).</summary>

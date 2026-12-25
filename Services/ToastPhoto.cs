@@ -14,8 +14,10 @@ namespace TzOrbity;
 internal static class ToastPhoto
 {
     const int MaxBytes = 1 << 20, Kept = 24;
+#pragma warning disable CA5399 // consultar a revogação atrasaria o balão, e isto é só a foto dele
     static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
         { Timeout = TimeSpan.FromSeconds(6), MaxResponseContentBufferSize = MaxBytes };
+#pragma warning restore CA5399
     static readonly Dictionary<string, ImageSource> Recent = new();      // quem escreve várias vezes não baixa de novo
 
     public static Task<ImageSource?> LoadAsync(uint id) => Task.Run(async () =>

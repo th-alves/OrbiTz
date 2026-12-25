@@ -75,6 +75,6 @@ Desligar Mídia oculta a página e o ícone da barra. A pílula recolhida e o ca
 ---
 
 <p align="center">
-  Feito com 💜 por <b>Thigas</b> · C# · WPF · .NET 8<br>
+  Feito com 💜 por <b>Thigas</b> · C# · WPF · .NET 10<br>
   <sub>Quer compilar ou contribuir? Veja o <a href="docs/DESENVOLVIMENTO.md">guia de desenvolvimento</a>.</sub>
 </p>

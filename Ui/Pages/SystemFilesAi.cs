@@ -618,8 +618,24 @@ static class FileItem
 {
     public static void Open(TrayFile file)
     {
+        // Um clique na ilha é para ver um arquivo. "Relatório.pdf.exe" chegou sozinho da internet: quem decide rodar vê o nome
+        // inteiro no Explorador, com o aviso do Windows.
+        if (Outside.Runs(file.Path) && (file.Auto || Outside.Downloaded(file.Path)))
+        {
+            Reveal(file);
+            Hub.Notify("Arquivos", "Isto é um programa", Outside.FileName(file.Name, 60) + " pode mexer neste PC. Se você confia nele, abra pelo Explorador.", false);
+            return;
+        }
         try { Process.Start(new ProcessStartInfo(file.Path) { UseShellExecute = true }); }
         catch (Exception e) { Log.Write(e); Hub.Notify("Arquivos", "Não foi possível abrir", file.Name, false); }
+    }
+
+    static void Reveal(TrayFile file)
+    {
+        // Uma aspa no caminho terminaria o argumento do Explorador; nenhum arquivo de verdade tem uma.
+        if (file.Path.Contains('"')) return;
+        try { Process.Start(Native.Explorer, "/select,\"" + file.Path + "\"")?.Dispose(); }
+        catch (Exception e) { Log.Write(e); }
     }
 
     /// <param name="file">Lido no começo do gesto e mantido até o fim: um download que chega no meio dele troca o
@@ -648,11 +664,7 @@ static class FileItem
             menu.Items.Add(item);
         }
         Item("Abrir", Open);
-        Item("Mostrar no Explorador", f =>
-        {
-            try { Process.Start("explorer.exe", "/select,\"" + f.Path + "\"")?.Dispose(); }
-            catch (Exception e) { Log.Write(e); }
-        });
+        Item("Mostrar no Explorador", Reveal);
         Item("Remover da lista (não apaga o arquivo)", f => Svc.Files.Remove(f));
         button.ContextMenu = menu;
     }
@@ -778,6 +790,10 @@ sealed class FilesPanel : Grid
         {
             try
             {
+                // Uma imagem pequena no disco pode abrir gigante na memória: o tamanho é lido antes, sem decodificar.
+                using (var file = System.IO.File.OpenRead(f.Path))
+                    if (BitmapDecoder.Create(file, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None).Frames[0] is var head && (long)head.PixelWidth * head.PixelHeight > 100_000_000)
+                        throw new NotSupportedException();
                 var bi = new BitmapImage();
                 bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.DecodePixelWidth = 120; bi.UriSource = new Uri(f.Path); bi.EndInit(); bi.Freeze();
                 thumb = new Image { Source = bi, Stretch = Stretch.UniformToFill };
@@ -789,13 +805,13 @@ sealed class FilesPanel : Grid
         var tb = new Border { Width = 60, Height = 50, CornerRadius = new CornerRadius(10), Background = K.CardStrong, Child = thumb, HorizontalAlignment = HorizontalAlignment.Center };
         if (thumb is FrameworkElement thumbFe) K.RoundClip(thumbFe, 9);
         s.Children.Add(tb);
-        var name = K.T(f.Name, 10, K.Fg); name.TextAlignment = TextAlignment.Center; name.Margin = new Thickness(0, 3, 0, 0);
+        var name = K.T(Outside.FileName(f.Name, 15), 10, K.Fg); name.TextAlignment = TextAlignment.Center; name.Margin = new Thickness(0, 3, 0, 0);
         s.Children.Add(name);
         if (f.Auto) { var o = K.T(f.Origin == "Downloads" ? "↓ novo" : "▣ nova", 9, K.Sky); o.HorizontalAlignment = HorizontalAlignment.Center; s.Children.Add(o); }
 
-        var btn = new Button { Content = s, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(4), Background = K.Clear, Tag = new CornerRadius(12), ToolTip = f.Path };
+        var btn = new Button { Content = s, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(4), Background = K.Clear, Tag = new CornerRadius(12), ToolTip = Outside.Line(f.Path, 1000) };
         btn.Style = K.Ghost;
-        FK.Accessible(btn, f.Name);
+        FK.Accessible(btn, Outside.Line(f.Name));
         Interaction.Press(btn, 0.96);
         FileItem.Attach(btn, () => f);
         return btn;

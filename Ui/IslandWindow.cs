@@ -320,7 +320,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     public IslandWindow()
     {
         Instance = this;
-        Title = "TzOrbity";
+        Title = "TzOrbity"; ScreenCapture.Watch(this);
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; AllowsTransparency = false;
         Background = Brushes.Transparent; ShowInTaskbar = false; Topmost = true; ShowActivated = false;
         UseLayoutRounding = true; SnapsToDevicePixels = true;
@@ -379,12 +379,11 @@ public sealed partial class IslandWindow : Window, IFrameSink
             SyncShadowWindow(IsVisible);   // some junto com a ilha; volta alinhado na hora
             if (IsVisible) GlassBehindChanged();      // escondida, a ilha não viu o que mudou atrás dela
         };
+        var away = new AwayState();     // só a thread da ilha mexe
         Microsoft.Win32.PowerModeChangedEventHandler onPower =
-            (_, e) => Dispatcher.InvokeAsync(() => SetAsleep(e.Mode == Microsoft.Win32.PowerModes.Suspend));
-        Microsoft.Win32.SessionSwitchEventHandler onSession = (_, e) => Dispatcher.InvokeAsync(() => SetAsleep(
-            e.Reason is Microsoft.Win32.SessionSwitchReason.SessionLock
-                or Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect
-                or Microsoft.Win32.SessionSwitchReason.RemoteDisconnect));
+            (_, e) => Dispatcher.InvokeAsync(() => SetAsleep(away.Power(e.Mode)));
+        Microsoft.Win32.SessionSwitchEventHandler onSession =
+            (_, e) => Dispatcher.InvokeAsync(() => SetAsleep(away.Session(e.Reason)));
         _onPower = onPower; _onSession = onSession;
         Microsoft.Win32.SystemEvents.PowerModeChanged += onPower;
         Microsoft.Win32.SystemEvents.SessionSwitch += onSession;
@@ -768,6 +767,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             IsHitTestVisible = false, Topmost = true, Content = _shadowStage
         };
         w.SourceInitialized += (_, _) => { _shadowHwnd = new WindowInteropHelper(w).Handle; ClickThrough(_shadowHwnd); };
+        ScreenCapture.Watch(w);
         _shadowWin = w;
     }
 
@@ -1452,7 +1452,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         try
         {
             bool ok = Native.SetWindowDisplayAffinity(_hwnd, 0x11);
-            if (ok) Native.SetWindowDisplayAffinity(_hwnd, 0);
+            if (ok) Native.SetWindowDisplayAffinity(_hwnd, ScreenCapture.Resting);
             return ok ? "disponível (exclusão 0x11 aceita)" : "negada pelo sistema";
         }
         catch (Exception e) { Log.Write(e); return "erro: " + e.Message; }
@@ -2866,7 +2866,12 @@ public sealed partial class IslandWindow : Window, IFrameSink
         SyncMiniActivity();
         if (asleep) _fsWatch.Stop();
         else { CheckFullscreen(); GlassBehindChanged(); }
-        if (!Settings.Ephemeral) Svc.Orb.Sleep(asleep);
+        if (!Settings.Ephemeral)
+        {
+            Svc.Orb.Sleep(asleep);
+            // Pela página, que é quem liga a câmera: sem ela não há o que desligar, e o serviço não é criado à toa.
+            if (asleep && _pages.GetValueOrDefault("mirror") is MirrorPage mirror) mirror.Sleep();
+        }
     }
 
     // ---------------- Verificação visual (--shot) ----------------

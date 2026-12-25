@@ -17,7 +17,7 @@ public sealed class LyricsService
     static readonly HttpClient Http = CreateHttp();
     static HttpClient CreateHttp()
     {
-        var h = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        var h = new HttpClient { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 1 << 20 };
         h.DefaultRequestHeaders.UserAgent.ParseAdd("TzOrbity/2.4 (app pessoal para Windows)");
         return h;
     }
@@ -209,11 +209,18 @@ public sealed class LyricsService
     static string StripTimes(string s) => string.Join("\n", s.Replace("\r", "").Split('\n').Select(l => Stamp.Replace(l, "").Trim()));
 
     // ---------------- limpeza do título (YouTube etc.) ----------------
-    static readonly Regex Junk = new(@"\s*[\(\[][^\)\]]*(official|video|lyrics?|letra|audio|áudio|clipe|visuali[sz]er|hd|4k|remaster|ao vivo|live)[^\)\]]*[\)\]]", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    static readonly Regex Junk = new(@"\s*[\(\[][^\)\]]*(official|video|lyrics?|letra|audio|áudio|clipe|visuali[sz]er|hd|4k|remaster|ao vivo|live)[^\)\]]*[\)\]]", RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromSeconds(1));   // folga: a primeira execução compila a regex
+
+    // Título e artista vêm da página aberta no navegador: um texto armado não pode travar a interface nas regex.
+    const int MaxName = 300;
 
     public static (string title, string artist) Clean(string title, string artist)
     {
-        string t = Junk.Replace(title, "").Trim();
+        if (title.Length > MaxName) title = title[..MaxName];
+        if (artist?.Length > MaxName) artist = artist[..MaxName];
+        string t;
+        try { t = Junk.Replace(title, "").Trim(); }
+        catch (RegexMatchTimeoutException) { t = title.Trim(); }   // fica o título como veio
         string a = Regex.Replace(artist ?? "", @"\s*-\s*Topic$|VEVO$", "", RegexOptions.IgnoreCase).Trim();
         int dash = t.IndexOf(" - ", StringComparison.Ordinal);
         if (dash > 0 && (a.Length == 0 || t.StartsWith(a, StringComparison.OrdinalIgnoreCase) || a.Length > 0 && dash < t.Length - 3))
@@ -229,7 +236,9 @@ public sealed class LyricsService
     // ---------------- cache em disco ----------------
     sealed class Cached { public string Kind { get; set; } = "none"; public string? Text { get; set; } }
 
+#pragma warning disable CA5350 // só o nome do arquivo de cache; trocar o hash perderia as letras já guardadas
     static string CachePath(string key) => Path.Combine(CacheDir, Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(key)))[..16] + ".json");
+#pragma warning restore CA5350
 
     static bool TryCache(string key, out Cached? c)
     {

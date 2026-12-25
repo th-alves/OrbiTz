@@ -123,7 +123,7 @@ public sealed partial class IslandWindow
 
     static void OpenDownloads()
     {
-        try { if (Directory.Exists(S.DownloadsPath)) Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { S.DownloadsPath } })?.Dispose(); }
+        try { if (Directory.Exists(S.DownloadsPath)) Process.Start(new ProcessStartInfo(Native.Explorer) { ArgumentList = { S.DownloadsPath } })?.Dispose(); }
         catch (Exception e) { Log.Write(e); }
     }
 }

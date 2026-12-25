@@ -461,11 +461,12 @@ public sealed class OrbPage : PageBase
         {
             null => "O que você quer fazer?",
             { Options.Count: > 0 } => "Ou escreva o nome completo",
+            { Confirm: true } => "Ou escreva outro pedido",
             { Who.Length: 0 } => "Nome da pessoa",
             var p => "Mensagem para " + p.Who
         };
 
-        string drawn = string.Join('\n', orb.Turns.Select(t => $"{t.You}|{t.Title}|{t.Text}|{t.Generated}")) + "\n" + string.Join('|', orb.Pending?.Options ?? Array.Empty<string>()) + $"\n{sent}|{orb.Busy}|{orb.Pending != null}";
+        string drawn = string.Join('\n', orb.Turns.Select(t => $"{t.You}|{t.Title}|{t.Text}|{t.Generated}")) + "\n" + string.Join('|', orb.Pending?.Options ?? Array.Empty<string>()) + $"\n{sent}|{orb.Busy}|{orb.Pending != null}|{orb.Pending?.Confirm}";
         if (drawn == _drawn) return;
         _drawn = drawn;
         _talk.Children.Clear();
@@ -486,6 +487,11 @@ public sealed class OrbPage : PageBase
             var pick = AyaKit.Pill(WhatsApp.Short(row, 28), () => _ = Svc.Orb.ChooseAsync(row), K.Fg, K.CardStrong, 28, 12, 12);
             pick.ToolTip = row;
             _picks.Children.Add(pick.M(0, 0, 6, 0));
+        }
+        if (orb.Pending is { Confirm: true })
+        {
+            _picks.Children.Add(AyaKit.Pill("Enviar", () => _ = Svc.Orb.ConfirmAsync(), Brushes.Black, K.Accent, 28, 12, 14).M(0, 0, 6, 0));
+            _picks.Children.Add(AyaKit.Pill("Não enviar", () => Svc.Orb.Refuse(), K.Fg, K.CardStrong, 28, 12, 12));
         }
         // Respondeu: o próximo pedido já está ali, a um clique.
         if (orb.Turns.Count > 0 && orb.Pending == null && !orb.Busy && !sent)

@@ -94,6 +94,7 @@ public sealed class SettingsWindow : Window
     public SettingsWindow()
     {
         Title = "TzOrbity — Configurações";
+        ScreenCapture.Watch(this);
         Icon = AppIcon.Window();
         MinWidth = 940; MinHeight = 560;
         // Cabe na área de trabalho de verdade (a 125% em 1080p sobram ~830 DIP).

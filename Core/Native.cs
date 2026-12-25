@@ -182,6 +182,9 @@ internal static class Native
     [DllImport("dxva2.dll")] public static extern bool GetMonitorContrast(IntPtr h, out uint min, out uint cur, out uint max);
     [DllImport("dxva2.dll")] public static extern bool SetMonitorContrast(IntPtr h, uint v);
 
+    /// <summary>Com o caminho inteiro: só pelo nome, o Windows procura antes na pasta de onde o app foi aberto.</summary>
+    public static readonly string Explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+
     public static bool TryParseHotkey(string s, out uint mod, out uint vk)
     {
         mod = 0; vk = 0;

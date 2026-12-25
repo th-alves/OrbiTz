@@ -813,6 +813,7 @@ sealed class OrbAuraWindow : Window
         Background = Brushes.Transparent; ShowInTaskbar = false; ShowActivated = false; Focusable = false;
         IsHitTestVisible = false; Topmost = true; WindowStartupLocation = WindowStartupLocation.Manual;
         Left = 0; Top = 0; Width = 1; Height = 1; Content = stage;
+        ScreenCapture.Watch(this);
         SourceInitialized += (_, _) =>
         {
             _hwnd = new WindowInteropHelper(this).Handle;

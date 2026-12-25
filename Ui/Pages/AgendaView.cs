@@ -194,7 +194,7 @@ sealed class AgendaView : PageBase
         if (!sameMonth && MotionOn) Motion.FadeIn(_stage, 0, 6);
     }
 
-    internal static Brush InkOf(CalEvent e) => EventInk[(e.Title.Sum(c => c) + e.Start.Hour) % EventInk.Length];
+    internal static Brush InkOf(CalEvent e) => EventInk[(int)((e.Title.Sum(c => (long)c) + e.Start.Hour) % EventInk.Length)];   // long: título enorme estourava o int
 
     void RefreshMonth(DateTime today)
     {

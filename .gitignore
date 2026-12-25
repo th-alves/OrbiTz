@@ -12,6 +12,10 @@ msix/
 # Ferramentas locais (tools\vpk.exe); o script de sons é fonte, então fica versionado
 tools/*
 !tools/fetch-sons.py
+!tools/selo/
+
+# Chave reserva das atualizações (nunca versionar)
+*.pem
 
 # Chave da API da Freesound (nunca versionar)
 .freesound-token

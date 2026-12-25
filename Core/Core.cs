@@ -235,6 +235,8 @@ public class AppSettings
     /// <summary>O Orb espia enquanto você escreve a resposta. Só na tela.</summary>
     public bool OrbSnoops { get; set; } = true;
     public bool NotificationPreview { get; set; } = true;
+    /// <summary>A ilha não sai em prints, gravações nem na tela compartilhada.</summary>
+    public bool HideFromCapture { get; set; }
 
     // Foco
     public int FocusMinutes { get; set; } = 25;
@@ -249,7 +251,7 @@ public class AppSettings
     public string City { get; set; } = "São Paulo";
     public double Latitude { get; set; } = -23.55;
     public double Longitude { get; set; } = -46.63;
-    public List<string> IcsUrls { get; set; } = new();
+    [JsonConverter(typeof(SealedList))] public List<string> IcsUrls { get; set; } = new();
     public List<EndpointItem> Endpoints { get; set; } = new();
     public List<ShortcutItem> Shortcuts { get; set; } = new()
     {
@@ -1099,13 +1101,15 @@ public static class Hub
         HeldChanged?.Invoke();
     }
 
-    public static void Notify(string source, string title, string text, bool important = false, bool banner = true, bool bypassDnd = false, string reply = "", Task<ImageSource?>? photo = null, Task<ImageSource?>? icon = null)
+    public static void Notify(string source, string title, string text, bool important = false, bool banner = true, bool bypassDnd = false, string reply = "", Task<ImageSource?>? photo = null, Task<ImageSource?>? icon = null, string action = "")
     {
+        // Quase tudo aqui veio de outro programa. O "reply" fica como veio: é o nome que o WhatsApp mostra.
+        (source, title, text) = (Outside.Line(source, 60), Outside.Line(title), Outside.Body(text));
         try
         {
             Application.Current.Dispatcher.Invoke(() =>
             {
-                var it = new InboxItem { Source = source, Title = title, Text = text, Important = important, Reply = reply, Photo = photo, Icon = icon, Action = source == "Atualização" && (title.StartsWith("Nova versão", StringComparison.Ordinal) || title.StartsWith("Voltando", StringComparison.Ordinal)) ? "update" : "" };
+                var it = new InboxItem { Source = source, Title = title, Text = text, Important = important, Reply = reply, Photo = photo, Icon = icon, Action = action };
                 Inbox.Insert(0, it);
                 while (Inbox.Count > 200) Inbox.RemoveAt(Inbox.Count - 1);
                 if (!banner || !Settings.Current.BannerEnabled) return;
@@ -1150,12 +1154,22 @@ public static class Hub
         };
     }
 
+    static readonly Queue<long> _fromPrograms = new();
+    /// <summary>Um programa em laço não toma a ilha: passam 5 balões a cada 10 s, e o resto vai direto para a lista.</summary>
+    internal static bool Room(long now)
+    {
+        while (_fromPrograms.Count > 0 && now - _fromPrograms.Peek() >= 10_000) _fromPrograms.Dequeue();
+        if (_fromPrograms.Count >= 5) return false;
+        _fromPrograms.Enqueue(now);
+        return true;
+    }
+
     public static void HandleIpc(IpcMessage m)
     {
         switch (m.Type)
         {
             case "notify":
-                Notify("Mensagem", m.Title ?? "", m.Text ?? "");
+                Notify("Mensagem", m.Title ?? "", m.Text ?? "", banner: Room(Environment.TickCount64));
                 break;
             case "agent":
                 if (!string.IsNullOrWhiteSpace(m.Agent))
@@ -1215,12 +1229,22 @@ public static class Hub
     /// <summary>Roda uma rotina: nome salvo em Configurações → Atalhos, ou os passos escritos na hora.</summary>
     public static void RunRoutine(string? text)
     {
+        // Uma rotina pode chamar outra; uma que chame a si mesma estouraria a pilha e fecharia o app.
+        if (_routineDepth >= 3) return;
+        _routineDepth++;
+        try { RunSteps(text); }
+        finally { _routineDepth--; }
+    }
+    static int _routineDepth;
+
+    static void RunSteps(string? text)
+    {
         var steps = Routine.Resolve(text, Settings.Current.Routines);
         if (steps.Count == 0)
         {
             Notify("Rotina", "Nada para executar", "Escreva comandos como \"dnd on; page focus\".", true, true, true);
             return;
         }
-        foreach (var s in steps) HandleIpc(s);
+        foreach (var s in steps.Take(50)) HandleIpc(s);
     }
 }

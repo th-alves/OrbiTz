@@ -25,6 +25,28 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
+        new("4.13.0", new(2026, 12, 25), "Mais segura por dentro", new[]
+        {
+            "Esconda a ilha de prints, gravações, chamadas e acesso remoto.",
+            "O Orb mostra a mensagem e espera o seu Enviar quando a IA a tira de um texto longo ou colado.",
+            "Importar um backup avisa o que ele traz de atalhos, endereços e permissões, e você escolhe.",
+            "Bloqueou o PC? O microfone e a câmera do app param.",
+            "As próximas atualizações só entram com a assinatura do TzOrbity."
+        }, new[]
+        {
+            "Os endereços dos seus calendários ficam cifrados neste computador.",
+            "Um programa baixado aparece na pasta dele, em vez de abrir direto pela ilha.",
+            "Um texto de várias linhas não é mais colado sozinho num terminal."
+        })
+        {
+            Lead = "A ilha protege melhor o que é seu, e você decide o que os outros veem.",
+            Highlights = new Highlight[]
+            {
+                new("monitor", "accent", "Fora das gravações", "Ligue a opção e, numa chamada ou transmissão, só você vê a ilha.", "privacidade/Esconder a ilha em gravações", "Ver a opção"),
+                new("send", "sky", "Você confere antes de enviar", "Se a IA tirou a mensagem de um texto colado, o Orb espera o seu sim."),
+                new("lock", "violet", "Atualização com assinatura", "Da próxima versão em diante, só entra o que saiu daqui.")
+            }
+        },
         new("4.12.1", new(2026, 12, 25), "Quanto já baixou, de quanto", new[]
         {
             "A mini ilha do download mostra a porcentagem e quanto já baixou do total."

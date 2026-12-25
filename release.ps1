@@ -6,7 +6,8 @@
       powershell -NoProfile -ExecutionPolicy Bypass -File release.ps1 2.4.1 -Notes "corrige o áudio"
 
     O que faz:
-    1. confere a versão e atualiza <Version> no TzOrbity.csproj
+    1. confere a versão. Para publicar, ela já tem de estar no TzOrbity.csproj, com commit enviado ao main
+       (com -NoUpload, o script mesmo atualiza <Version>)
     2. dotnet publish -c Release -r win-x64 -o publish
     3. tools\vpk.exe pack -> releases\ (instalador, pacotes e feed)
     4. vpk upload github -> publica os arquivos do último empacotamento
@@ -27,11 +28,14 @@ param(
 
     [string]$Channel = "win",
 
-    # Pula o dotnet publish (reaproveita a pasta publish\ já gerada)
+    # Pula o dotnet publish (reaproveita a pasta publish\ já gerada). Só com -NoUpload.
     [switch]$NoPublish,
 
     # Só empacota; não envia nada ao GitHub
-    [switch]$NoUpload
+    [switch]$NoUpload,
+
+    # A chave reserva (.pem) do selo, quando a do dia a dia não está nesta conta do Windows (docs/VELOPACK.md, seção 7)
+    [string]$Chave = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -90,6 +94,23 @@ function Confirm-ReleaseTarget {
     Write-Host "Tag $tag confirmada em $head, sem Release publico."
 }
 Confirm-ReleaseTarget
+
+# O Release aponta para um commit. Se a build levar algo que não está nele (um .cs solto, um som, uma alteração não commitada),
+# ninguém consegue conferir depois de onde saiu o que foi distribuído.
+function Confirm-ReleaseSource {
+    # A pasta publish\ pode ter sido gerada com outro código: só uma build nova prova que veio deste commit.
+    if ($NoPublish) { Fail "-NoPublish so vale com -NoUpload. Para publicar, o executavel e gerado de novo." }
+    $script:head = git rev-parse --verify HEAD
+    if ($LASTEXITCODE -ne 0 -or !$head) { Fail "nao foi possivel ler o commit atual." }
+    $fontes = '*.cs', '*.csproj', '*.targets', '*.xaml', 'app.manifest', 'Assets', 'Fonts', 'Sounds'
+    $sobra = git status --porcelain --untracked-files=all -- $fontes
+    if ($LASTEXITCODE -ne 0 -or $sobra) { Fail "Ha codigo fora do commit. Faca o commit antes de publicar:`n$($sobra -join "`n")" }
+    if ($versaoAtual -ne $Version) { Fail "O projeto esta em $versaoAtual. Faca o commit da versao $Version antes de publicar." }
+    $main = Get-ReleaseResource "commits/main"
+    if (!$main -or $main.sha -ne $head) { Fail "O commit atual nao e o main do GitHub. Envie o main antes de publicar." }
+}
+$head = ""
+if (-not $NoUpload) { Confirm-ReleaseSource }
 # ---------------------------------------------------------------- 1. versão no csproj
 Step "Atualizando a versão para $Version em TzOrbity.csproj"
 
@@ -122,7 +143,7 @@ if (-not $NoPublish) {
     # Foi assim que a 4.3.0 saiu com 253 arquivos a mais. A pasta é só saída de build: começa vazia.
     $publishDir = Join-Path $PSScriptRoot "publish"
     if (Test-Path -LiteralPath $publishDir) { Remove-Item -LiteralPath $publishDir -Recurse -Force }
-    & dotnet publish -c Release -r win-x64 -o publish
+    & dotnet publish -c Release -r win-x64 -o publish -p:RestoreLockedMode=true
 
     if ($LASTEXITCODE -ne 0) {
         Fail "falha no dotnet publish"
@@ -202,10 +223,21 @@ $arquivos = @($assetsPack | ForEach-Object { $_.RelativeFileName })
 
 Write-Host ("gerados neste pack: " + ($arquivos -join ", "))
 
+# O selo diz ao app instalado que este pacote saiu daqui, mesmo que a conta do GitHub caia em outras mãos (docs/VELOPACK.md).
+$temSelo = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "Core\UpdateKeys.cs")) -match 'All = \{ "'
+if ($temSelo) {
+    Step "Assinando o pacote"
+    $assinar = @("assinar", $Version); if ($Chave) { $assinar += $Chave }
+    & dotnet run --project tools\selo -c Release -- @assinar
+    if ($LASTEXITCODE -ne 0) { Fail "o pacote nao foi assinado. Nada foi publicado." }
+}
+else { Write-Host "aviso: sem chave de assinatura; crie uma com tools\selo (docs/VELOPACK.md)" -ForegroundColor Yellow }
+
 if ($NoUpload) { Write-Host "`nEmpacotado. Upload pulado (-NoUpload)." -ForegroundColor Yellow; exit 0 }
 
 # ---------------------------------------------------------------- 4. GitHub Release
 Step "Publicando o Release $tag em $Repo"
+$semRascunho = "Nada foi ao ar. Apague o rascunho $tag no GitHub, se houver, antes de rodar de novo."
 
 $token = if ($env:GH_TOKEN) {
     $env:GH_TOKEN
@@ -219,41 +251,61 @@ if (-not $token) {
     Fail "defina GH_TOKEN (ou GITHUB_TOKEN) com permissão de escrita em Contents."
 }
 
+# Pelo ambiente, e não na linha de comando, que qualquer programa do usuário e os registros de processos enxergam.
+$env:VPK_TOKEN = $token
 & "tools\vpk.exe" upload github `
     --outputDir "releases" `
     --channel $Channel `
     --repoUrl "https://github.com/$Repo" `
-    --token $token `
-    --publish `
     --merge `
     --releaseName "TzOrbity $Version" `
     --tag $tag `
-    --targetCommitish "main"
+    --targetCommitish $head
 
-if ($LASTEXITCODE -ne 0) {
-    Fail "falha ao publicar o Release pelo Velopack"
+$enviado = $LASTEXITCODE
+Remove-Item Env:VPK_TOKEN -ErrorAction SilentlyContinue
+if ($enviado -ne 0) {
+    Fail "falha no envio pelo Velopack. $semRascunho"
 }
-# ---------------------------------------------------------------- 4b. notas
-# O vpk não aceita texto de release: a descrição é escrita pela API do GitHub.
-# PATCH só existe por id numérico — por tag a API responde 404.
-if ($Notes) {
-    Step "Publicando as notas do Release"
-    $headers = @{
-        Authorization = "Bearer $token"
-        "User-Agent"  = "TzOrbity-release"
-        Accept        = "application/vnd.github+json"
-    }
-    try {
-        $releaseId = (Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/$tag" -Headers $headers -Method Get).id
-        $bytes = [System.Text.Encoding]::UTF8.GetBytes((@{ body = $Notes } | ConvertTo-Json -Depth 3))
-        Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/$releaseId" -Method Patch `
-            -Headers $headers -ContentType "application/json; charset=utf-8" -Body $bytes | Out-Null
-        Write-Host "notas publicadas" -ForegroundColor Green
-    }
-    catch {
-        Write-Host "aviso: notas não publicadas ($($_.Exception.Message))" -ForegroundColor Yellow
-    }
+# ---------------------------------------------------------------- 4b. selo, notas e publicação
+# O vpk deixa um rascunho, que ninguém vê. Ele só vai ao ar completo: sem o selo os apps recusariam a versão, e um Release
+# imutável não aceita mais nenhum arquivo depois de publicado.
+Step "Conferindo o rascunho e publicando"
+$headers = @{
+    Authorization = "Bearer $token"
+    "User-Agent"  = "TzOrbity-release"
+    Accept        = "application/vnd.github+json"
 }
+try {
+    $api = "https://api.github.com/repos/$Repo/releases"
+    $lista = Invoke-RestMethod -Uri "${api}?per_page=30" -Headers $headers -Method Get
+    $rascunho = @($lista | Where-Object { $_.draft -and $_.tag_name -eq $tag })
+    if ($rascunho.Count -ne 1) { Fail "esperava um rascunho $tag no GitHub e achei $($rascunho.Count). $semRascunho" }
+    $rascunho = $rascunho[0]
+
+    # O que chegou lá é o que saiu daqui?
+    $pacote = "$packId-$Version-full.nupkg"
+    $hash = (Get-FileHash -LiteralPath "releases\$pacote" -Algorithm SHA256).Hash
+    $enviado = @($rascunho.assets | Where-Object { $_.name -eq $pacote })
+    if ($enviado.Count -ne 1) { Fail "o rascunho nao tem $pacote. $semRascunho" }
+    if ($enviado[0].digest -and $enviado[0].digest -ne "sha256:$hash") { Fail "$pacote no GitHub e diferente do local. $semRascunho" }
+
+    if ($temSelo) {
+        foreach ($velho in @($rascunho.assets | Where-Object { $_.name -eq "selo.win.json" })) {
+            Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/assets/$($velho.id)" -Headers $headers -Method Delete | Out-Null
+        }
+        $selo = [System.IO.File]::ReadAllBytes((Join-Path $PSScriptRoot "releases\selo.win.json"))
+        Invoke-RestMethod -Uri "https://uploads.github.com/repos/$Repo/releases/$($rascunho.id)/assets?name=selo.win.json" -Method Post `
+            -Headers $headers -ContentType "application/json" -Body $selo | Out-Null
+    }
+
+    $publicar = @{ draft = $false }
+    if ($Notes) { $publicar.body = $Notes }
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes(($publicar | ConvertTo-Json -Depth 3))
+    Invoke-RestMethod -Uri "$api/$($rascunho.id)" -Method Patch -Headers $headers -ContentType "application/json; charset=utf-8" -Body $bytes | Out-Null
+    Write-Host "publicado" -ForegroundColor Green
+}
+catch { Fail "o Release ficou em rascunho no GitHub ($($_.Exception.Message)). $semRascunho" }
 
 # ---------------------------------------------------------------- 5. conferência
 Step "Conferindo o feed publico"

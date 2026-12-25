@@ -162,15 +162,53 @@ public static class Diagnostics
         return $"{IssueUrl}?title={Uri.EscapeDataString("Resposta imprópria da IA do Orb")}&body={Uri.EscapeDataString($"{body}\n\nTzOrbity {Version()}")}";
     }
 
-    /// <summary>Tira caminhos do computador do relatório: stack trace com `C:\Users\nome\...` não vira link público.</summary>
-    public static string Sanitize(string text)
+    static readonly TimeSpan Patience = TimeSpan.FromSeconds(1);
+    static Regex Pattern(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Patience);
+
+    /// <summary>Entre aspas sai tudo de uma vez, com espaços. Um apóstrofo no meio do nome (O'Brien) não fecha.</summary>
+    static readonly Regex Quoted = Pattern(
+        @"(?<![\p{L}\p{N}])(?<open>[""'])(?<inner>(?:[a-z]:[\\/]|\\\\|//|[a-z][a-z0-9+.-]+://|(?:file|whatsapp|mailto|tel):)[^\r\n]*?)(?<close>\k<open>)(?![\p{L}\p{N}])");
+
+    /// <summary>Arquivos, conversas, e-mails e telefones: podem ter espaços, então vai até o fim da linha ou um separador.</summary>
+    static readonly Regex Personal = Pattern(@"\b(?:file|whatsapp|mailto|tel):(?=\S)[^\r\n""<>|]*");
+
+    static readonly Regex Address = Pattern(@"\b[a-z][a-z0-9+.-]+://[^\s""'<>]+");
+
+    /// <summary>
+    /// Disco, rede (\\ ou //) e \\?\. Come os espaços ("Maria Souza") até o fim da linha, aspas, ":linha N" ou um " em "
+    /// sem mais barras depois: na dúvida, apaga a mais.
+    /// </summary>
+    static readonly Regex Folder = Pattern(
+        @"(?:(?:\\\\|//)[?.][\\/](?:[a-z]:)?|(?<![\p{L}\p{N}])[a-z]:[\\/]|\\\\|(?<![\p{L}\p{N}:/<])//(?=[^\s/]+/))" +
+        @"(?:(?![ \t](?:em|in)[ \t](?![^\r\n""<>|:]*[\\/]))(?!'(?![\p{L}\p{N}]))[^\r\n""<>|*?:])*");
+
+    /// <summary>Tira do texto o que identifica a pessoa: ele vai para o log e pode virar uma issue pública.</summary>
+    public static string Sanitize(string text) => Sanitize(text,
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.UserName);
+
+    internal static string Sanitize(string text, string profile, string user)
     {
         try
         {
-            text = Regex.Replace(text, @"\b(?:https?|webcal)://[^\s""'<>]+", "<url>", RegexOptions.IgnoreCase);
-            return Regex.Replace(text, @"\b[A-Za-z]:\\[^\s""'<>|]+", "<caminho>");
+            text = Quoted.Replace(text, m =>
+            {
+                string inner = m.Groups["inner"].Value;
+                bool url = Address.IsMatch(inner) && !inner.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+                    || Personal.IsMatch(inner) && !inner.StartsWith("file:", StringComparison.OrdinalIgnoreCase);
+                return m.Groups["open"].Value + (url ? "<url>" : "<caminho>") + m.Groups["close"].Value;
+            });
+            text = Personal.Replace(text, m => m.Value.StartsWith("file:", StringComparison.OrdinalIgnoreCase) ? "<caminho>" : "<url>");
+            text = Address.Replace(text, "<url>");
+            text = Folder.Replace(text, m => "<caminho>" + m.Value[m.Value.TrimEnd().Length..]);
+            // O que sobrou sem cara de caminho (só o nome da pasta do perfil, ou o do usuário).
+            if (profile.Length > 3) text = text.Replace(profile, "<perfil>", StringComparison.OrdinalIgnoreCase);
+            if (user.Length >= 3)
+                text = Regex.Replace(text, $@"(?<![\p{{L}}\p{{N}}_]){Regex.Escape(user)}(?![\p{{L}}\p{{N}}_])", "<usuário>",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, Patience);
+            return text;
         }
-        catch { return text; }
+        // Nunca devolver o original: sem limpar, o texto não sai.
+        catch (Exception) { return "<texto omitido: não foi possível tirar os caminhos>"; }
     }
 
     static string Version()

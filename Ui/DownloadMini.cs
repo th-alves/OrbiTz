@@ -349,6 +349,7 @@ internal sealed class DownloadMini : Window
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize; AllowsTransparency = true; Background = Brushes.Transparent;
         ShowInTaskbar = false; ShowActivated = false; Focusable = false; Topmost = true; WindowStartupLocation = WindowStartupLocation.Manual;
         Title = "TzOrbity: download"; Content = Dot; Width = Height = 1;
+        ScreenCapture.Watch(this);
         SourceInitialized += (_, _) =>
         {
             Handle = new WindowInteropHelper(this).Handle;

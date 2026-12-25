@@ -186,7 +186,7 @@ public sealed class AgentHooks
     {
         // Sem espaço nem símbolo no caminho, a mesma linha serve para qualquer shell.
         string program = System.Text.RegularExpressions.Regex.IsMatch(exe, @"^[\w:\\.\-]+$") ? exe
-            : _form == Form.PowerShell ? "& '" + exe.Replace("'", "''") + "'" : "\"" + exe + "\"";
+            : _form == Form.PowerShell ? "& '" + System.Text.RegularExpressions.Regex.Replace(exe, "['\u2018\u2019\u201A\u201B]", "$0$0") + "'" : "\"" + exe + "\"";
         return program + " " + string.Join(' ', Args(w).Select(a => a.Contains(' ') ? "\"" + a + "\"" : a));
     }
 

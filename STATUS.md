@@ -1144,3 +1144,13 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Cápsula no lugar da bolinha:** porcentagem à esquerda e, em duas linhas, quanto já baixou e o total. O progresso anda pela borda a partir do meio do topo. Sem o total: seta e quanto já baixou.
 - ✅ **Movimento:** sai da ilha como gota, rompe e se abre; no fim fecha e volta. A largura fica parada enquanto os números sobem.
 - ✅ **Ilha baixa (menos de 30):** tudo em uma linha.
+## Etapa 131 — Segurança (4.13.0)
+
+- ✅ **.NET 10** no lugar do 8, pacotes travados (`packages.lock.json`), ações do CI presas ao commit, CodeQL e `SECURITY.md`.
+- ✅ **Textos de fora:** avisos limpos e sem botão de ação, no máximo 5 balões a cada 10 s; programas baixados aparecem na pasta em vez de abrir; um texto que rodaria sozinho não é colado num terminal; notas só abrem com o XAML que o editor grava.
+- ✅ **Orb:** uma mensagem que a IA tirou de texto longo ou colado espera o Enviar.
+- ✅ **Backup de outra pessoa:** o app lista o que age sozinho e pergunta.
+- ✅ **Selo das atualizações** (`Core/UpdateSeal.cs`, `tools/selo`): a partir da versão seguinte a esta, só entra um pacote assinado com a chave do dono. Ela nunca é trocada (`docs/VELOPACK.md`, seção 7).
+- ✅ **Esconder a ilha em gravações**, links de calendário cifrados, microfone e câmera fechados com o PC bloqueado, travas contra DLL de rede ou de baixa confiança.
+- ✅ **Verificado:** testes, harness e um ensaio de atualização com o selo (delta, pacote cheio, volta de versão e cinco ataques) numa cópia isolada, com servidor local.
+- ⚠️ **Não verificado:** a atualização pelo GitHub e pelo Setup, o `release.ps1` novo do começo ao fim, o CI com pacotes travados, e bloquear o PC com o microfone ou a câmera em uso.

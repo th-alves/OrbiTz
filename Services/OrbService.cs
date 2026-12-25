@@ -14,6 +14,8 @@ public sealed class OrbTurn(string you)
     internal long At = Environment.TickCount64;
     /// <summary>O que a IA respondeu a esta fala; null quando ela não passou pela IA.</summary>
     internal string? Answer;
+    /// <summary>Qual IA respondeu (<see cref="OrbAi.Slot"/>): o histórico não passa de uma para outra.</summary>
+    internal string? From;
     /// <summary>O texto na tela foi escrito por uma IA: a conversa oferece avisar sobre ele.</summary>
     public bool Generated { get; internal set; }
 }
@@ -21,8 +23,11 @@ public sealed class OrbTurn(string you)
 /// <summary>O que o Orb está fazendo, para o rosto e a aura da ilha.</summary>
 public enum OrbMood { None, Waking, Waiting, Hearing, Thinking, Working, Answering }
 
-/// <summary>Uma mensagem a que falta algo: o nome, o texto ou escolher entre os <paramref name="Options"/>.</summary>
-public sealed record OrbPending(string Who, string Text, IReadOnlyList<string> Options, bool Formal = false);
+/// <summary>Uma mensagem a que falta algo: o nome, o texto, escolher entre os <paramref name="Options"/> ou o sim da pessoa.</summary>
+/// <param name="FromAi">O texto foi escrito por uma IA, e a pessoa ainda não o viu inteiro.</param>
+/// <param name="Ask">Começou numa fala sem o chamado: no fim, só sai se a pessoa confirmar.</param>
+/// <param name="Confirm">Está completa, mas só sai com um clique ou um "envia".</param>
+public sealed record OrbPending(string Who, string Text, IReadOnlyList<string> Options, bool Formal = false, bool FromAi = false, bool Ask = false, bool Confirm = false);
 
 /// <summary>
 /// "E aí, Orb": ouve uma lista fechada de frases (<see cref="OrbGrammar"/>) com o reconhecimento de fala do Windows,
@@ -115,6 +120,8 @@ public sealed class OrbService
     public OrbService()
     {
         _earT.Tick += (_, _) => EarTick();
+        // A pergunta venceu: a tela larga o "O que escrever para…" e os nomes.
+        _pendingT.Tick += (_, _) => { Pending = null; Changed?.Invoke(); };
         _awakeT.Tick += (_, _) => Turn();
         Ear.Called = OnCalled;
         Ear.Stepped = OnLesson;
@@ -145,7 +152,27 @@ public sealed class OrbService
     readonly List<OrbTurn> _turns = new();
     public IReadOnlyList<OrbTurn> Turns => _turns;
     /// <summary>O que falta para mandar uma mensagem; a próxima frase responde.</summary>
-    public OrbPending? Pending { get; private set; }
+    public OrbPending? Pending
+    {
+        // O prazo é conferido na leitura também: o relógio da interface pode atrasar (PC suspenso).
+        get => _pending != null && Environment.TickCount64 - _askedAt < PendingLife.TotalMilliseconds ? _pending : null;
+        private set
+        {
+            _pending = value;
+            _askedAt = Environment.TickCount64;
+            _pendingT.Stop();
+            if (value == null) return;
+            _pendingT.Interval = PendingLife;
+            _pendingT.Start();
+        }
+    }
+    OrbPending? _pending;
+    long _askedAt;
+    readonly DispatcherTimer _pendingT = new();
+    /// <summary>
+    /// Quanto uma pergunta espera a resposta: esquecida, uma frase dita horas depois seria mandada como mensagem. O runner encurta.
+    /// </summary>
+    internal static TimeSpan PendingLife = TimeSpan.FromMinutes(2);
     CancellationTokenSource? _send;
     /// <summary>Uma mensagem está a caminho do WhatsApp, e ainda dá para tentar cancelar.</summary>
     public bool Sending => _send is { IsCancellationRequested: false };
@@ -159,10 +186,12 @@ public sealed class OrbService
 
     /// <summary>
     /// O que já foi dito à IA há pouco, para ela entender a continuação. Só o que passou por ela, e das ações apenas que
-    /// foram feitas: nomes do WhatsApp e respostas da ilha não vão.
+    /// foram feitas: nomes do WhatsApp e respostas da ilha não vão. E só à mesma IA que respondeu.
     /// </summary>
-    List<(string, string)> Recent() => _turns.Where(t => t.Answer != null && t.You.Length > 0 && Environment.TickCount64 - t.At < 3 * 60_000)
+    List<(string, string)> Recent(string? to) => _turns.Where(t => t.Answer != null && t.From == to && t.You.Length > 0 && Environment.TickCount64 - t.At < 3 * 60_000)
         .TakeLast(3).Select(t => (t.You, t.Answer!)).ToList();
+
+    static string? AiNow() => OrbAi.Provider is { } p ? OrbAi.Slot(p) : null;
 
     OrbTurn AddTurn(string you)
     {
@@ -193,6 +222,7 @@ public sealed class OrbService
     {
         bool asking = Thinking;
         Abort();
+        Pending = null;
         if (asking && _send == null) Say("Cancelado", "");
         else Changed?.Invoke();
     }
@@ -283,12 +313,43 @@ public sealed class OrbService
     {
         if (Pending is not { } p) return false;
         Pending = null;
+        if (p.Confirm)
+        {
+            if (!Agrees(text)) return false;
+            await MessageAsync(new(OrbVerb.Message, Arg: p.Who, Text: p.Text, Formal: p.Formal), typed, sure: true);
+            return true;
+        }
         bool known = (_grammar ??= Build()).Resolve(text) is { } hit && (hit.Command.Verb is OrbVerb.Cancel or OrbVerb.Dismiss || p.Text.Length > 0 || p.Who.Length == 0);
         if (known || WhatsApp.Read(text, false) != null) return false;       // desistiu ou pediu outra coisa
-        if (p.Options.Count > 0 && WhatsAppSearch.Choose(p.Options, text) is >= 0 and var i) await MessageAsync(new(OrbVerb.Message, Arg: p.Who, Text: p.Text, Formal: p.Formal), typed, p.Options[i]);
-        else if (p.Who.Length == 0 || p.Options.Count > 0) await MessageAsync(new(OrbVerb.Message, Arg: text, Text: p.Text, Formal: p.Formal), typed);
-        else await MessageAsync(await ComposeAsync(p, text), typed);
+        if (p.Options.Count > 0 && WhatsAppSearch.Choose(p.Options, text) is >= 0 and var i) await MessageAsync(new(OrbVerb.Message, Arg: p.Who, Text: p.Text, Formal: p.Formal), typed, p.Options[i], p.FromAi, p.Ask && !typed);
+        else if (p.Who.Length == 0 || p.Options.Count > 0) await MessageAsync(new(OrbVerb.Message, Arg: text, Text: p.Text, Formal: p.Formal), typed, null, p.FromAi, p.Ask && !typed);
+        else
+        {
+            var written = await ComposeAsync(p, text);
+            await MessageAsync(written, typed, null, written.Text != text, p.Ask && !typed);
+        }
         return true;
+    }
+
+    static bool Agrees(string text) => OrbGrammar.Plain(text) is "sim" or "envia" or "envie" or "enviar" or "pode enviar" or "pode mandar" or "manda" or "mande" or "mandar"
+        or "pode" or "confirma" or "confirmo" or "confirmar" or "ok" or "isso";
+
+    /// <summary>O clique em "Enviar" na mensagem que esperava o sim da pessoa.</summary>
+    public async Task ConfirmAsync()
+    {
+        if (Busy || Pending is not { Confirm: true } p) return;
+        Pending = null;
+        Unanswer();
+        Heard = "Enviar";
+        await MessageAsync(new(OrbVerb.Message, Arg: p.Who, Text: p.Text, Formal: p.Formal), true, sure: true);
+    }
+
+    public void Refuse()
+    {
+        if (Pending is not { Confirm: true }) return;
+        Pending = null;
+        Unanswer();
+        Say("Envio cancelado", "Nada foi enviado.");
     }
 
     /// <summary>
@@ -325,18 +386,30 @@ public sealed class OrbService
     }
 
     /// <summary>Manda a mensagem, ou pergunta o que falta. Avisa sozinha cada passo; devolve a última resposta.</summary>
-    async Task<(string Title, string Text)> MessageAsync(OrbCommand c, bool typed, string? exact = null)
+    /// <param name="ai">Quem escolheu mandar, ou escreveu o texto, foi uma IA. Um texto colado no pedido pode tê-la convencido.</param>
+    /// <param name="ask">Dita sem o chamado (a TV, um áudio tocando perto): só sai se a pessoa confirmar.</param>
+    /// <param name="sure">A pessoa já viu a mensagem inteira e confirmou.</param>
+    async Task<(string Title, string Text)> MessageAsync(OrbCommand c, bool typed, string? exact = null, bool ai = false, bool ask = false, bool sure = false)
     {
         (string, string) Tell(string title, string said) { Say(title, said); return (title, said); }
+        c = c with { Arg = Outside.Line(c.Arg), Text = Outside.Body(c.Text, 4000) };
         string who = WhatsApp.Clean(c.Arg), text = OrbText.Listed(c.Text, OrbText.WantsList(Heard + " " + c.Text));
         bool formal = c.Formal || OrbText.WantsFormal(Heard);
         if (!formal) text = OrbText.Style(text);
         if (_send != null) return Tell("Ainda estou enviando a anterior", "Tente de novo em instantes.");
         if (who.Length == 0 || text.Length == 0)
         {
-            Pending = new(who, text, Array.Empty<string>(), formal);
-            var asked = who.Length == 0 ? Tell("Para quem?", "O nome como está no seu WhatsApp.") : Tell($"O que escrever para {who}?", "");
-            if (!typed) Listen();
+            Pending = new(who, text, Array.Empty<string>(), formal, ai || ask, ask);
+            var asked = who.Length == 0 ? Tell("Para quem?", (ai || ask) && text.Length > 0 ? $"\"{Seen(text)}\"" : "O nome como está no seu WhatsApp.") : Tell($"O que escrever para {who}?", "");
+            if (!typed && !ask) Listen();        // de quem falou sem o chamado, a próxima frase também seria da TV
+            return asked;
+        }
+        // Um pedido comprido costuma ser um texto colado, e ordens dentro dele podem ter virado esta mensagem.
+        if (!sure && (ask || ai && typed && (Heard.Length > Glance || Heard.Contains('\n') || text.Length > Glance)))
+        {
+            Pending = new(who, text, Array.Empty<string>(), formal, Confirm: true);
+            var asked = Tell($"Enviar para {who}?", text);
+            if (!typed) IslandWindow.Instance?.OpenPage("orb");      // o texto inteiro e os botões estão lá
             return asked;
         }
         using var send = _send = new CancellationTokenSource();
@@ -344,10 +417,10 @@ public sealed class OrbService
         (string Title, string Text) reply;
         try
         {
-            if (!typed && Grace > TimeSpan.Zero)
+            if (!sure && (!typed || ai) && Grace > TimeSpan.Zero)
             {
-                Wait(SendLimit);
-                string quote = $"\"{WhatsApp.Short(text, 160)}\"{(text.Contains('\n') ? "\n" : " ")}Diga \"cancelar\" para desistir.";
+                if (!typed) Wait(SendLimit);
+                string quote = $"\"{Seen(text)}\"{(text.Contains('\n') ? "\n" : " ")}{(typed ? "Toque no X para desistir." : "Diga \"cancelar\" para desistir.")}";
                 int left = (int)Math.Ceiling(Grace.TotalSeconds);
                 Say($"Enviando para {who} em {left} s", quote);
                 for (var rest = Grace; rest > TimeSpan.Zero; rest -= TimeSpan.FromSeconds(1))
@@ -358,7 +431,7 @@ public sealed class OrbService
             }
             Say("Enviando para " + who, WhatsApp.Running() ? $"\"{WhatsApp.Short(text, 120)}\"" : "O WhatsApp está fechado. Vou abrir primeiro, pode levar um minuto.");
             var (found, title, said) = await WhatsApp.SendAsync(who, text, exact, send.Token);
-            if (found.Pick == WhatsAppPick.Several) Pending = new(who, text, found.Rows.Distinct().Take(8).ToList(), formal);
+            if (found.Pick == WhatsAppPick.Several && !send.IsCancellationRequested) Pending = new(who, text, found.Rows.Distinct().Take(8).ToList(), formal);
             turn.Sent |= found.Pick == WhatsAppPick.Sent;
             reply = (title, said);
         }
@@ -366,9 +439,17 @@ public sealed class OrbService
         finally { _send = null; }
         if (Awake) Wait(NextWait);
         Say(reply.Title, reply.Text);
-        if (!typed && Pending != null) IslandWindow.Instance?.OpenPage("orb");       // os nomes para escolher estão lá
+        if (!typed && Pending != null)
+        {
+            IslandWindow.Instance?.OpenPage("orb");       // os nomes para escolher estão lá
+            if (!Thinking) HearChoice();                  // com a IA no meio de vários pedidos, só depois deles
+        }
         return reply;
     }
+
+    const int Glance = 160;
+    /// <summary>O começo da mensagem e, se não coube, quanto ela tem: o resto não pode passar despercebido.</summary>
+    static string Seen(string text) => text.Length <= Glance ? text : $"{WhatsApp.Short(text, Glance)} ({text.Length} letras)";
 
     /// <summary>O runner: uma mensagem pedida por voz, sem microfone.</summary>
     internal Task SpokenMessageAsync(OrbCommand c) { Heard = "mensagem"; return MessageAsync(c, false); }
@@ -378,6 +459,17 @@ public sealed class OrbService
     {
         if (Awake && Ai() is { Ready: true, Hears: true }) { OpenEar(); Changed?.Invoke(); }
         else IslandWindow.Instance?.OpenOrb();
+    }
+
+    /// <summary>
+    /// "Qual Maria?" dito por voz: ouve a resposta direta, como nas outras perguntas. A escuta breve de depois não vale
+    /// como resposta.
+    /// </summary>
+    void HearChoice()
+    {
+        if (!Awake || Pending is not { Options.Count: > 0 } || Ai() is not { Ready: true, Hears: true }) return;
+        OpenEar();
+        Changed?.Invoke();
     }
 
     // ---------------- Quando ouvir (thread da ilha) ----------------
@@ -410,8 +502,10 @@ public sealed class OrbService
     public void Sleep(bool asleep)
     {
         _asleep = asleep;
-        if (asleep) Drop();
+        bool asked = asleep && Pending != null;
+        if (asleep) { Drop(); Pending = null; }
         Sync();
+        if (asked) Changed?.Invoke();
     }
 
     /// <summary>Larga o que estava fazendo, sem mexer no microfone.</summary>
@@ -1086,20 +1180,22 @@ public sealed class OrbService
                 Heard = text;
                 _unsure = 0;
                 Changed?.Invoke();
-                if (Pending != null || ReadMessage(text, true) != null)
+                // Sem o chamado (a TV, outra conversa), a fala não responde à pergunta: viraria o texto da mensagem.
+                if (!unsure && Pending != null || ReadMessage(text, true) != null)
                 {
                     _ask = null;
-                    if (await FollowAsync(text, false)) return;
-                    if (ReadMessage(text, true) is { } message) { await MessageAsync(message, false); return; }
+                    if (!unsure && await FollowAsync(text, false)) return;
+                    if (ReadMessage(text, true) is { } message) { await MessageAsync(message, false, ask: unsure); return; }
                     _ask = ask;
                 }
                 if ((_grammar ??= Build()).Resolve(text) != null) { _ask = null; await HearAsync(text, SpeechRecognitionConfidence.High); return; }
                 if (_grammar.ResolveAll(text) is { } all) { _ask = null; Learn(); StopGlide(); Wait(NextWait); await AllAsync(all, false); return; }
             }
             var sections = Modules.All.Where(m => Settings.Current.IsOn(m.Id)).ToDictionary(m => m.Title, m => m.Id);
-            var answer = await ai.AskAsync(text, text == null ? wav : null, sections, ask.Token, typed, Recent(), unsure);
+            string? from = AiNow();
+            var answer = await ai.AskAsync(text, text == null ? wav : null, sections, ask.Token, typed, Recent(from), unsure);
             if (!Current()) return;
-            if (_heard.Length > 0 && _turns.Count > 0) (_turns[^1].Answer, _turns[^1].Generated) = (answer.Commands.Count > 0 ? "Feito." : answer.Text,
+            if (_heard.Length > 0 && _turns.Count > 0) (_turns[^1].From, _turns[^1].Answer, _turns[^1].Generated) = (from, answer.Commands.Count > 0 ? "Feito." : answer.Text,
                 answer.Commands.Count == 0 ? answer.Text.Length > 0 : answer.More.Length > 0 || answer.Commands.Any(c => c.Verb == OrbVerb.Search));
             if (!typed) answer = answer with { Text = answer.Text == OrbBrain.NotMine ? "" : OrbText.Own(answer.Text), More = OrbText.Own(answer.More), Commands = answer.Commands.Select(c => c with { Text = OrbText.Own(c.Text) }).ToList() };
             if (!typed && (answer.Commands.Count > 0 || answer.Text.Length > 0)) Learn();
@@ -1115,14 +1211,20 @@ public sealed class OrbService
                 {
                     // Daqui em diante quem manda é o envio, com o prazo dele.
                     ask.CancelAfter(Timeout.InfiniteTimeSpan);
-                    replies.Add(await MessageAsync(command, typed));
+                    replies.Add(await MessageAsync(command, typed, ai: true, ask: unsure));
                     if (Pending != null)
                     {
                         // A pergunta fica na tela; o que não depende da resposta é feito agora.
                         foreach (var rest in answer.Commands.Skip(i + 1).Where(c => c.Verb is not (OrbVerb.Message or OrbVerb.Search)))
                             if (Current()) await PartAsync(rest);
                     }
-                    if (Pending != null) { if (Current()) _ask = null; Answered(); Changed?.Invoke(); return; }
+                    if (Pending != null)
+                    {
+                        if (Current()) { _ask = null; if (!typed) HearChoice(); }
+                        int left = answer.Commands.Skip(i + 1).Count(c => c.Verb == OrbVerb.Message);
+                        if (left > 0) Say(Reply.Title, $"{Reply.Text}\n\n{(left == 1 ? "Outra mensagem deste pedido ficou de fora" : left + " mensagens deste pedido ficaram de fora")}: peça de novo depois.");
+                        Answered(); Changed?.Invoke(); return;
+                    }
                 }
                 else replies.Add(command.Verb == OrbVerb.Search ? await SearchAsync(ai, command, ask) : answer.Commands.Count > 1 ? await PartAsync(command) : await Execute(command));
                 if (!Current()) return;

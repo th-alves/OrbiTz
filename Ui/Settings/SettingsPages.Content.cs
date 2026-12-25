@@ -320,9 +320,10 @@ sealed partial class SettingsPage
         CitySection();
 
         var calendars = Section("Calendários");
-        var ics = Field("Endereços de calendários, um por linha", () => string.Join("\n", S.IcsUrls),
-            v => S.IcsUrls = v.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList(), multiline: true);
-        Row(calendars, "Endereços .ics", "Um endereço iCalendar por linha. Grava ao sair do campo.", keys: "agenda ical google outlook").Below(ics);
+        var ics = Field("Endereços de calendários, um por linha", () => string.Join("\n", S.IcsUrls.Where(u => !SealedList.Locked(u))),
+            v => S.IcsUrls = v.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Concat(S.IcsUrls.Where(SealedList.Locked)).ToList(), multiline: true);
+        Row(calendars, "Endereços .ics", "Um endereço iCalendar por linha. Grava ao sair do campo. Fora da rede local, http vira https."
+            + (S.IcsUrls.Any(SealedList.Locked) ? " Um endereço guardado não abriu nesta conta do Windows: cole-o de novo." : ""), keys: "agenda ical google outlook").Below(ics);
 
         var agents = Section("Agentes de IA");
         var pick = new Dropdown("Agente para conectar") { Width = 200, VerticalAlignment = VerticalAlignment.Center };

@@ -56,6 +56,7 @@ sealed class CometIntroWindow : Window, IFrameSink
         Background = Brushes.Transparent; ShowInTaskbar = false; ShowActivated = false; Focusable = false;
         IsHitTestVisible = false; Topmost = true; WindowStartupLocation = WindowStartupLocation.Manual;
         Left = 0; Top = 0; Width = _scene.Width; Height = _scene.Height; Content = _scene;
+        ScreenCapture.Watch(this);
         SourceInitialized += (_, _) =>
         {
             _hwnd = new WindowInteropHelper(this).Handle;

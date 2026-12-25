@@ -359,7 +359,8 @@ sealed class NotesView : PageBase
         _cur = n; _loading = true;
         var doc = NewDoc();
         bool ok = false;
-        if (!string.IsNullOrEmpty(n.Rich))
+        // XAML que o editor não grava (um backup de outra pessoa) não é carregado: fica só o texto.
+        if (!string.IsNullOrEmpty(n.Rich) && NoteXaml.Safe(n.Rich))
         {
             try
             {
@@ -456,7 +457,7 @@ sealed class NotesView : PageBase
             var file = Path.Combine(dir, $"{safe}.txt");
             for (int i = 2; File.Exists(file); i++) file = Path.Combine(dir, $"{safe} ({i}).txt");
             File.WriteAllText(file, PlainWithMarkers(), new UTF8Encoding(true));
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{file}\"") { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(Native.Explorer, $"/select,\"{file}\"") { UseShellExecute = true });
         }
         catch (Exception e) { Log.Write(e); }
     }

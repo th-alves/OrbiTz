@@ -1,3 +1,5 @@
+using System.Net;
+using System.Text;
 using System.Text.Json.Serialization;
 
 namespace TzOrbity;
@@ -12,7 +14,7 @@ public sealed class WeatherService
     public int Code;
     public List<Day> Days { get; private set; } = new();
     public event Action? Changed;
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10) };
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(10), MaxResponseContentBufferSize = 1 << 20 };
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMinutes(20) };
     bool _started, _stopped;
 
@@ -190,7 +192,8 @@ public sealed class CalendarService
     List<CalEvent> _ics = new();
     public event Action? Changed;
     public int ExternalCount => _ics.Count;
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    // Teto no tamanho: um link errado ou hostil não pode encher a memória.
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 50 << 20 };
     readonly DispatcherTimer _t = new() { Interval = TimeSpan.FromMinutes(30) };
     bool _started, _stopped, _suspended;
     string[] _sources = Array.Empty<string>();
@@ -237,7 +240,19 @@ public sealed class CalendarService
     }
 
     internal static string[] SourceSnapshot(IEnumerable<string>? urls) => (urls ?? Array.Empty<string>())
-        .Where(u => !string.IsNullOrWhiteSpace(u)).Select(u => u.Trim().Replace("webcal://", "https://", StringComparison.OrdinalIgnoreCase)).ToArray();
+        .Where(u => !string.IsNullOrWhiteSpace(u) && !SealedList.Locked(u)).Select(u => Secure(u.Trim())).ToArray();
+
+    // O link secreto e os compromissos não podem viajar abertos pela internet; na rede de casa o http continua.
+    static string Secure(string url)
+    {
+        url = url.Replace("webcal://", "https://", StringComparison.OrdinalIgnoreCase);
+        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || !Uri.TryCreate(url, UriKind.Absolute, out var u)) return url;
+        string host = u.IdnHost.Trim('[', ']').TrimEnd('.');
+        bool home = IPAddress.TryParse(host, out var ip) ? !PublicWeb.IsPublic(ip)
+            : !host.Contains('.') || new[] { ".local", ".lan", ".home.arpa", ".internal", ".localhost", ".localdomain", ".home", ".fritz.box" }
+                .Any(s => host.EndsWith(s, StringComparison.OrdinalIgnoreCase));
+        return home ? url : new UriBuilder(u) { Scheme = Uri.UriSchemeHttps, Port = u.IsDefaultPort ? -1 : u.Port }.Uri.AbsoluteUri;
+    }
 
     void OnSettings() { if (UpdateSources()) _ = RefreshIcsAsync(); }
 
@@ -284,7 +299,7 @@ public sealed class CalendarService
                 {
                     var text = await Http.GetStringAsync(url, token);
                     token.ThrowIfCancellationRequested();
-                    all.AddRange(await Task.Run(() => ParseIcs(text, "Calendário externo"), token));
+                    all.AddRange(await Task.Run(() => ParseIcs(text, "Calendário externo", token), token));
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
                 catch (Exception e) { if (token.IsCancellationRequested) return; Log.Write(e); }
@@ -318,57 +333,92 @@ public sealed class CalendarService
     public const int HorizonDays = 90;
 
     public static List<CalEvent> ParseIcs(string text, string source)
-        => ParseIcs(text, source, DateTime.Now.AddDays(-1), DateTime.Now.AddDays(HorizonDays));
+        => ParseIcs(text, source, default(CancellationToken));
+
+    internal static List<CalEvent> ParseIcs(string text, string source, CancellationToken token)
+        => Parse(text, source, DateTime.Now.AddDays(-1), DateTime.Now.AddDays(HorizonDays), token);
+
+    // Tetos contra um arquivo hostil (ou estragado): nenhum calendário de verdade chega perto deles.
+    const int MaxRaws = 50_000, MaxEvents = 20_000, MaxText = 500;
+    const int MaxWalkPerEvent = 500_000, MaxWalk = 2_000_000;   // em dias percorridos pelas regras
+    static readonly TimeSpan MaxDuration = TimeSpan.FromDays(3650);
+
+    sealed class Budget { public long Days = MaxWalk; public CancellationToken Token; }
 
     /// <summary>
     /// Parser ICS com RRULE (DAILY/WEEKLY/MONTHLY/YEARLY, INTERVAL, COUNT, UNTIL, WKST, BYDAY com posição,
     /// BYMONTHDAY, BYMONTH, BYSETPOS), EXDATE, RECURRENCE-ID (ocorrência remarcada), STATUS e TZID.
     /// </summary>
     public static List<CalEvent> ParseIcs(string text, string source, DateTime from, DateTime to)
+        => Parse(text, source, from, to, default);
+
+    static List<CalEvent> Parse(string text, string source, DateTime from, DateTime to, CancellationToken token)
     {
-        var raws = ParseRaw(text, source);
-        // Uma exceção sem DTEND herda a duração do evento mestre (é assim que Google/Outlook gravam).
-        foreach (var o in raws.Where(r => r.RecurrenceId.HasValue && r.End == default && r.Length == default))
+        int bad = 0;
+        var raws = ParseRaw(text, source, ref bad, token);
+        // Índices por UID: procurar na lista inteira a cada evento ficaria quadrático.
+        var masters = new Dictionary<string, Raw>(StringComparer.Ordinal);
+        foreach (var r in raws) if (!r.RecurrenceId.HasValue) masters.TryAdd(r.Uid, r);
+        var overrides = raws.Where(r => r.RecurrenceId.HasValue).ToList();
+        var moved = new Dictionary<(string, long), Raw>();
+        foreach (var o in overrides)
         {
-            var master = raws.FirstOrDefault(r => !r.RecurrenceId.HasValue && r.Uid == o.Uid);
-            if (master != null) o.End = o.Start + master.Duration;
+            moved.TryAdd((o.Uid, Minute(o.RecurrenceId!.Value)), o);
+            // Uma exceção sem DTEND herda a duração do evento mestre (é assim que Google/Outlook gravam).
+            if (o.End != default || o.Length != default || !masters.TryGetValue(o.Uid, out var master)) continue;
+            try { o.End = o.Start + master.Duration; }
+            catch (ArgumentOutOfRangeException) { bad++; }
         }
 
-        var overrides = raws.Where(r => r.RecurrenceId.HasValue).ToList();
         var used = new HashSet<string>();
         var res = new List<CalEvent>();
-        foreach (var r in raws.Where(r => !r.RecurrenceId.HasValue))
+        var budget = new Budget { Token = token };
+        // Cada evento no seu try: um estragado fica de fora sozinho, sem levar o calendário junto.
+        foreach (var r in raws)
         {
-            if (r.Cancelled) continue;
-            if (r.Rrule.Length == 0)
+            token.ThrowIfCancellationRequested();
+            if (res.Count >= MaxEvents) break;
+            if (r.RecurrenceId.HasValue || r.Cancelled) continue;
+            try
             {
-                if (r.Start < to && r.Start + r.Duration > from) res.Add(r.ToEvent(r.Start));
-                continue;
+                if (r.Rrule.Length > 0) res.AddRange(Expand(r, from, to, moved, used, budget).ToList());
+                else if (Overlaps(r.Start, r.Duration, from, to)) res.Add(r.ToEvent(r.Start));
             }
-            res.AddRange(Expand(r, from, to, overrides, used));
+            catch (Exception e) when (e is not OperationCanceledException) { bad++; }
         }
         foreach (var o in overrides)
         {
+            if (res.Count >= MaxEvents) break;
             if (o.Cancelled || used.Contains(o.Key)) continue;
-            if (o.Start < to && o.Start + o.Duration > from) res.Add(o.ToEvent(o.Start));
+            try { if (Overlaps(o.Start, o.Duration, from, to)) res.Add(o.ToEvent(o.Start)); }
+            catch (Exception e) when (e is not OperationCanceledException) { bad++; }
         }
-        return res.OrderBy(e => e.Start).ToList();
+        // Uma linha por leitura, sem nada do conteúdo da agenda.
+        if (bad > 0 || budget.Days < 0) Log.Write($"agenda: calendário lido em parte ({bad} item(ns) inválido(s){(budget.Days < 0 ? ", repetições demais" : "")})");
+        return res.OrderBy(e => e.Start).Take(MaxEvents).ToList();
     }
 
-    static IEnumerable<CalEvent> Expand(Raw e, DateTime from, DateTime to, List<Raw> overrides, HashSet<string> used)
+    // Subtração em vez de soma: perto do ano 9999, início + duração estoura o DateTime.
+    static bool Overlaps(DateTime start, TimeSpan length, DateTime from, DateTime to) => start < to && length > from - start;
+
+    static long Minute(DateTime t) => t.Ticks / TimeSpan.TicksPerMinute;
+
+    static IEnumerable<CalEvent> Expand(Raw e, DateTime from, DateTime to, Dictionary<(string, long), Raw> moved, HashSet<string> used, Budget budget)
     {
         var rule = ParseRule(e.Rrule);
         var ex = new HashSet<DateTime>(e.ExDates);
         int n = 0;
-        foreach (var occ in Dates(e, rule, from, to))
+        foreach (var occ in Dates(e, rule, from, to, budget))
         {
             if (n++ >= 400) yield break;                    // uma reunião diária não pode virar 90 eventos
             if (ex.Contains(occ)) continue;
-            var ov = overrides.FirstOrDefault(o => o.Uid == e.Uid && o.RecurrenceId is DateTime rid && SameMinute(rid, occ));
+            Raw? ov = null;
+            for (long m = Minute(occ) - 1; ov == null && m <= Minute(occ) + 1; m++)
+                if (moved.TryGetValue((e.Uid, m), out var o) && SameMinute(o.RecurrenceId!.Value, occ)) ov = o;
             if (ov != null)
             {
                 used.Add(ov.Key);
-                if (!ov.Cancelled && ov.Start < to && ov.Start + ov.Duration > from) yield return ov.ToEvent(ov.Start);
+                if (!ov.Cancelled && Overlaps(ov.Start, ov.Duration, from, to)) yield return ov.ToEvent(ov.Start);
                 continue;
             }
             yield return e.ToEvent(occ);
@@ -381,15 +431,19 @@ public sealed class CalendarService
     /// Ocorrências na hora local. A conta é feita na hora de parede do fuso do próprio evento: "toda segunda às 9h em
     /// Londres" muda de hora aqui quando lá entra o horário de verão.
     /// </summary>
-    static IEnumerable<DateTime> Dates(Raw e, Rule rule, DateTime from, DateTime to)
+    static IEnumerable<DateTime> Dates(Raw e, Rule rule, DateTime from, DateTime to, Budget budget)
     {
-        if (rule.Freq == Freq.None) { if (e.Start < to && e.Start + e.Duration > from) yield return e.Start; yield break; }
+        if (rule.Freq == Freq.None) { if (Overlaps(e.Start, e.Duration, from, to)) yield return e.Start; yield break; }
         var start = e.Wall;
         // Um evento diário de 2015 não pode custar 4 mil voltas: pula direto para perto da janela.
         // Com COUNT o pulo é inválido (o número de ocorrências conta desde o início).
         int step = rule.Count > 0 ? 0 : FirstStep(rule, start, from - e.Duration);
+        // COUNT desde o ano 1001 é uma volta enorme: cada evento e o arquivo todo têm um limite.
+        int cost = rule.Freq switch { Freq.Daily => 1, Freq.Weekly => 7, Freq.Monthly => 31, _ => 366 }, own = MaxWalkPerEvent;
         for (int count = 0; ; step++)
         {
+            budget.Token.ThrowIfCancellationRequested();
+            if ((own -= cost) < 0 || (budget.Days -= cost) < 0) yield break;
             var period = PeriodOf(rule, start, step);
             if (period >= to.AddDays(2)) yield break;                // a hora de parede de outro fuso difere até um dia
             foreach (var day in DaysOf(rule, start, period))
@@ -400,7 +454,7 @@ public sealed class CalendarService
                 var wall = day + start.TimeOfDay;
                 var occ = ToLocal(wall, e.Zone);
                 if (rule.Until is { } until && (rule.UntilDay ? wall.Date > until : occ > until)) yield break;
-                if (occ < to && occ + e.Duration > from) yield return occ;
+                if (Overlaps(occ, e.Duration, from, to)) yield return occ;
             }
         }
     }
@@ -456,19 +510,27 @@ public sealed class CalendarService
         return set.Where((_, i) => rule.BySetPos.Contains(i + 1) || rule.BySetPos.Contains(i - set.Count));
     }
 
-    static List<Raw> ParseRaw(string text, string source)
+    static List<Raw> ParseRaw(string text, string source, ref int bad, CancellationToken token)
     {
         var lines = new List<string>();
+        // StringBuilder: somar string a string numa linha dobrada milhares de vezes é quadrático.
+        var joined = new StringBuilder();
+        bool open = false;
         foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
         {
-            if ((raw.StartsWith(' ') || raw.StartsWith('\t')) && lines.Count > 0) lines[^1] += raw[1..];
-            else lines.Add(raw);
+            if (open && (raw.StartsWith(' ') || raw.StartsWith('\t'))) { joined.Append(raw, 1, raw.Length - 1); continue; }
+            if (open) lines.Add(joined.ToString());
+            joined.Clear().Append(raw);
+            open = true;
         }
+        if (open) lines.Add(joined.ToString());
         var res = new List<Raw>();
         Raw? cur = null;
         int nested = 0;
         foreach (var l in lines)
         {
+            token.ThrowIfCancellationRequested();
+            if (res.Count >= MaxRaws) break;
             // Um lembrete (VALARM) dentro do evento tem SUMMARY, DESCRIPTION e DURATION próprios: não são do evento.
             if (cur != null && l.StartsWith("BEGIN:", StringComparison.Ordinal) && l != "BEGIN:VEVENT") { nested++; continue; }
             if (nested > 0) { if (l.StartsWith("END:", StringComparison.Ordinal)) nested--; continue; }
@@ -481,32 +543,39 @@ public sealed class CalendarService
             if (cur == null) continue;
             int c = Colon(l);
             if (c < 0) continue;
-            var key = l[..c]; var val = l[(c + 1)..];
-            switch (key.Split(';')[0].ToUpperInvariant())
-            {
-                case "UID": cur.Uid = val.Trim(); break;
-                case "SUMMARY": cur.Title = Unescape(val); break;
-                case "LOCATION": cur.Location = Unescape(val); Join(cur, cur.Location); break;
-                // O Google e o Teams têm campo próprio; Zoom e outros põem o link na descrição ou no local.
-                case "X-GOOGLE-CONFERENCE": case "X-MICROSOFT-SKYPETEAMSMEETINGURL": case "URL": case "DESCRIPTION": case "X-ALT-DESC":
-                    Join(cur, Unescape(val)); break;
-                case "DTSTART": (cur.Wall, cur.Zone, cur.AllDay) = ParseWall(key, val); cur.Start = ToLocal(cur.Wall, cur.Zone); break;
-                case "DTEND": cur.End = ParseDt(key, val).dt; break;
-                case "DURATION": cur.Length = ParseSpan(val); break;
-                case "STATUS": cur.Cancelled = val.Trim().Equals("CANCELLED", StringComparison.OrdinalIgnoreCase); break;
-                case "RRULE": cur.Rrule = val.Trim(); break;
-                case "EXDATE":
-                    foreach (var part in val.Split(',', StringSplitOptions.RemoveEmptyEntries))
-                    {
-                        var (d, _) = ParseDt(key, part.Trim());
-                        if (d != default) cur.ExDates.Add(d);
-                    }
-                    break;
-                case "RECURRENCE-ID": cur.RecurrenceId = ParseDt(key, val).dt; break;
-            }
+            try { Property(cur, l[..c], l[(c + 1)..]); }
+            catch (Exception e) when (e is not OperationCanceledException) { bad++; }   // só essa linha se perde
         }
         return res;
     }
+
+    static void Property(Raw cur, string key, string val)
+    {
+        switch (key.Split(';')[0].ToUpperInvariant())
+        {
+            case "UID": cur.Uid = Cut(val.Trim()); break;
+            case "SUMMARY": cur.Title = Cut(Unescape(val)); break;
+            case "LOCATION": var place = Unescape(val); Join(cur, place); cur.Location = Cut(place); break;
+            // O Google e o Teams têm campo próprio; Zoom e outros põem o link na descrição ou no local.
+            case "X-GOOGLE-CONFERENCE": case "X-MICROSOFT-SKYPETEAMSMEETINGURL": case "URL": case "DESCRIPTION": case "X-ALT-DESC":
+                Join(cur, Unescape(val)); break;
+            case "DTSTART": (cur.Wall, cur.Zone, cur.AllDay) = ParseWall(key, val); cur.Start = ToLocal(cur.Wall, cur.Zone); break;
+            case "DTEND": cur.End = ParseDt(key, val).dt; break;
+            case "DURATION": cur.Length = ParseSpan(val); break;
+            case "STATUS": cur.Cancelled = val.Trim().Equals("CANCELLED", StringComparison.OrdinalIgnoreCase); break;
+            case "RRULE": cur.Rrule = val.Trim(); break;
+            case "EXDATE":
+                foreach (var part in val.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var (d, _) = ParseDt(key, part.Trim());
+                    if (d != default) cur.ExDates.Add(d);
+                }
+                break;
+            case "RECURRENCE-ID": cur.RecurrenceId = ParseDt(key, val).dt; break;
+        }
+    }
+
+    static string Cut(string s) => Outside.Line(s, MaxText) is var line && line.Length > MaxText ? line[..^1] : line;
 
     /// <summary>Os dois-pontos que separam nome e valor; os de um parâmetro entre aspas (TZID="(UTC-03:00) Brasília") não contam.</summary>
     static int Colon(string line)
@@ -521,7 +590,7 @@ public sealed class CalendarService
     static TimeSpan ParseSpan(string val)
     {
         val = val.Trim().TrimStart('+');
-        if (val.EndsWith('W')) return int.TryParse(val.AsSpan(1, val.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out int weeks) && weeks < 520 ? TimeSpan.FromDays(7 * weeks) : default;
+        if (val.EndsWith('W')) return val.Length > 2 && int.TryParse(val.AsSpan(1, val.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out int weeks) && weeks < 520 ? TimeSpan.FromDays(7 * weeks) : default;
         try { return System.Xml.XmlConvert.ToTimeSpan(val) is { Ticks: > 0 } span && span.TotalDays < 3650 ? span : default; }
         catch (Exception e) when (e is FormatException or OverflowException) { return default; }
     }
@@ -620,6 +689,7 @@ public sealed class CalendarService
                     {
                         if (Weekday(d) is not { } wd) continue;
                         string at = d.Trim()[..^2];
+                        if (r.ByDay.Count >= 100) break;   // é percorrida a cada dia da regra
                         r.ByDay.Add((int.TryParse(at, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int n) ? n : 0, wd));
                     }
                     break;
@@ -661,7 +731,8 @@ public sealed class CalendarService
         public DateTime? RecurrenceId;
         public readonly List<DateTime> ExDates = new();
         public string Key => Uid + "|" + (RecurrenceId?.Ticks ?? 0);
-        public TimeSpan Duration => End == default && Length > TimeSpan.Zero ? Length : End == default || End <= Start ? (AllDay ? TimeSpan.FromDays(1) : TimeSpan.FromHours(1)) : End - Start;
+        public TimeSpan Duration => End == default && Length > TimeSpan.Zero ? Length : End == default || End <= Start ? (AllDay ? TimeSpan.FromDays(1) : TimeSpan.FromHours(1))
+            : End - Start < MaxDuration ? End - Start : MaxDuration;
         public CalEvent ToEvent(DateTime start) => new()
         {
             Title = Title, Start = start, End = start + Duration, AllDay = AllDay,
