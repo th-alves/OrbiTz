@@ -8,7 +8,7 @@ public sealed partial class IslandWindow
     DownloadMini? _dlMini;
     bool _dlOn;
 
-    /// <summary>Tamanho da bolinha e a distância dela até a lateral da pílula. No Clássico, os ombros da ilha ficam nesse vão.</summary>
+    /// <summary>Altura da mini ilha e a distância dela até a lateral da pílula. No Clássico, os ombros da ilha ficam nesse vão.</summary>
     internal static (double Size, double Gap) MiniFit(double height, bool floating) =>
         (Math.Clamp(height - (floating ? 0 : 4), 24, 44), floating ? 8 : HitRegion.Ear(height) + 4);
 
@@ -19,12 +19,17 @@ public sealed partial class IslandWindow
         if (!on || _dlMini is not { } mini) return;
         var dm = Svc.Downloads;
         mini.Dot.Dress(MiniFill(), _outline.Stroke);      // a cor da ilha muda com a música e com o que está atrás dela
-        mini.Dot.Set(dm.Progress, dm.JustFinished, S.Animate, !S.Animate || Eco.Active || Game.QuietAnimations);
-        string size = DownloadMonitor.FormatBytes(dm.TotalBytes) + (dm.Expected is { } all ? " de " + DownloadMonitor.FormatBytes(all) : "");
+        Tell(mini.Dot, S.Animate);
         string tip = dm.JustFinished ? "Download concluído"
-            : (dm.Count > 1 ? $"{dm.Count} downloads" : dm.FirstName) + "\n" + size + (dm.TotalSpeed > 1024 ? " · " + DownloadMonitor.FormatSpeed(dm.TotalSpeed) : "") + "\nClique para abrir a pasta";
+            : (dm.Count > 1 ? $"{dm.Count} downloads" : dm.FirstName) + (dm.TotalSpeed > 1024 ? "\n" + DownloadMonitor.FormatSpeed(dm.TotalSpeed) : "") + "\nClique para abrir a pasta";
         if (!Equals(mini.Dot.ToolTip, tip)) mini.Dot.ToolTip = tip;
-        AutomationProperties.SetName(mini.Dot, dm.JustFinished ? "Download concluído" : dm.Progress is { } p ? $"Download em {p:P0}" : "Download em andamento");
+        AutomationProperties.SetName(mini.Dot, dm.JustFinished ? "Download concluído" : dm.Progress is { } p ? $"Download em {p:P0}, {DownloadMonitor.FormatBytes(dm.TotalBytes)} de {DownloadMonitor.FormatBytes(dm.Expected ?? 0)}" : "Download em andamento");
+    }
+
+    static void Tell(DownloadDot dot, bool animate)
+    {
+        var dm = Svc.Downloads;
+        dot.Set(dm.Progress, dm.TotalBytes, dm.Expected ?? 0, dm.JustFinished, animate, !S.Animate || Eco.Active || Game.QuietAnimations);
     }
 
     /// <summary>
@@ -57,14 +62,14 @@ public sealed partial class IslandWindow
         var room = DownloadDot.Room(size, rest);
         var body = BodyOnScreen().Body;
         var screen = System.Windows.Forms.Screen.FromHandle(_hwnd).Bounds;
-        double wall = body.Right - ear * dpi;
-        bool left = wall + (rest + size + 4) * dpi > screen.Right;
+        if (fresh) { dot.Fit(size, rest, false); Tell(dot, false); }
+        double wall = body.Right - ear * dpi, need = (rest + dot.Wide + 4) * dpi;
+        bool left = wall + need > screen.Right && body.Left + ear * dpi - need >= screen.Left;
         double x = left ? body.Left + ear * dpi - (room.Width - size / 2) * dpi : wall - size / 2 * dpi;
         double y = body.Top + ((S.CollapsedHeight - room.Height) / 2 + (Floating ? 0 : 1)) * dpi;
         dot.Fit(size, rest, left);
         if (fresh)
         {
-            dot.Set(Svc.Downloads.Progress, Svc.Downloads.JustFinished, false, !S.Animate || Eco.Active || Game.QuietAnimations);
             dot.Enter(S.Animate);
         }
         _dlMini.Put(_hwnd, x, y, room, dpi);
@@ -72,7 +77,7 @@ public sealed partial class IslandWindow
         else if (dot.Leaving) dot.Enter(S.Animate);      // outro download começou enquanto ela voltava
     }
 
-    /// <summary>Prévias: o corpo da pílula dentro da janela e a cor da bolinha.</summary>
+    /// <summary>Prévias: o corpo da pílula dentro da janela e a cor da mini ilha.</summary>
     internal (Rect Body, Brush Fill, Brush Rim) ShotPill()
     {
         SetState(St.Collapsed, true); RefreshMini(); UpdateLayout();
@@ -91,7 +96,7 @@ public sealed partial class IslandWindow
     }
 
     /// <summary>
-    /// A cor da ilha no lado em que a bolinha nasce, em média: o vidro é uma foto do que está atrás da ilha, com grão, e um pedaço
+    /// A cor da ilha no lado em que a mini ilha nasce, em média: o vidro é uma foto do que está atrás da ilha, com grão, e um pedaço
     /// dela não serviria aqui.
     /// </summary>
     Brush MiniFill()

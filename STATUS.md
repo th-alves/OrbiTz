@@ -1138,3 +1138,9 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Mouse:** tamanho e velocidade ao passar; o clique abre a pasta.
 - ✅ **Verificado:** testes, `--download` (folhas) e `--download --live` (arquivo simulado na tela, 10 ms por quadro); o total foi lido de downloads reais no Chrome e no Zen, em perfis de teste.
 - ⚠️ **Não verificado:** Edge, Brave, Vivaldi, Opera e Firefox, que usam os mesmos formatos; dois monitores com escalas diferentes.
+
+## Etapa 130 — Mini ilha com o tamanho (4.12.1)
+
+- ✅ **Cápsula no lugar da bolinha:** porcentagem à esquerda e, em duas linhas, quanto já baixou e o total. O progresso anda pela borda a partir do meio do topo. Sem o total: seta e quanto já baixou.
+- ✅ **Movimento:** sai da ilha como gota, rompe e se abre; no fim fecha e volta. A largura fica parada enquanto os números sobem.
+- ✅ **Ilha baixa (menos de 30):** tudo em uma linha.

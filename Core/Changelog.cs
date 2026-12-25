@@ -25,6 +25,19 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
+        new("4.12.1", new(2026, 12, 25), "Quanto já baixou, de quanto", new[]
+        {
+            "A mini ilha do download mostra a porcentagem e quanto já baixou do total."
+        }, Array.Empty<string>())
+        {
+            Lead = "A mini ilha do download cresceu e conta a história inteira.",
+            Highlights = new Highlight[]
+            {
+                new("download", "sky", "A porcentagem e o tamanho", "Ao lado da ilha: 42%, 516 MB de 1,2 GB. O clique abre a pasta.", "recolhida/Download em andamento", "Ver a opção"),
+                new("bell", "accent", "Cada aviso com seu ícone", "O balão mostra o aplicativo que chamou, com a luz na cor dele."),
+                new("sparkle", "violet", "Rolagem mais suave", "A roda anda menos a cada giro e nada passa sem ser visto.")
+            }
+        },
         new("4.12.0", new(2026, 12, 25), "O download na sua própria mini ilha", new[]
         {
             "O download aparece numa mini ilha ao lado, com a porcentagem no meio e o progresso na borda.",

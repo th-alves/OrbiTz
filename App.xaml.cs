@@ -1638,6 +1638,7 @@ public partial class App : Application
         win.Show();
         var cover = DemoCover();
         Settings.Current.Animations = false;          // a faixa ao vivo aparece pronta, sem esperar quadros
+        const long Big = 1_288_490_189;               // 1,2 GB
         BitmapSource Take(Action<DownloadDot> pose)
         {
             const double wide = 380, high = 64;
@@ -1650,7 +1651,7 @@ public partial class App : Application
             var dot = new DownloadDot();
             dot.Fit(size, rest, false); dot.Dress(fill, rim); pose(dot);
             dot.Measure(room); dot.Arrange(new Rect(room)); dot.UpdateLayout();
-            double left = (wide - body.Width - size) / 2, wall = left + body.Width - (floating ? 0 : HitRegion.Ear(body.Height)), top = floating ? 10 : 0;
+            double left = (wide - body.Width - rest - dot.Wide) / 2, wall = left + body.Width - (floating ? 0 : HitRegion.Ear(body.Height)), top = floating ? 10 : 0;
             var dv = new DrawingVisual();
             using (var dc = dv.RenderOpen())
             {
@@ -1674,19 +1675,28 @@ public partial class App : Application
             {
                 Svc.Media.Fixture(with.Contains("música") ? "Faixa de exemplo" : "", with.Contains("música") ? cover : null);
                 if (with.Contains("timer")) Svc.Focus.TimerBegin(12); else Svc.Focus.Timer.Clear();
-                kinds.Add((Take(d => d.Shot(.42, false)), $"{name} {with}"));
-                kinds.Add((Take(d => d.Shot(null, false)), $"{name} {with}, sem tamanho"));
-                kinds.Add((Take(d => d.Shot(.99, true)), $"{name} {with}, pronto"));
+                kinds.Add((Take(d => d.Shot(.42, false, 0, Big)), $"{name} {with}"));
+                kinds.Add((Take(d => d.Shot(null, false, 88_300_000, 0)), $"{name} {with}, sem tamanho"));
+                kinds.Add((Take(d => d.Shot(.99, true, 0, Big)), $"{name} {with}, pronto"));
             }
         }
+        Settings.Current.Style = IslandStyle.Floating;
+        foreach (double tall in new[] { 26d, 44 })
+        {
+            Settings.Current.CollapsedHeight = tall; Settings.Apply();
+            kinds.Add((Take(d => d.Shot(.42, false, 0, Big)), $"altura {tall}"));
+            kinds.Add((Take(d => d.Shot(null, false, 88_300_000, 0)), $"altura {tall}, sem tamanho"));
+            kinds.Add((Take(d => d.Shot(.99, true, 0, Big)), $"altura {tall}, pronto"));
+        }
+        Settings.Current.CollapsedHeight = new AppSettings().CollapsedHeight;
         Shot.ContactSheet(kinds, Path.Combine(dir, "download-estados.png"), 760, 3, Colors.White);
         Settings.Current.Style = IslandStyle.Floating; Settings.Apply();
         Svc.Focus.Timer.Clear(); Svc.Media.Fixture("Faixa de exemplo", cover);
         var frames = new List<(BitmapSource, string)>();
-        foreach (double t in new[] { .04, .1, .16, .22, .26, .29, .32, .36, .42, .5, .6, .75 }) frames.Add((Take(d => d.Shot(.05, false, t)), At("saindo", t)));
-        foreach (double p in new[] { .01, .09, .5, .87, .99 }) frames.Add((Take(d => d.Shot(p, false)), $"{p:P0}"));
-        foreach (double t in new[] { .05, .15, .3 }) frames.Add((Take(d => d.Shot(1, true, doneFor: t)), At("pronto", t)));
-        foreach (double t in new[] { .06, .12, .17, .21, .25, .29 }) frames.Add((Take(d => d.Shot(1, true, t, true)), At("voltando", t)));
+        foreach (double t in new[] { .04, .1, .16, .22, .26, .29, .32, .36, .42, .5, .6, .7 }) frames.Add((Take(d => d.Shot(.05, false, 0, Big, t)), At("saindo", t)));
+        foreach (double p in new[] { .01, .09, .5, .87, .99 }) frames.Add((Take(d => d.Shot(p, false, 0, Big)), $"{p:P0}"));
+        foreach (double t in new[] { .05, .15, .3 }) frames.Add((Take(d => d.Shot(1, true, 0, Big, doneFor: t)), At("pronto", t)));
+        foreach (double t in new[] { .06, .12, .18, .24, .3, .36, .4 }) frames.Add((Take(d => d.Shot(1, true, 0, Big, t, true)), At("voltando", t)));
         Shot.ContactSheet(frames, Path.Combine(dir, "download-quadros.png"), 760, 3, Colors.White);
         win.Close();
         return dir;

@@ -432,7 +432,7 @@ sealed partial class SettingsPage
         var download = Switch(always, "Download em andamento", "", () => S.ShowDownloadProgress, v => S.ShowDownloadProgress = v,
             SettingsChange.Service, "baixando barra progresso porcentagem mini ilha", () => S.WatchDownloads);
         _syncs.Add(() => download.SetHelp(S.WatchDownloads
-            ? "Uma mini ilha ao lado mostra a porcentagem. Passe o mouse para ver tamanho e velocidade; clique para abrir a pasta."
+            ? "Uma mini ilha ao lado mostra a porcentagem e quanto já baixou. Passe o mouse para ver nome e velocidade; clique para abrir a pasta."
             : "Para usar, ligue o monitoramento de Downloads em Integrações."));
 
         var room = Section("Quando houver espaço");

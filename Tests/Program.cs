@@ -4395,27 +4395,60 @@ static class Program
             {
                 var (size, gap) = IslandWindow.MiniFit(h, floating);
                 var room = DownloadDot.Room(size, gap);
-                fits &= size is >= 24 and <= 44 && gap >= (floating ? 8 : TzOrbity.HitRegion.Ear(h) + 4) && room.Width >= size / 2 + gap + size && room.Height > size;
+                fits &= size is >= 24 and <= 44 && gap >= (floating ? 8 : TzOrbity.HitRegion.Ear(h) + 4) && room.Height > size;
+                var one = new DownloadDot();
+                one.Fit(size, gap, false);
+                foreach (var (part, bytes, total, done) in new (double?, long, long, bool)[] { (.42, 0, 1L << 30, false), (.99, 0, 999L << 40, false), (null, 88L << 20, 0, false), (.5, 0, 700L << 20, true) })
+                {
+                    one.Shot(part, done, bytes, total);
+                    fits &= one.Wide > size * 2 && one.Wide < size * 6.4 && one.Body.Right <= room.Width - DownloadDot.Pad + .01;
+                }
             }
-        Check("a bolinha cabe na janela dela e não encosta na ilha em nenhuma altura", fits);
+        Check("o texto cabe na mini ilha, e ela na janela dela, em todas as alturas", fits);
         var dot = new DownloadDot();
+        dot.Shot(.42, false, 0, 1L << 30);
         dot.Fit(35, 8, false);
-        var right = dot.Middle;
+        var right = dot.Body;
         dot.Fit(35, 8, true);
-        Check("do outro lado, espelha", Math.Abs(right.X + dot.Middle.X - DownloadDot.Room(35, 8).Width) < .001 && right.Y == dot.Middle.Y);
-        dot.Shot(.42, false, 0);
-        double born = dot.Pose().Gap;
-        dot.Shot(.42, false);
-        Check("nasce dentro da ilha e assenta ao lado", born == -35 && dot.Pose() is (8, _, 1));
-        dot.Shot(1, true, DownloadDot.Leave, true);
-        Check("volta inteira para dentro da ilha", dot.Pose().Gap <= -34.9 && dot.Pose().Shown == 0);
+        Check("do outro lado, espelha", Math.Abs(right.X + dot.Body.Right - DownloadDot.Room(35, 8).Width) < .001 && right.Width == dot.Body.Width);
+        dot.Shot(.42, false, 0, 1L << 30, 0);
+        var born = dot.Pose();
+        dot.Shot(.42, false, 0, 1L << 30);
+        Check("nasce dentro da ilha como gota, assenta ao lado e se abre", born is (-35, _, 0, 0) && dot.Pose() is (8, _, 1, 1));
+        dot.Shot(1, true, 0, 1L << 30, DownloadDot.Leave, true);
+        Check("volta inteira para dentro da ilha", dot.Pose().Gap <= -34.9 && dot.Pose().Shown == 0 && dot.Pose().Open == 0);
         dot.Halt(); dot.Forget();
-        dot.Set(.4, false, false, true);
+        dot.Set(.4, 400, 1000, false, false, true);
         double first = dot.Level;
-        dot.Set(null, true, false, true);
+        dot.Set(null, 0, 0, true, false, true);
         Check("o anel mostra o andamento e termina cheio", first == .4 && dot.Level == 1 && dot.Said == "");
-        dot.Set(.1, false, false, true);
+        dot.Set(.1, 100, 1000, false, false, true);
         Check("outro download recomeça do valor dele", dot.Level == .1);
+        double narrow = dot.Wide;
+        bool still = true;
+        foreach (long mb in new[] { 1, 9, 10, 99, 100, 512, 899 }) { dot.Set(mb / 1024d, mb << 20, 1L << 30, false, false, true); if (mb == 1) narrow = dot.Wide; still &= dot.Wide == narrow; }
+        Check("a largura não treme enquanto os números sobem", still);
+        Check("tamanhos curtos", DownloadDot.Amount(1_048_576_000, false) == "1 GB" && DownloadDot.Amount(1L << 30, true) == "1,0 GB" && DownloadDot.Amount(1_288_490_189, false) == "1,2 GB"
+            && DownloadDot.Amount(88_300_000, true) == "84 MB" && DownloadDot.Amount(5_400_000, true) == "5,1 MB" && DownloadDot.Amount(300, true) == "0 KB");
+        var ring = new Rect(0, 0, 110, 30);
+        bool whole = true;
+        for (double at = 0; at < 1; at += .05)
+            for (double part = .01; part < 1; part += .07)
+            {
+                var piece = PathGeometry.CreateFromGeometry(DownloadDot.Arc(ring, at, part)).Clone();
+                foreach (var figure in piece.Figures) figure.IsFilled = true;      // a medida ignora traços sem preenchimento
+                double length = 0;
+                var flat = piece.GetFlattenedPathGeometry(.001, ToleranceType.Absolute);
+                foreach (var figure in flat.Figures)
+                {
+                    var from = figure.StartPoint;
+                    foreach (var segment in figure.Segments) foreach (var to in segment is PolyLineSegment many ? (IEnumerable<Point>)many.Points : new[] { ((LineSegment)segment).Point }) { length += (to - from).Length; from = to; }
+                }
+                bool same = Math.Abs(length - part * (160 + 30 * Math.PI)) < .5 && Rect.Inflate(ring, .05, .05).Contains(flat.Bounds);
+                if (!same && whole) Console.WriteLine($"  borda {at:0.00} + {part:0.00}: {length:0.00} de {part * (160 + 30 * Math.PI):0.00}, {flat.Bounds}");
+                whole &= same;
+            }
+        Check("a borda anda na medida certa em volta da cápsula", whole);
         dot.Halt();
     }
 
