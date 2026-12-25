@@ -579,15 +579,35 @@ public static class K
 }
 
 /// <summary>
-/// Rolagem suave: cada giro da roda soma ao alvo acumulado (girar rápido anda mais) e a posição o persegue
-/// com suavização exponencial a cada frame — sem reiniciar animações.
+/// Rolagem suave: cada giro da roda soma ao alvo acumulado (girar rápido anda mais) e a posição o persegue como uma
+/// mola sem balanço, que sai macia e chega macia, sem reiniciar animações.
 /// </summary>
 public static class SmoothScroll
 {
-    const double PixelsPerDelta = 1.9;   // 120 de delta ≈ 228 px por "clique"
-    const double Smoothing = 15;         // maior = mais responsivo
+    const double Pull = 17;              // força da mola das páginas: maior = mais responsivo
+    const double PagesAhead = 2;         // girar rápido adianta no máximo estas alturas de tela
     const double StepSmoothing = 11;     // lista de itens: chega mais macio
     const double StepsAhead = 3;         // lista de itens: girar rápido adianta no máximo isto, sem disparar até o fim
+
+    /// <summary>
+    /// DIPs por clique da roda numa página desta altura: menos de metade do que está à vista, para o que se lia continuar na
+    /// tela. A ilha é baixa: um passo fixo pulava a página inteira.
+    /// </summary>
+    internal static double PageStep(double view) => Math.Clamp(view * .42, 40, 110);
+
+    /// <summary>Para onde a página vai depois de um giro: soma ao que falta andar, com teto.</summary>
+    internal static double NextPage(double target, double pos, double delta, double view, double room)
+    {
+        double step = PageStep(view), most = Math.Max(PagesAhead * view, Math.Abs(delta) / 120 * step);
+        return Math.Clamp(Math.Clamp(target - delta / 120 * step, pos - most, pos + most), 0, Math.Max(0, room));
+    }
+
+    /// <summary>Um quadro da mola criticamente amortecida: a conta exata, igual em 60 ou 240 Hz.</summary>
+    internal static (double Pos, double Speed) Ease(double pos, double speed, double target, double dt)
+    {
+        double away = pos - target, push = (speed + Pull * away) * dt, fade = Math.Exp(-Pull * dt);
+        return (target + (away + push) * fade, (speed - Pull * push) * fade);
+    }
 
     /// <summary>Para onde a lista de itens vai depois de um giro: soma ao que falta andar, com teto.</summary>
     internal static double Next(double target, double pos, double delta, double step, double room)
@@ -601,43 +621,44 @@ public static class SmoothScroll
     {
         readonly ScrollViewer _sv;
         readonly double _step;
-        double _target, _pos;
+        readonly bool _sideways;
+        double _target, _pos, _speed;
         bool _moving;
 
-        public Sink(ScrollViewer sv, double step) { _sv = sv; _step = step; }
+        public Sink(ScrollViewer sv, double step, bool sideways) { _sv = sv; _step = step; _sideways = sideways; }
+
+        double Offset => _sideways ? _sv.HorizontalOffset : _sv.VerticalOffset;
+        double View => _sideways ? _sv.ViewportWidth : _sv.ViewportHeight;
+        public double Room => _sideways ? _sv.ScrollableWidth : _sv.ScrollableHeight;
+        void Go(double to) { if (_sideways) _sv.ScrollToHorizontalOffset(to); else _sv.ScrollToVerticalOffset(to); }
 
         public void Wheel(double delta)
         {
-            // Item a item, o giro soma ao que ainda falta; parada, ou levada a outro lugar (teclado, item ativo), recomeça dali.
-            if (_step <= 0 || !_moving || Math.Abs(_sv.VerticalOffset - _pos) > 1) Home();
-            if (_step <= 0) { Add(delta * PixelsPerDelta); return; }
-            _target = Next(_target, _pos, delta, _step, _sv.ScrollableHeight);
+            // O giro soma ao que ainda falta; parada, ou levada a outro lugar (teclado, item ativo), recomeça dali.
+            if (!_moving || Math.Abs(Offset - _pos) > 1) Home();
+            _target = _step > 0 ? Next(_target, _pos, delta, _step, Room) : NextPage(_target, _pos, delta, View, Room);
             _moving = true;
             MotionHost.Attach(this);
         }
 
         public void Rest() { _moving = false; MotionHost.Detach(this); }
 
-        public void Home() { _pos = _sv.VerticalOffset; _target = _pos; }
-
-        public void Add(double delta)
-        {
-            _target = Math.Clamp(_target - delta, 0, _sv.ScrollableHeight);
-            MotionHost.Attach(this);
-        }
+        void Home() { _pos = _target = Offset; _speed = 0; }
 
         public bool Step(double dt)
         {
-            _target = Math.Clamp(_target, 0, _sv.ScrollableHeight);
-            _pos += (_target - _pos) * (1 - Math.Exp(-dt * (_step > 0 ? StepSmoothing : Smoothing)));
-            if (Math.Abs(_target - _pos) < 0.35)
+            _target = Math.Clamp(_target, 0, Room);
+            if (_step > 0) _pos += (_target - _pos) * (1 - Math.Exp(-dt * StepSmoothing));
+            else (_pos, _speed) = Ease(_pos, _speed, _target, dt);
+            if (Math.Abs(_target - _pos) < 0.35 && Math.Abs(_speed) < 12)
             {
                 _pos = _target;
+                _speed = 0;
                 _moving = false;
-                _sv.ScrollToVerticalOffset(_pos);
+                Go(_pos);
                 return false;
             }
-            _sv.ScrollToVerticalOffset(_pos);
+            Go(_pos);
             return true;
         }
     }
@@ -649,11 +670,16 @@ public static class SmoothScroll
         // O conteúdo de um ScrollViewer continua sendo desenhado FORA da viewport: ao rolar, os pés dos cartões
         // apareciam por cima do cabeçalho da página e na borda da ilha. O recorte prende o conteúdo à área visível.
         sv.ClipToBounds = true;
-        var sink = new Sink(sv, step);
+        return Attach(sv, step);
+    }
 
+    /// <summary>A mesma roda macia numa rolagem que já existe, para baixo ou para os lados.</summary>
+    public static ScrollViewer Attach(ScrollViewer sv, double step = 0, bool sideways = false)
+    {
+        var sink = new Sink(sv, step, sideways);
         sv.PreviewMouseWheel += (_, e) =>
         {
-            if (sv.ScrollableHeight <= 0.5) return;       // nada para rolar: deixa o evento seguir
+            if (sink.Room <= 0.5) return;       // nada para rolar: deixa o evento seguir
             e.Handled = true;
             sink.Wheel(e.Delta);
         };
@@ -1121,6 +1147,7 @@ public sealed class Dropdown : Border
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             MaxHeight = 236, Content = _rows
         };
+        SmoothScroll.Attach(scroll);
         _panel = new Border
         {
             Background = K.CardStrong, BorderBrush = K.StrokeHi, BorderThickness = new Thickness(1),

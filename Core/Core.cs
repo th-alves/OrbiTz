@@ -1054,6 +1054,8 @@ public class InboxItem
     public string Reply { get; set; } = "";
     /// <summary>A foto de quem escreveu, que chega depois do aviso; null (ou resultado null) = o balão fica com as iniciais.</summary>
     public Task<ImageSource?>? Photo { get; set; }
+    /// <summary>O ícone do aplicativo que avisou; null (ou resultado null) = o símbolo da ilha para a origem.</summary>
+    public Task<ImageSource?>? Icon { get; set; }
     /// <summary>Aviso de exemplo: responder a ele não envia nada.</summary>
     public bool Sample { get; set; }
 }
@@ -1097,13 +1099,13 @@ public static class Hub
         HeldChanged?.Invoke();
     }
 
-    public static void Notify(string source, string title, string text, bool important = false, bool banner = true, bool bypassDnd = false, string reply = "", Task<ImageSource?>? photo = null)
+    public static void Notify(string source, string title, string text, bool important = false, bool banner = true, bool bypassDnd = false, string reply = "", Task<ImageSource?>? photo = null, Task<ImageSource?>? icon = null)
     {
         try
         {
             Application.Current.Dispatcher.Invoke(() =>
             {
-                var it = new InboxItem { Source = source, Title = title, Text = text, Important = important, Reply = reply, Photo = photo, Action = source == "Atualização" && (title.StartsWith("Nova versão", StringComparison.Ordinal) || title.StartsWith("Voltando", StringComparison.Ordinal)) ? "update" : "" };
+                var it = new InboxItem { Source = source, Title = title, Text = text, Important = important, Reply = reply, Photo = photo, Icon = icon, Action = source == "Atualização" && (title.StartsWith("Nova versão", StringComparison.Ordinal) || title.StartsWith("Voltando", StringComparison.Ordinal)) ? "update" : "" };
                 Inbox.Insert(0, it);
                 while (Inbox.Count > 200) Inbox.RemoveAt(Inbox.Count - 1);
                 if (!banner || !Settings.Current.BannerEnabled) return;

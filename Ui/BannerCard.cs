@@ -210,7 +210,10 @@ internal sealed class BannerCard : Grid, IFrameSink
     {
         Swap(false);
         Talk(it.Reply.Length > 0);
-        _ink = BannerInk.For(Replies ? ChatCard.Green : Tone(it.Source, it.Important));
+        var brand = Brand.Match(it.Source);
+        void Put(ImageSource image) { _badge.Background = K.CardStrong; _badge.Child = AppLogo.Picture(image, 32); }
+        var icon = AppLogo.Show(_badge, brand == null ? it.Icon : null, Put);
+        _ink = BannerInk.For(Replies ? ChatCard.Green : AppLogo.Tone(icon) ?? Tone(it.Source, it.Important));
         _source.Text = it.Source;
         _source.Foreground = _ink.Label;
         _title.Text = it.Title;
@@ -220,8 +223,8 @@ internal sealed class BannerCard : Grid, IFrameSink
         Height = Tall = it.Action == "orb" && Width > 0 ? Fit(it.Text) : High;
         _source.Visibility = it.Source.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         _text.Visibility = it.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        var brand = Brand.Match(it.Source);
-        if (brand != null)
+        if (icon != null) Put(icon);
+        else if (brand != null)
         {
             var (bg, fg) = Brand.Colors(brand);
             _badge.Background = bg;

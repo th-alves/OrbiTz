@@ -59,6 +59,12 @@ static class Demo
         Mail("Slack", "Marina Costa", "Subi a versão nova do layout, dá uma olhada quando puder?", 12);
         Mail("Slack", "Canal produto", "Reunião movida para as 16h.", 38);
         Mail("Agenda", "Reunião de equipe em 10 min", "Sala 2, 14:30 às 15:30.", 55);
+        // --apps: avisos com o ícone de aplicativos instalados neste computador.
+        if (Environment.GetCommandLineArgs().Contains("--apps"))
+        {
+            Hub.Inbox.Clear();
+            foreach (var one in AppNotices()) { one.Time = now.AddMinutes(-3 * Hub.Inbox.Count); Hub.Inbox.Add(one); }
+        }
 
         Svc.Tasks.Add("Revisar proposta do cliente", 0, TaskRepeat.None, now.Date.AddHours(17));
         Svc.Tasks.Add("Enviar relatório semanal", 1, TaskRepeat.Weekly, now.Date.AddDays(1).AddHours(9));
@@ -74,6 +80,19 @@ static class Demo
         Svc.Clipboard.Items.Add(new ClipItem { Kind = ClipKind.Files, Text = @"C:\Exemplos\Orçamento.xlsx", Time = now.AddMinutes(-6) });
         Svc.Clipboard.Items.Add(new ClipItem { Text = "https://github.com/th-alves/TzOrbity", Time = now.AddMinutes(-9) });
     }
+
+    /// <summary>Avisos de exemplo de aplicativos comuns. O ícone vem do que está instalado; sem o aplicativo, fica o símbolo da ilha.</summary>
+    public static List<InboxItem> AppNotices() => new (string App, string Id, string Title, string Text)[]
+    {
+        ("Ferramenta de Captura", "Microsoft.ScreenSketch_8wekyb3d8bbwe!App", "Captura salva", "A imagem está na área de transferência."),
+        ("WhatsApp", WhatsApp.AppId, "Marina Costa", "Subi a versão nova do layout."),
+        ("NVIDIA App", "com.nvidia.nvapp", "Driver novo disponível", "Pronto para instalar."),
+        ("Discord", "com.squirrel.Discord.Discord", "Canal produto", "Reunião movida para as 16h."),
+        ("Claude", "Claude_pzs8sxrjxfjjc!Claude", "Tarefa concluída", "Resposta pronta."),
+        ("Windows Update", "Windows.SystemToast.WindowsUpdate.MoNotification2", "Reinicialização necessária", "Escolha um horário."),
+        ("Spotify", "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Lista nova", "Feita para você."),
+        ("Programa sem ícone", "Exemplo.Nenhum", "Aviso", "Fica o sino.")
+    }.Select(a => new InboxItem { Source = a.App, Title = a.Title, Text = a.Text, Icon = Task.FromResult(AppLogo.Find(a.Id)) }).ToList();
 
     static readonly InboxItem[] Notices =
     {

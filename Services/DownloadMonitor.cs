@@ -3,9 +3,9 @@ namespace TzOrbity;
 /// <summary>
 /// Acompanha downloads em andamento na pasta configurada (Chrome/Edge/Brave: .crdownload · Firefox: .part · Opera: .opdownload).
 ///
-/// IMPORTANTE (honestidade dos dados): o navegador NÃO diz à pasta qual será o tamanho final do arquivo, então o app não tem
-/// como calcular uma porcentagem real. O que dá para medir de verdade é o quanto já foi baixado e a velocidade — é isso que
-/// a ilha mostra, com uma barra "em andamento" (indeterminada). A barra só enche até o fim quando o arquivo realmente termina.
+/// IMPORTANTE (honestidade dos dados): a pasta não diz qual será o tamanho final do arquivo. Quem sabe é o navegador, e
+/// <see cref="DownloadSize"/> pergunta a ele. Sem essa resposta não há porcentagem, e a ilha mostra só que está em andamento.
+/// O fim só aparece quando o arquivo realmente termina.
 /// </summary>
 public sealed class DownloadMonitor
 {
@@ -21,6 +21,8 @@ public sealed class DownloadMonitor
         public long Ts;                 // Stopwatch do último cálculo
         public double Speed;            // bytes/s (suavizada)
         public DateTime FirstSeen, LastGrowth;
+        public long? Total;             // tamanho final, dito pelo navegador
+        public int Asked;
     }
 
     readonly Dictionary<string, Entry> _e = new(StringComparer.OrdinalIgnoreCase);
@@ -41,6 +43,11 @@ public sealed class DownloadMonitor
     public int Count { get; private set; }
     public long TotalBytes { get; private set; }
     public double TotalSpeed { get; private set; }
+    /// <summary>Tamanho final de tudo o que está baixando; null = falta o de algum.</summary>
+    public long? Expected { get; private set; }
+    /// <summary>Quanto já baixou (0 a 1); null = não dá para saber. Enquanto o arquivo não termina, não passa de 99%.</summary>
+    public double? Progress => Expected is > 0 and var all ? Math.Min(.99, TotalBytes / (double)all) : null;
+    internal Func<string, long?> SizeOf { get; set; } = DownloadSize.Of;
     public string FirstName { get; private set; } = "";
     /// <summary>Momento em que o último download terminou (para a barra "encher" e sumir).</summary>
     public DateTime FinishedAt { get; private set; } = DateTime.MinValue;
@@ -116,7 +123,15 @@ public sealed class DownloadMonitor
     {
         try
         {
-            var found = await Task.Run(() =>
+            // O navegador anota o tamanho segundos depois de criar o arquivo: insiste no começo e, sem resposta, de vez em quando.
+            var ask = _e.Values.Where(e => e.Total == null && (e.Asked++ < 12 || e.Asked % 15 == 0)).Select(e => e.Path).ToList();
+            var (found, sizes) = await Task.Run(() =>
+            {
+                var totals = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+                foreach (string one in ask) if (SizeOf(one) is { } size) totals[one] = size;
+                return (List(dir), totals);
+            });
+            static List<(string path, long len)> List(string dir)
             {
                 var files = new List<(string path, long len)>();
                 if (!Directory.Exists(dir)) return files;
@@ -127,10 +142,11 @@ public sealed class DownloadMonitor
                     catch (FileNotFoundException) { } // renomeado durante a varredura
                 }
                 return files;
-            });
+            }
             if (!_stopped && generation == Generation)
             {
                 _failedScans = 0;
+                ApplyTotals(sizes);
                 ApplySnapshot(generation, found, DateTime.UtcNow, Stopwatch.GetTimestamp());
             }
         }
@@ -148,6 +164,11 @@ public sealed class DownloadMonitor
             // Uma varredura antiga nunca publica dados da pasta anterior nem repõe um temporário renomeado.
             if (!_stopped && generation != Generation && _t.IsEnabled) Scan();
         }
+    }
+
+    internal void ApplyTotals(IReadOnlyDictionary<string, long> totals)
+    {
+        foreach (var (path, total) in totals) if (_e.TryGetValue(path, out var e)) e.Total = total;
     }
 
     internal bool ApplySnapshot(int generation, IReadOnlyList<(string path, long len)> found, DateTime now, long ticks)
@@ -226,14 +247,18 @@ public sealed class DownloadMonitor
         long oldBytes = TotalBytes;
         double oldSpeed = TotalSpeed;
         string oldName = FirstName;
+        long? oldExpected = Expected;
         DateTime oldFinished = FinishedAt;
         Count = active.Count;
         TotalBytes = active.Sum(x => x.Size);
         TotalSpeed = active.Sum(x => x.Speed);
+        // Um tamanho menor que o que já chegou está errado (outro download com o mesmo nome): melhor não dizer nada.
+        if (Count > 0) Expected = active.All(x => x.Total >= x.Size) ? active.Sum(x => x.Total) : null;
+        else if (!completed && now - FinishedAt >= TimeSpan.FromSeconds(1.8)) Expected = null;
         FirstName = active.Count > 0 ? Path.GetFileNameWithoutExtension(active[0].Path) : "";
         if (Count > 0 || (now - FinishedAt).TotalSeconds >= 1.8) FinishedAt = DateTime.MinValue;
         if (completed && Count == 0) FinishedAt = now;
-        if (Count != oldCount || TotalBytes != oldBytes || TotalSpeed != oldSpeed || FirstName != oldName || FinishedAt != oldFinished)
+        if (Count != oldCount || TotalBytes != oldBytes || TotalSpeed != oldSpeed || FirstName != oldName || Expected != oldExpected || FinishedAt != oldFinished)
             Changed?.Invoke();
     }
 
@@ -242,6 +267,7 @@ public sealed class DownloadMonitor
         _t.Stop();
         _e.Clear(); _removed.Clear(); _finals.Clear();
         _idleScans = _failedScans = 0;
+        Expected = null;
         Publish(DateTime.UtcNow, completed: false);
         if (FinishedAt != DateTime.MinValue) { FinishedAt = DateTime.MinValue; Changed?.Invoke(); }
     }

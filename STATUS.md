@@ -1121,3 +1121,20 @@ As opções estavam espalhadas (som em Aparência, letras em Privacidade, Mirror
 - ✅ **Sem atrasar o aviso:** o balão abre na hora e a foto aparece quando chega. Sem foto, com o conteúdo oculto, ou se o Windows mudar o formato do banco, ficam as iniciais.
 - ✅ **Verificado:** testes, `balao-foto.png`, um aviso próprio (mesmo número no leitor e no banco) e dois endereços reais de foto do WhatsApp, que responderam.
 - ⚠️ **Não verificado:** uma mensagem real chegando com a ilha nova aberta, nem a foto em grupos.
+
+## Etapa 128 — Ícone de cada aplicativo e rolagem mais suave (4.12.0)
+
+- ✅ **Ícones (`Services/AppLogo.cs`):** pelo identificador do aviso, procura no menu Iniciar, no registro (`AppUserModelId`), na cópia que o Windows faz do ícone da bandeja e no logotipo do pacote. Sem nenhum, fica o sino. Marcas de IA seguem com o desenho da ilha.
+- ✅ **Balão:** nasce com o ícone (espera até 0,3 s por ele) e com a luz na cor dele.
+- ✅ **Rolagem (`SmoothScroll`):** um clique andava 228 px, mais que a altura da lista (~190). Agora anda 42% do que está à vista, até 110, com mola sem balanço. Vale para todas as páginas, a janela de Configurações, os seletores e as fileiras que rolam para os lados.
+- ✅ **Bordas (`SoftScroll`):** a faixa caiu de 32 para 18 px, com menos desfoque.
+- ✅ **Verificado:** testes, `balao-apps.png`, a página Notificações com `--demo --apps` e `--sections` na tela (ritmo dos quadros).
+
+## Etapa 129 — Mini ilha do download (4.12.0)
+
+- ✅ **Mini ilha (`Ui/DownloadMini.cs`, `Ui/IslandWindow.Download.cs`):** uma bolinha ao lado da pílula, com a porcentagem no meio e o progresso na borda. Descola da ilha esticando, termina verde e volta para dentro. A barra e os textos de download saíram da pílula: música e timer ficam como estão.
+- ✅ **Porcentagem de verdade (`Services/DownloadSize.cs`):** o total vem da anotação do próprio navegador. Sem ele, a mini ilha mostra uma seta e uma luz girando.
+- ✅ **Aviso "Novo download":** espera a mini ilha mostrar que terminou.
+- ✅ **Mouse:** tamanho e velocidade ao passar; o clique abre a pasta.
+- ✅ **Verificado:** testes, `--download` (folhas) e `--download --live` (arquivo simulado na tela, 10 ms por quadro); o total foi lido de downloads reais no Chrome e no Zen, em perfis de teste.
+- ⚠️ **Não verificado:** Edge, Brave, Vivaldi, Opera e Firefox, que usam os mesmos formatos; dois monitores com escalas diferentes.

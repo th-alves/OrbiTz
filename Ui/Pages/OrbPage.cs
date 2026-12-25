@@ -265,8 +265,7 @@ public sealed class OrbPage : PageBase
     static ScrollViewer Sideways(UIElement content)
     {
         var row = new ScrollViewer { Content = content, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
-        row.PreviewMouseWheel += (_, e) => { if (row.ScrollableWidth < 1) return; e.Handled = true; row.ScrollToHorizontalOffset(row.HorizontalOffset - e.Delta / 2.0); };
-        return row;
+        return SmoothScroll.Attach(row, sideways: true);
     }
 
     void Greet()

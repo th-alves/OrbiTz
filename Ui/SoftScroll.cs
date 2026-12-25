@@ -7,9 +7,9 @@ namespace TzOrbity;
 /// </summary>
 sealed class SoftScroll : ScrollViewer
 {
-    const double Reach = 32;        // altura da faixa
-    const double Ramp = 20;         // a faixa aparece ao longo dos primeiros DIPs de rolagem, sem surgir de repente
-    const double Blur = 7;
+    const double Reach = 18;        // altura da faixa: só amacia o corte, sem esconder uma linha de texto
+    const double Ramp = 14;         // a faixa aparece ao longo dos primeiros DIPs de rolagem, sem surgir de repente
+    const double Blur = 4;
 
     /// <summary>Desenho que não recebe clique: o botão embaixo da faixa continua valendo.</summary>
     sealed class Quiet : DrawingVisual
@@ -85,7 +85,7 @@ sealed class SoftScroll : ScrollViewer
     }
 
     /// <summary>Altura da faixa: menor em lista baixa e quando quase tudo já cabe.</summary>
-    internal static double Band(double room, double height) => Math.Min(Reach, Math.Min(height * .2, 14 + room));
+    internal static double Band(double room, double height) => Math.Min(Reach, Math.Min(height * .12, 8 + room * .6));
 
     /// <summary>Desliga as faixas para medir o custo delas (--sections).</summary>
     internal static bool Plain;

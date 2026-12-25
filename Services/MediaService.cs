@@ -63,6 +63,14 @@ public sealed class MediaService
     public static bool Suppressed { get; set; }
     public bool ShowInPill => !Suppressed && HasSession && Playing && (Title.Length > 0 || App.Length > 0);
 
+    /// <summary>Prévias: uma faixa tocando, sem depender do que toca no computador.</summary>
+    internal void Fixture(string title, BitmapImage? cover)
+    {
+        HasSession = Playing = title.Length > 0;
+        Title = title; Cover = cover;
+        Changed?.Invoke();
+    }
+
     public MediaService() => Health.Track("media", "Mídia (SMTC)",
         enabled: () => !Suppressed && !_stopped, broken: Broken, restart: () => StartAsync());
 

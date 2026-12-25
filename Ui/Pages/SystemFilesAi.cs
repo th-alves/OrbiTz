@@ -285,7 +285,7 @@ public sealed class SystemPage : PollingPage, ICardPage
         g3.Children.Add(FK.Header(Ico.Make("headphones", 13, K.Faint, 1.8), "Dispositivos"));
         // uma fileira só, rolando para o lado com a roda do mouse quando há muitos aparelhos
         var sc = new ScrollViewer { Content = _devices, HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalAlignment = VerticalAlignment.Center };
-        sc.PreviewMouseWheel += (_, e) => { if (sc.ScrollableWidth <= 0) return; sc.ScrollToHorizontalOffset(sc.HorizontalOffset - e.Delta * 0.5); e.Handled = true; };
+        SmoothScroll.Attach(sc, sideways: true);
         // Degradê desenhado por cima (nunca OpacityMask, que apaga o ClearType dos nomes).
         var shadeL = new Border { Width = 22, HorizontalAlignment = HorizontalAlignment.Left, Background = ShadeLeft, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
         var shadeR = new Border { Width = 22, HorizontalAlignment = HorizontalAlignment.Right, Background = ShadeRight, IsHitTestVisible = false, Visibility = Visibility.Collapsed };

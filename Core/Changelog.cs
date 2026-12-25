@@ -25,6 +25,25 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
+        new("4.12.0", new(2026, 12, 25), "O download na sua própria mini ilha", new[]
+        {
+            "O download aparece numa mini ilha ao lado, com a porcentagem no meio e o progresso na borda.",
+            "O balão e a página Notificações mostram o ícone de verdade de cada aplicativo.",
+            "A luz do balão acompanha a cor do ícone."
+        }, new[]
+        {
+            "A rolagem anda menos a cada giro da roda e não pula mais conteúdo.",
+            "As bordas que somem ao rolar cobrem bem menos texto."
+        })
+        {
+            Lead = "Quanto falta para baixar, de relance, mesmo com música tocando.",
+            Highlights = new Highlight[]
+            {
+                new("download", "sky", "Uma mini ilha para downloads", "A porcentagem fica ao lado da ilha. O clique abre a pasta.", "recolhida/Download em andamento", "Ver a opção"),
+                new("bell", "accent", "Cada aviso com seu ícone", "O balão mostra o aplicativo que chamou, com a luz na cor dele."),
+                new("sparkle", "violet", "Rolagem mais suave", "A roda anda menos a cada giro e nada passa sem ser visto.")
+            }
+        },
         new("4.11.0", new(2026, 12, 25), "A foto de quem escreveu", new[]
         {
             "A mensagem do WhatsApp chega com a foto da pessoa. Sem foto, ficam as iniciais."

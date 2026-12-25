@@ -4,7 +4,7 @@ using Windows.UI.Notifications.Management;
 namespace TzOrbity;
 
 /// <summary>Um aviso do Windows. O conteúdo só é aberto quando o aviso é novo.</summary>
-internal sealed record WindowsNotice(uint Id, Func<(string AppId, string App, IReadOnlyList<string> Texts)> Open);
+internal sealed record WindowsNotice(uint Id, Func<(string AppId, string App, IReadOnlyList<string> Texts)> Open, Func<byte[]?>? Logo = null);
 
 /// <summary>O que o Windows responde sobre os avisos, separado para o runner responder no lugar dele.</summary>
 internal sealed class WindowsNoticeSource
@@ -23,7 +23,23 @@ internal sealed class WindowsNoticeSource
             var app = n.AppInfo;
             var texts = n.Notification?.Visual?.GetBinding(KnownNotificationBindings.ToastGeneric)?.GetTextElements();
             return (app?.AppUserModelId ?? "", app?.DisplayInfo?.DisplayName ?? "Windows", texts?.Select(t => t.Text).ToList() ?? new List<string>());
-        })).ToList();
+        }, () => LogoOf(n))).ToList();
+
+    /// <summary>O logotipo do pacote. Chamado fora da interface: a espera não trava nada.</summary>
+    static byte[]? LogoOf(UserNotification n)
+    {
+        if (n.AppInfo?.DisplayInfo?.GetLogo(new Windows.Foundation.Size(64, 64)) is not { } logo) return null;
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        using var source = logo.OpenReadAsync().AsTask(stop.Token).GetAwaiter().GetResult();
+        if (source.Size is 0 or > 1 << 20) return null;
+        using var stream = source.AsStreamForRead();
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        return copy.ToArray();
+    }
+
+    /// <summary>O ícone do aplicativo que avisou.</summary>
+    public Func<string, Func<byte[]?>?, Task<ImageSource?>> Icon { get; init; } = AppLogo.For;
 
     /// <summary>A foto de quem escreveu no WhatsApp, pelo número do aviso.</summary>
     public Func<uint, Task<ImageSource?>> Photo { get; init; } = ToastPhoto.LoadAsync;
@@ -71,6 +87,8 @@ public sealed class WindowsNotificationService
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
     /// <summary>Com os avisos do Windows desligados, só vale olhar de vez em quando se voltaram (30 s).</summary>
     const int MutedTicks = 20;
+    /// <summary>Quanto um aviso espera pelo ícone do aplicativo (ms).</summary>
+    const int IconWait = 300;
     bool _enabled, _retry, _initialized, _busy;
     int _generation, _ticks;
     CancellationTokenSource? _cycle;
@@ -202,9 +220,16 @@ public sealed class WindowsNotificationService
                 string reply = Settings.Current.ReplyWhatsApp ? WhatsApp.Chat(appId, title) : "";
                 (title, body) = PreviewText(app, title, body, Settings.Current.NotificationPreview);
                 // Marca antes da publicação: mesmo que um assinante falhe, a página já pode ter recebido o item.
+                // O ícone costuma chegar em milésimos: vale esperar um instante para o balão já nascer com ele e com a cor dele.
+                var icon = Source.Icon(appId, n.Logo);
+                if (!icon.IsCompleted)
+                {
+                    await Task.WhenAny(icon, Task.Delay(IconWait, _cycle!.Token));
+                    if (generation != _generation) return;
+                }
                 // Com o conteúdo oculto, a foto diria de quem é a mensagem.
                 var photo = reply.Length > 0 && Settings.Current.NotificationPreview ? Source.Photo(n.Id) : null;
-                PublishOnce(_seen, n.Id, () => Hub.Notify(app, title, body, reply: reply, photo: photo));
+                PublishOnce(_seen, n.Id, () => Hub.Notify(app, title, body, reply: reply, photo: photo, icon: icon));
                 if (generation != _generation) return;
             }
             catch (Exception e) { Log.Write($"Inbox: item inválido ({e.HResult:X8})"); }

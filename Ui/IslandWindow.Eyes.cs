@@ -34,7 +34,7 @@ public sealed partial class IslandWindow
             return;
         }
 
-        // A faixa de download e o HUD podem ocupar temporariamente a pílula.
+        // A faixa da agenda e o HUD podem ocupar temporariamente a pílula.
         if (now >= _ambientUntil) _ambientEye = null;
         EyeMood? mood = low && !last.low ? EyeMood.Sleepy
             : S.WatchDownloads && Svc.Downloads.JustFinished && finished != last.finished ? EyeMood.Happy
@@ -147,7 +147,7 @@ public sealed partial class IslandWindow
 
     bool CanBlink => !RenderOnly && !_introOn && IsVisible && !_asleep && (_st == St.Collapsed || _st == St.Expanded) && ShowTopEyes && !Game.QuietAnimations
         && _phase == Phase.Settled && S.Animate
-        && !_hudT.IsEnabled && _hud.Opacity <= .001 && (_st == St.Expanded || _live is not (Live.Agenda or Live.Download));
+        && !_hudT.IsEnabled && _hud.Opacity <= .001 && (_st == St.Expanded || _live != Live.Agenda);
 
     /// <summary>Trabalho ou jogo em primeiro plano: só pisca, com o dobro do intervalo.</summary>
     bool EyesQuiet => _noExpand || Svc.Focus.Pomo.Running;

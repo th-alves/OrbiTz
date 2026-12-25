@@ -147,9 +147,12 @@ public sealed class FileTrayService
                     if (token.IsCancellationRequested || !Settings.Current.IsOn("clipboard") || !File.Exists(path)) return false;
                     Add(path, true, origin);
                     if (origin == "Downloads") Svc.Downloads.Completed(path, token: token);
-                    Hub.Notify(origin, origin == "Downloads" ? "Novo download" : "Nova captura", System.IO.Path.GetFileName(path));
                     return true;
                 }, DispatcherPriority.Normal, token);
+                // A mini ilha mostra que terminou antes de o aviso abrir por cima dela.
+                if (published && origin == "Downloads" && Settings.Current.ShowDownloadProgress && Svc.Downloads.FinishedAt.AddSeconds(1.4) - DateTime.UtcNow is { Ticks: > 0 } rest)
+                    await Task.Delay(rest, token);
+                if (published) await Ui.InvokeAsync(() => Hub.Notify(origin, origin == "Downloads" ? "Novo download" : "Nova captura", System.IO.Path.GetFileName(path)), DispatcherPriority.Normal, token);
                 if (published) await Task.Delay(5000, token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }

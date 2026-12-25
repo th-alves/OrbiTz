@@ -95,13 +95,21 @@ static class Program
                 return Report();
             }
             // Conferência à mão: espera o aviso "Teste TzOrbity" chegar do Windows de verdade. Não mostra nenhum outro.
+            // Tamanho dito pelo navegador para um temporário de verdade: --download-size <temporário> <pasta de perfis> <chromium|gecko>.
+            if (args is ["--download-size", var temp, var profiles, var family])
+            {
+                var none = Array.Empty<string>();
+                Console.WriteLine(DownloadSize.Of(temp, family == "chromium" ? new[] { profiles } : none, family == "gecko" ? new[] { profiles } : none)?.ToString() ?? "não sei");
+                return 0;
+            }
             if (args is ["--windows-notice"])
             {
                 if (Application.Current == null) _ = new Application();
                 Settings.Current.Modules["inbox"] = Settings.Current.ListenWindowsNotifications = true;
                 var live = new WindowsNotificationService();
                 int banners = 0;
-                Hub.Banner += it => { if (it.Title == "Teste TzOrbity") banners++; };
+                bool drawn = false;
+                Hub.Banner += it => { if (it.Title == "Teste TzOrbity") { banners++; drawn = it.Icon is { IsCompletedSuccessfully: true, Result: not null }; } };
                 live.Start();
                 var frame = new System.Windows.Threading.DispatcherFrame();
                 var until = DateTime.Now.AddSeconds(15);
@@ -110,6 +118,7 @@ static class Program
                 tick.Start();
                 System.Windows.Threading.Dispatcher.PushFrame(frame);
                 Check("um aviso real do Windows chega ao balão", banners == 1 && live.Active, live.Status);
+                Check("e já chega com o ícone do aplicativo", drawn);
                 live.Stop();
                 return Report();
             }
@@ -121,6 +130,7 @@ static class Program
                 WindowsNotificationsWithoutPackage();
                 ReplyTests();
                 ToastPhotoTests();
+                AppLogoTests();
                 return Report();
             }
             if (args is ["--motion"])
@@ -1258,6 +1268,7 @@ static class Program
         WindowsNotificationsWithoutPackage();
         ReplyTests();
         ToastPhotoTests();
+        AppLogoTests();
         MediaPillTests();
         SnakeTests();
         NavAndCoverTests();
@@ -1268,6 +1279,8 @@ static class Program
         RebrandTests();
         FileTrayDetectionTests();
         DownloadMonitorTests();
+        DownloadSizeTests();
+        DownloadMiniTests();
         SettingsMigrationTests();
         SettingsSubscriberTests();
         LoadToolSessionTests();
@@ -2429,6 +2442,7 @@ static class Program
             Exception? broken = null;
             var shown = new List<WindowsNotice>();
             var photos = new List<uint>();
+            var icons = new List<string>();
             var face = Demo.Portrait();
             WindowsNotice Notice(uint id, string app, string name, params string[] texts) => new(id, () => { opened++; return (app, name, texts); });
             service = new WindowsNotificationService
@@ -2438,6 +2452,7 @@ static class Program
                     Allow = _ => Task.FromResult(allowed),
                     Read = _ => broken != null ? Task.FromException<IReadOnlyList<WindowsNotice>>(broken) : Task.FromResult<IReadOnlyList<WindowsNotice>>(shown.ToList()),
                     Muted = () => muted,
+                    Icon = (app, _) => { icons.Add(app); return Task.FromResult<ImageSource?>(face); },
                     Photo = id => { photos.Add(id); return Task.FromResult<ImageSource?>(face); }
                 }
             };
@@ -2458,6 +2473,7 @@ static class Program
             Check("cada aviso novo chega uma vez", Hub.Inbox.Count == inbox + 2 && opened == 2);
             Check("só a mensagem do WhatsApp dá para responder", mine[1] is { Source: "WhatsApp", Title: "Marina Costa", Text: "Oi! Tudo bem?", Reply: "Marina Costa" } && mine[0] is { Source: "Outro", Reply: "" });
             Check("a foto vem só na mensagem do WhatsApp", photos.SequenceEqual(new uint[] { 2 }) && mine[1].Photo?.Result == face && mine[0].Photo == null);
+            Check("cada aviso leva o ícone do aplicativo dele", icons.SequenceEqual(new[] { WhatsApp.AppId, "Outro.App" }) && mine.All(m => m.Icon?.Result == face));
             settings.NotificationPreview = false;
             shown.Add(Notice(4, WhatsApp.AppId, "WhatsApp", "Marina Costa", "Segredo"));
             Poll();
@@ -2511,6 +2527,57 @@ static class Program
             (settings.ListenWindowsNotifications, settings.NotificationPreview, settings.ReplyWhatsApp) = (listen, preview, ask);
             Settings.Ephemeral = ephemeral;
         }
+    }
+
+    static void AppLogoTests()
+    {
+        Console.WriteLine("Avisos: ícone do aplicativo");
+        static byte[] Png(int size, Color ink, byte alpha = 255)
+        {
+            var px = new byte[size * size * 4];
+            for (int i = 0; i < px.Length; i += 4) (px[i], px[i + 1], px[i + 2], px[i + 3]) = (ink.B, ink.G, ink.R, alpha);
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(size, size, 96, 96, PixelFormats.Bgra32, null, px, size * 4)));
+            using var stream = new MemoryStream();
+            png.Save(stream);
+            return stream.ToArray();
+        }
+        var green = Color.FromRgb(0x76, 0xB9, 0x00);
+        var logo = AppLogo.Decode(Png(200, green));
+        Check("ícone grande é reduzido", logo is BitmapSource { PixelWidth: 64, PixelHeight: 64, IsFrozen: true });
+        Check("a luz do balão usa a cor do ícone", AppLogo.Tone(logo) is { } tone && Math.Abs(tone.R - green.R) < 4 && Math.Abs(tone.G - green.G) < 4 && tone.B < 4, AppLogo.Tone(logo)?.ToString());
+        Check("ladrilho cheio ganha cantos redondos; ícone recortado não muda", AppLogo.Square(logo!) && AppLogo.Picture(logo!, 26).Clip != null
+            && !AppLogo.Square(AppLogo.Decode(Png(32, Colors.Transparent, 0))!));
+        Check("ícone branco, cinza ou preto não dá cor", new[] { Colors.White, Colors.Gray, Colors.Black }.All(c => AppLogo.Tone(AppLogo.Decode(Png(32, c))) == null) && AppLogo.Tone(null) == null);
+        string dir = Path.Combine(Path.GetTempPath(), "tz-logo-" + Guid.NewGuid().ToString("N")), file = Path.Combine(dir, "logo.scale-100.png");
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllBytes(file, Png(32, green));
+            Check("acha o arquivo que o aplicativo registrou, com o tamanho no nome", AppLogo.Files(Path.Combine(dir, "logo.png"), "x").SequenceEqual(new[] { file })
+                && AppLogo.Files(new Uri(file).AbsoluteUri, "x").SequenceEqual(new[] { file }));
+            Check("caminho de rede, da web ou estragado não é aberto", new[] { @"\\servidor\pasta\logo.png", "file://servidor/logo.png", "https://exemplo.com/logo.png", "ms-resource://x/logo.png", "C:", "", null }.All(p => !AppLogo.Files(p, "x").Any()));
+        }
+        finally { Directory.Delete(dir, true); }
+        int asked = 0;
+        Check("sem outro caminho, usa o logotipo do pacote", AppLogo.Find("Exemplo.Nenhum." + Guid.NewGuid(), () => { asked++; return Png(32, green); }) != null && asked == 1);
+        Check("sem ícone nenhum, ou com erro, não quebra", AppLogo.Find("Exemplo.Nenhum." + Guid.NewGuid()) == null
+            && AppLogo.Find("Exemplo.Nenhum." + Guid.NewGuid(), () => throw new IOException("teste")) == null && AppLogo.For("").Result == null);
+
+        // A rolagem da ilha.
+        Check("um clique da roda nunca pula o que estava à vista", new[] { 90d, 190, 300, 700 }.All(v => SmoothScroll.PageStep(v) <= v * .45 && SmoothScroll.PageStep(v) >= 37));
+        Check("girar rápido soma, com teto, e as pontas seguram", SmoothScroll.NextPage(0, 0, -120, 190, 900) is var one && Math.Abs(one - SmoothScroll.PageStep(190)) < .01
+            && Math.Abs(SmoothScroll.NextPage(one, 5, -120, 190, 900) - 2 * one) < .01 && SmoothScroll.NextPage(380, 0, -120, 190, 900) == 380
+            && SmoothScroll.NextPage(0, 0, 120, 190, 900) == 0 && SmoothScroll.NextPage(890, 890, -120, 190, 900) == 900);
+        static (double Pos, double Most, double First) Roll(int hz)
+        {
+            double pos = 0, speed = 0, most = 0, first = 0;
+            for (int i = 0; i < hz * .5; i++) { (pos, speed) = SmoothScroll.Ease(pos, speed, 80, 1.0 / hz); most = Math.Max(most, pos); if (i == 0) first = pos; }
+            return (pos, most, first);
+        }
+        var slow = Roll(60); var fast = Roll(240);
+        Check("a página sai macia, não passa do ponto e chega em meio segundo", slow.First < 8 && slow.Most <= 80 && slow.Pos > 79 && Math.Abs(slow.Pos - fast.Pos) < .01, $"{slow} {fast}");
+        Check("a faixa da borda não cobre uma linha de texto", SoftScroll.Band(900, 700) <= 18 && SoftScroll.Band(900, 190) <= 18);
     }
 
     static void ToastPhotoTests()
@@ -2749,14 +2816,13 @@ static class Program
     static void MediaPillTests()
     {
         Console.WriteLine("mídia: pílula e supressão");
-        Check("música e timer ficam na pílula com compromisso e download chegando",
-            IslandWindow.PickLive(true, true, true, true) == IslandWindow.Live.Both
-            && IslandWindow.PickLive(true, true, false, true) == IslandWindow.Live.Media
-            && IslandWindow.PickLive(true, false, true, true) == IslandWindow.Live.Timer);
-        Check("compromisso e download usam a pílula quando ela está livre",
-            IslandWindow.PickLive(true, false, false, true) == IslandWindow.Live.Agenda
-            && IslandWindow.PickLive(false, false, false, true) == IslandWindow.Live.Download
-            && IslandWindow.PickLive(false, false, false, false) == IslandWindow.Live.None);
+        Check("música e timer ficam na pílula com compromisso chegando",
+            IslandWindow.PickLive(true, true, true) == IslandWindow.Live.Both
+            && IslandWindow.PickLive(true, true, false) == IslandWindow.Live.Media
+            && IslandWindow.PickLive(true, false, true) == IslandWindow.Live.Timer);
+        Check("compromisso usa a pílula quando ela está livre",
+            IslandWindow.PickLive(true, false, false) == IslandWindow.Live.Agenda
+            && IslandWindow.PickLive(false, false, false) == IslandWindow.Live.None);
         Check("timeline sem sessão retorna posição e duração zero", MediaService.ReadTimeline(null, true) == (0.0, 0.0, false));
         var now = DateTime.Now;
         var timeout = TimeSpan.FromSeconds(30);
@@ -4227,6 +4293,130 @@ static class Program
             Check("desativar progresso ignora scans e conclusão", !Scan(63, (a, 500)) && !monitor.ApplyCompletion(first, a, At(63)));
         }
         finally { monitor.Stop(); }
+    }
+
+    static void DownloadSizeTests()
+    {
+        Console.WriteLine("downloads: tamanho dito pelo navegador");
+        const string temp = @"C:\Baixados\Não confirmado 217923.crdownload", part = @"C:\Baixados\video.bz-l8w1B.mp4.part";
+        static byte[] Utf(string s) => System.Text.Encoding.UTF8.GetBytes(s);
+        string json = JsonSerializer.Serialize(new { list = new object[]
+        {
+            new { source = "x", target = "C:\\outro.zip", totalBytes = 5 },
+            new { target = new { path = @"C:\Baixados\video.mp4", partFilePath = part }, totalBytes = 6_000_000L },
+            new { target = new { path = @"C:\Baixados\sem.zip", partFilePath = @"C:\Baixados\sem.part" } }
+        } });
+        Check("Firefox: acha o total do arquivo temporário", DownloadSize.FromJson(Utf(json), part) == 6_000_000);
+        Check("Firefox: outro arquivo ou sem tamanho não recebe número",
+            DownloadSize.FromJson(Utf(json), @"C:\Baixados\outro.part") == null && DownloadSize.FromJson(Utf(json), @"C:\Baixados\sem.part") == null
+            && DownloadSize.FromJson(Utf("[]"), part) == null);
+
+        // Um registro como o do Chrome: protobuf dentro de um lote do LevelDB, em blocos de 32 KB.
+        static byte[] Varint(ulong v) { var o = new List<byte>(); do { byte b = (byte)(v & 127); v >>= 7; o.Add(v > 0 ? (byte)(b | 128) : b); } while (v > 0); return o.ToArray(); }
+        static byte[] Join(params byte[][] parts) => parts.SelectMany(p => p).ToArray();
+        static byte[] Bytes(byte[] data) => Join(Varint((ulong)data.Length), data);
+        static byte[] Message(int field, byte[] data) => Join(Varint((ulong)(field << 3 | 2)), Bytes(data));
+        static byte[] Number(int field, ulong value) => Join(Varint((ulong)(field << 3)), Varint(value));
+        static byte[] PathData(string p) => Join(BitConverter.GetBytes(4 + p.Length * 2), BitConverter.GetBytes(p.Length), System.Text.Encoding.Unicode.GetBytes(p));
+        static byte[] Batch(string path, ulong total, int filler = 0)
+        {
+            var now = Join(Message(1, new byte[filler]), Number(6, 0), Number(10, total), Message(13, PathData(path)), Number(15, 100));
+            return Join(new byte[12], new byte[] { 1 }, Bytes(Utf("21_download,guid")), Bytes(Message(1, Join(Message(1, Utf("guid")), Message(4, now)))));
+        }
+        static byte[] Log(params byte[][] batches)
+        {
+            var o = new MemoryStream();
+            foreach (var batch in batches)
+                for (int at = 0; at < batch.Length;)
+                {
+                    int left = 32768 - (int)(o.Length % 32768);
+                    if (left < 7) { o.Write(new byte[left]); continue; }
+                    int size = Math.Min(left - 7, batch.Length - at);
+                    bool first = at == 0, last = at + size == batch.Length;
+                    o.Write(new byte[] { 0, 0, 0, 0, (byte)size, (byte)(size >> 8), (byte)(first ? last ? 1 : 2 : last ? 4 : 3) });
+                    o.Write(batch, at, size); at += size;
+                }
+            return o.ToArray();
+        }
+        var one = Log(Batch(@"C:\Baixados\outro.crdownload", 9), Batch(temp, 6_000_000));
+        Check("Chrome: acha o total do arquivo temporário", DownloadSize.FromLog(one, temp) == 6_000_000 && DownloadSize.FromLog(one, @"C:\Baixados\nada.crdownload") == null);
+        Check("Chrome: vale a última anotação", DownloadSize.FromLog(Log(Batch(temp, 10), Batch(temp, 20)), temp) == 20);
+        Check("Chrome: anotação partida entre blocos", DownloadSize.FromLog(Log(Batch(temp, 6_000_000, 70_000)), temp) == 6_000_000);
+        Check("Chrome: tamanho desconhecido fica sem número", DownloadSize.FromLog(Log(Batch(temp, 0)), temp) == null);
+        bool calm = true;
+        var dice = new Random(7);
+        for (int i = 0; i < 400; i++)
+        {
+            var broken = one[..dice.Next(one.Length + 1)];
+            for (int k = 0; k < 4 && broken.Length > 0; k++) broken[dice.Next(broken.Length)] = (byte)dice.Next(256);
+            try { DownloadSize.FromLog(broken, temp); } catch (Exception e) { calm = false; Console.WriteLine("  " + e.GetType().Name); break; }
+        }
+        Check("Chrome: arquivo cortado ou estragado não derruba a leitura", calm);
+
+        string root = TempDir(), profile = Path.Combine(root, "Default");
+        Directory.CreateDirectory(Path.Combine(profile, "shared_proto_db"));
+        File.WriteAllBytes(Path.Combine(profile, "shared_proto_db", "000006.log"), one);
+        File.WriteAllText(Path.Combine(profile, "downloads.json"), json);
+        Check("procura o temporário nos perfis certos", DownloadSize.Of(temp, new[] { root }, Array.Empty<string>()) == 6_000_000
+            && DownloadSize.Of(part, Array.Empty<string>(), new[] { root }) == 6_000_000
+            && DownloadSize.Of(part, new[] { root }, Array.Empty<string>()) == null && DownloadSize.Of(temp, new[] { Path.Combine(root, "nada") }, Array.Empty<string>()) == null);
+
+        var monitor = new DownloadMonitor();
+        string dir = Path.Combine(root, "baixados"), a = Path.Combine(dir, "a.zip.crdownload"), b = Path.Combine(dir, "b.zip.crdownload");
+        DateTime start = new(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        void Scan(int s, params (string, long)[] now) => monitor.ApplySnapshot(monitor.Generation, now, start.AddSeconds(s), s * System.Diagnostics.Stopwatch.Frequency);
+        try
+        {
+            monitor.Reconfigure(dir);
+            Scan(0, (a, 100)); Scan(1, (a, 200));
+            Check("sem o tamanho não há porcentagem", monitor.Active && monitor.Progress == null);
+            monitor.ApplyTotals(new Dictionary<string, long> { [a] = 1000 }); Scan(2, (a, 250));
+            Check("com o tamanho, a porcentagem é a do arquivo", monitor.Progress == .25 && monitor.Expected == 1000);
+            Scan(3, (a, 300), (b, 100));
+            Check("falta o tamanho de um: sem porcentagem", monitor.Count == 2 && monitor.Progress == null);
+            monitor.ApplyTotals(new Dictionary<string, long> { [b] = 1000 }); Scan(4, (a, 400), (b, 200));
+            Check("dois downloads somam", monitor.Progress == .3);
+            Scan(5, (a, 1000), (b, 1000));
+            Check("não diz 100% antes de o arquivo terminar", monitor.Progress == .99);
+            Scan(6, (a, 1500), (b, 1000));
+            Check("tamanho menor que o baixado é descartado", monitor.Progress == null);
+            monitor.Reconfigure(dir + "2");
+            Check("trocar de pasta esquece o tamanho", monitor.Expected == null);
+        }
+        finally { monitor.Stop(); }
+    }
+
+    static void DownloadMiniTests()
+    {
+        Console.WriteLine("downloads: mini ilha");
+        bool fits = true;
+        foreach (bool floating in new[] { true, false })
+            for (double h = 20; h <= 60; h++)
+            {
+                var (size, gap) = IslandWindow.MiniFit(h, floating);
+                var room = DownloadDot.Room(size, gap);
+                fits &= size is >= 24 and <= 44 && gap >= (floating ? 8 : TzOrbity.HitRegion.Ear(h) + 4) && room.Width >= size / 2 + gap + size && room.Height > size;
+            }
+        Check("a bolinha cabe na janela dela e não encosta na ilha em nenhuma altura", fits);
+        var dot = new DownloadDot();
+        dot.Fit(35, 8, false);
+        var right = dot.Middle;
+        dot.Fit(35, 8, true);
+        Check("do outro lado, espelha", Math.Abs(right.X + dot.Middle.X - DownloadDot.Room(35, 8).Width) < .001 && right.Y == dot.Middle.Y);
+        dot.Shot(.42, false, 0);
+        double born = dot.Pose().Gap;
+        dot.Shot(.42, false);
+        Check("nasce dentro da ilha e assenta ao lado", born == -35 && dot.Pose() is (8, _, 1));
+        dot.Shot(1, true, DownloadDot.Leave, true);
+        Check("volta inteira para dentro da ilha", dot.Pose().Gap <= -34.9 && dot.Pose().Shown == 0);
+        dot.Halt(); dot.Forget();
+        dot.Set(.4, false, false, true);
+        double first = dot.Level;
+        dot.Set(null, true, false, true);
+        Check("o anel mostra o andamento e termina cheio", first == .4 && dot.Level == 1 && dot.Said == "");
+        dot.Set(.1, false, false, true);
+        Check("outro download recomeça do valor dele", dot.Level == .1);
+        dot.Halt();
     }
 
     static void SettingsMigrationTests()

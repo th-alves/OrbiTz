@@ -144,15 +144,15 @@ public sealed partial class IslandWindow : Window, IFrameSink
 
     // Mini (collapsed pill): horário ao centro e, nas bordas, a faixa ao vivo — mídia (capa + espectro) e/ou
     // timer em andamento (tempo pequeno à direita; o andamento é a borda laranja, ver _edge).
-    internal enum Live { None, Media, Timer, Both, Download, Agenda }
+    internal enum Live { None, Media, Timer, Both, Agenda }
 
     /// <summary>
     /// O que a pílula mostra. Música e timer ficam sempre à vista: um compromisso chegando só ocupa a faixa quando ela
-    /// está livre (senão vira aviso, ver TellAgenda) e o download vira a linha fina embaixo.
+    /// está livre (senão vira aviso, ver TellAgenda). O download não entra aqui: tem a própria mini ilha (IslandWindow.Download.cs).
     /// </summary>
-    internal static Live PickLive(bool agenda, bool media, bool timer, bool download)
+    internal static Live PickLive(bool agenda, bool media, bool timer)
         => media && timer ? Live.Both : media ? Live.Media : timer ? Live.Timer
-         : agenda ? Live.Agenda : download ? Live.Download : Live.None;
+         : agenda ? Live.Agenda : Live.None;
     readonly Grid _miniLive = new() { Opacity = 0, IsHitTestVisible = false };
     readonly StackPanel _liveL = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18, 0, 0, 0) };
     readonly StackPanel _liveR = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 18, 0) };
@@ -184,14 +184,6 @@ public sealed partial class IslandWindow : Window, IFrameSink
     readonly Random _rng = new();
     string _miniClockText = "";
 
-    // Download ao vivo: linha fina no fundo da pílula (indeterminada, pois o navegador não informa o tamanho final)
-    readonly Grid _dlBar = new() { Height = 3, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(24, 0, 24, 4), Opacity = 0, IsHitTestVisible = false };
-    readonly Border _dlTrack = new() { CornerRadius = new CornerRadius(1.5), Background = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)) };
-    readonly Border _dlFill = new() { CornerRadius = new CornerRadius(1.5), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Stretch };
-    readonly TranslateTransform _dlShift = new();
-    readonly ScaleTransform _dlScale = new(0, 1);          // barra cheia em ScaleX: animar largura de layout custava reorganizar o Grid por quadro
-    bool _dlRunning, _dlFinishing;
-    MotionHandle? _dlSweep;
     readonly TextBlock _aTitle = K.T("", 12.5, Brushes.White, true), _aTime = K.Num("", 12.5, K.Orange);
     readonly Border _aIcon = new() { VerticalAlignment = VerticalAlignment.Center };
     string _agendaKey = "", _agendaTold = ""; bool _agendaSoon;
@@ -200,8 +192,6 @@ public sealed partial class IslandWindow : Window, IFrameSink
     readonly Grid _hud = new() { Opacity = 0, IsHitTestVisible = false, Background = new SolidColorBrush(Color.FromArgb(244, 15, 15, 17)) };
     readonly Grid _hudBar = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
     readonly TextBlock _hudLabel = K.T("", 12, Brushes.White, true);
-    readonly Border _dIcon = new() { VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock _dText = K.Num("", 12, Brushes.White);
     readonly SolidColorBrush _accent = new(Colors.White);
     Color _accentTarget = Colors.White;
     double _hudFrac;
@@ -573,13 +563,6 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _mini.Children.Add(_miniClock);
         _mini.Children.Add(_eyes);
         _mini.RenderTransform = _miniShift;
-        // barra de download
-        var dlTf = new TransformGroup();
-        dlTf.Children.Add(_dlScale); dlTf.Children.Add(_dlShift);
-        _dlFill.RenderTransform = dlTf;
-        _dlBar.Children.Add(_dlTrack); _dlBar.Children.Add(_dlFill);
-        K.RoundClip(_dlBar, 1.5);
-        _mini.Children.Add(_dlBar);
         // agenda recolhida (usa _liveL / _liveR via LayoutLive)
         _aTitle.VerticalAlignment = VerticalAlignment.Center; _aTitle.Margin = new Thickness(LiveTitleGap, 0, 0, 0);
         // O título da agenda vai inteiro; se não couber no teto da pílula, termina em reticências (ver MeasureLiveWidth).
@@ -803,6 +786,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     /// </summary>
     void SyncShadowWindow(bool force = false)
     {
+        SyncDownload();
         if (_shadowWin == null) return;
         // Arrasto e morph escondem o halo: no arrasto quem move a janela é o loop do Windows e ele ficaria parado
         // no lugar antigo; no morph a janela muda de tamanho a cada quadro e a janela em camadas redesenha o halo
@@ -2648,13 +2632,12 @@ public sealed partial class IslandWindow : Window, IFrameSink
 
     /// <summary>
     /// Piso por modo: a largura com que a pílula já era vista (a faixa respira ao lado do horário). A medida do
-    /// conteúdo só cresce acima dele, quando um título ou um texto de download não caberia.
+    /// conteúdo só cresce acima dele, quando um título não caberia.
     /// </summary>
     static double LiveExtraFloor(Live m) => m switch
     {
         Live.Media => 60,
         Live.Timer or Live.Both => 0,     // a medida dos dois lados já reserva espaço para o tempo, extras e mídia
-        Live.Download => 122,
         Live.Agenda => 170,
         _ => 0
     };
@@ -3051,7 +3034,6 @@ public sealed partial class IslandWindow : Window, IFrameSink
         sv.ScrollToVerticalOffset(offset);
         sv.UpdateLayout();
     }
-
 
     // ---------------- Harness de ciclo (--cycle) ----------------
     /// <summary>Um clique de abrir/recolher, animado, para o harness exercitar o ciclo de verdade.</summary>
@@ -4021,7 +4003,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     // que houver música tocando, mesmo com o módulo desligado.
     static bool MediaPlaying() => Svc.Media.ShowInPill;
 
-    /// <summary>Decide o que a ilha recolhida mostra (compromisso, mídia, timer, download ou combinação) e reorganiza a faixa quando isso muda.</summary>
+    /// <summary>Decide o que a ilha recolhida mostra (compromisso, mídia, timer ou combinação) e reorganiza a faixa quando isso muda.</summary>
     void UpdateLive()
     {
         bool media = MediaPlaying();
@@ -4030,7 +4012,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         var ag = AgendaNow();
         var dm = Svc.Downloads;
         bool dl = S.ShowDownloadProgress && S.WatchDownloads && (dm.Active || dm.JustFinished);
-        var mode = PickLive(ag != null, media, timer, dl);
+        var mode = PickLive(ag != null, media, timer);
         UpdateAgenda(ag);
         if (ag != null) TellAgenda(ag.Value.ev, mode);
         UpdateDownload(dl);
@@ -4139,62 +4121,6 @@ public sealed partial class IslandWindow : Window, IFrameSink
         Dispatcher.InvokeAsync(() => Hub.Notify("Agenda", title, text, important: true, bypassDnd: true), DispatcherPriority.Background);
     }
 
-    // ---------------- Download ao vivo ----------------
-    void UpdateDownload(bool on)
-    {
-        var dm = Svc.Downloads;
-        if (on && dm.Active)
-        {
-            if (_dIcon.Child == null) _dIcon.Child = Ico.Make("download", 15, Brushes.White, 1.9);
-            string t = DownloadMonitor.FormatBytes(dm.TotalBytes) + (dm.TotalSpeed > 1024 ? " · " + DownloadMonitor.FormatSpeed(dm.TotalSpeed) : "");
-            if (dm.Count > 1) t += $" +{dm.Count - 1}";
-            if (_dText.Text != t) _dText.Text = t;
-            if (!_dlRunning) StartDlBar();
-        }
-        else if (on && dm.JustFinished)
-        {
-            if (_dlRunning && !_dlFinishing) FinishDlBar();
-        }
-        else if (_dlRunning || _dlFinishing) StopDlBar();
-    }
-
-    double DlWidth => Math.Max(40, _mini.Width - 48);
-
-    void StartDlBar()
-    {
-        _dlRunning = true; _dlFinishing = false;
-        double w = DlWidth, seg = Math.Max(30, w * 0.38);
-        MotionEngine.Jump(_dlScale, ScaleTransform.ScaleXProperty, seg / w);
-        _dlFill.Background = _accent;                     // acompanha a cor da capa quando há música
-        _dlSweep?.Stop();
-        _dlSweep = MotionEngine.Wave(_dlShift, TranslateTransform.XProperty, t =>
-        {
-            double k = (t * 1000 % 1150) / 1150;           // varredura em laço, sem storyboard infinito
-            return -seg + (w + seg) * (0.5 - 0.5 * Math.Cos(Math.PI * k));
-        });
-        if (S.Animations) MotionEngine.To(_dlBar, UIElement.OpacityProperty, 1, Tz.Springs.Fade);
-        else MotionEngine.Jump(_dlBar, UIElement.OpacityProperty, 1);
-    }
-
-    /// <summary>O arquivo terminou de verdade: a barra enche até o fim (verde) e some.</summary>
-    void FinishDlBar()
-    {
-        _dlFinishing = true;
-        _dlSweep?.Stop(); _dlSweep = null;
-        MotionEngine.Jump(_dlShift, TranslateTransform.XProperty, 0);
-        _dlFill.Background = K.Green;
-        if (S.Animations) MotionEngine.To(_dlScale, ScaleTransform.ScaleXProperty, 1, Tz.Springs.Sheet);
-        else MotionEngine.Jump(_dlScale, ScaleTransform.ScaleXProperty, 1);
-    }
-
-    void StopDlBar()
-    {
-        _dlRunning = _dlFinishing = false;
-        _dlSweep?.Stop(); _dlSweep = null;
-        MotionEngine.To(_dlBar, UIElement.OpacityProperty, 0, Tz.Springs.Fade);
-        MotionEngine.To(_dlScale, ScaleTransform.ScaleXProperty, 0, Tz.Springs.Fade, 0.1);
-    }
-
     /// <summary>
     /// Slot da mídia na pílula recolhida: a capa da faixa (canto arredondado) e, quando não há capa, o ícone de
     /// música/vídeo. Desenha só quando o que está lá muda: a capa é comparada por referência (o serviço só cria uma
@@ -4241,8 +4167,6 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (_pillFor == h) return;
         _pillFor = h;
         _miniEq.Height = Math.Clamp(h - 9, 8, 15);
-        _dlBar.Height = h < 28 ? 2 : 3;
-        _dlBar.Margin = new Thickness(24, 0, 24, h < 28 ? 2 : 4);
         _liveArt = null;                 // a capa é refeita no tamanho novo pelo RefreshMini
     }
     double _pillFor = double.NaN;
@@ -4263,7 +4187,6 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (m == Live.Media) { _liveL.Children.Add(_mIcon); _liveR.Children.Add(_miniEq); }
         else if (m == Live.Timer) AddTimer(_liveR);
         else if (m == Live.Agenda) { _liveL.Children.Add(_aIcon); _liveL.Children.Add(_aTitle); _liveR.Children.Add(_aTime); }
-        else if (m == Live.Download) { _liveL.Children.Add(_dIcon); _liveR.Children.Add(_dText); }
         // Com os dois, a mídia fica inteira à esquerda (capa e espectro) e o tempo à direita.
         else if (both) { _liveL.Children.Add(_mIcon); _liveL.Children.Add(_miniEq); AddTimer(_liveR); }
 
@@ -4354,7 +4277,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     {
         if (!CanPollPages) { _tickT.Stop(); return; }
         bool fast = _statsOn || (_st == St.Collapsed &&
-            (_live is Live.Timer or Live.Both or Live.Agenda or Live.Download
+            (_live is Live.Timer or Live.Both or Live.Agenda
              || (_live == Live.Media && Svc.Media.WantsCoverRetry)));
         int cadence = fast ? (Eco.Active || Game.PauseServices ? 4000 : 1000) : 0;
         long now = Environment.TickCount64;
@@ -4663,6 +4586,8 @@ public sealed partial class IslandWindow : Window, IFrameSink
             try { Native.RemoveClipboardFormatListener(_hwnd); } catch { }
             if (!RenderOnly) Hotkeys.Clear();
         }
+        try { _dlMini?.Dot.Halt(); _dlMini?.Close(); } catch { }
+        _dlMini = null;
         try { _shadowWin?.Close(); } catch { }
         _shadowWin = null;
         _shadowHwnd = IntPtr.Zero;

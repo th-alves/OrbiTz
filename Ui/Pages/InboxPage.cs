@@ -127,7 +127,7 @@ public sealed class InboxPage : PageBase
         var head = K.Cols("auto", "*", "auto");
         head.Background = Brushes.Transparent;
         head.Margin = new Thickness(0, 0, 0, 4);
-        head.Children.Add(SourceBadge(source));
+        head.Children.Add(AppBadge(source, items));
 
         var title = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(9, 0, 8, 0) };
         title.Children.Add(K.T(name, 13, K.Fg, true).Vc());
@@ -173,6 +173,18 @@ public sealed class InboxPage : PageBase
         }
         finally { _bulk = false; }
         Rebuild(false);
+    }
+
+    /// <summary>O ícone do aplicativo que avisou; o de uma marca conhecida continua o da ilha.</summary>
+    static Border AppBadge(string source, List<InboxItem> items)
+    {
+        var badge = SourceBadge(source);
+        if (Brand.Match(source) != null) return badge;
+        void Put(ImageSource image) { badge.Background = null; badge.Child = AppLogo.Picture(image, 26); }
+        var icons = items.Select(i => i.Icon).OfType<Task<ImageSource?>>().ToList();
+        // O primeiro que já deu certo; senão, espera o mais novo.
+        if (AppLogo.Show(badge, icons.FirstOrDefault(i => i is { IsCompletedSuccessfully: true, Result: not null }) ?? icons.FirstOrDefault(), Put) is { } ready) Put(ready);
+        return badge;
     }
 
     static Border SourceBadge(string source)

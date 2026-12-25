@@ -118,7 +118,7 @@ public sealed partial class IslandWindow
         {
             // O cartão já saiu de cena: só o que deu errado precisa ser contado.
             if (found.Pick is not (WhatsAppPick.Sent or WhatsAppPick.Opened))
-                Hub.Notify("WhatsApp", found.Pick == WhatsAppPick.Several ? $"Há mais de um contato {it.Reply}" : title, "Sua resposta está guardada. Abra o aviso para tentar de novo.", reply: it.Reply);
+                Hub.Notify("WhatsApp", found.Pick == WhatsAppPick.Several ? $"Há mais de um contato {it.Reply}" : title, "Sua resposta está guardada. Abra o aviso para tentar de novo.", reply: it.Reply, icon: AppLogo.For(WhatsApp.AppId));
             return;
         }
         ShowOutcome(found, title, text, it);

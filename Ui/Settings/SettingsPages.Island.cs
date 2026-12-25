@@ -429,12 +429,13 @@ sealed partial class SettingsPage
         Row(always, "Timers", "Timer, Pomodoro e Cronômetro mostram o tempo e a borda laranja em volta da ilha. Com música tocando, o tempo passa para a direita.",
             keys: "cronômetro pomodoro foco", icon: SettingsUi.IconBadge("timer"));
 
-        var room = Section("Quando houver espaço");
-        var download = Switch(room, "Download em andamento", "", () => S.ShowDownloadProgress, v => S.ShowDownloadProgress = v,
-            SettingsChange.Service, "baixando barra progresso", () => S.WatchDownloads);
+        var download = Switch(always, "Download em andamento", "", () => S.ShowDownloadProgress, v => S.ShowDownloadProgress = v,
+            SettingsChange.Service, "baixando barra progresso porcentagem mini ilha", () => S.WatchDownloads);
         _syncs.Add(() => download.SetHelp(S.WatchDownloads
-            ? "Tamanho, velocidade e barra enquanto o arquivo baixa. Fica verde ao terminar."
+            ? "Uma mini ilha ao lado mostra a porcentagem. Passe o mouse para ver tamanho e velocidade; clique para abrir a pasta."
             : "Para usar, ligue o monitoramento de Downloads em Integrações."));
+
+        var room = Section("Quando houver espaço");
         Slider(room, "Avisar compromisso da agenda",
             "Título e contagem regressiva antes do horário. Com música ou timer na ilha, chega como aviso.", 0, 60,
             () => S.AgendaAlertMinutes, v => S.AgendaAlertMinutes = (int)v, new AppSettings().AgendaAlertMinutes, "min",

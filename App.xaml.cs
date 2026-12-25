@@ -662,6 +662,17 @@ public partial class App : Application
             return;
         }
 
+        // --download: a mini ilha do download, sozinha, com música e com timer. Com --live, um download simulado na tela.
+        if (args.Contains("--download"))
+        {
+            if (args.Contains("--live")) { RunDownloadLive(shot.Dir); return; }
+            int code = 0;
+            try { Console.WriteLine("download: " + RunDownloadSheet(shot.Dir, shot.EffectiveScale)); }
+            catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex); code = 1; }
+            ExitHarness(code);
+            return;
+        }
+
         // --edges: folhas da borda do timer e da gota da barra, offscreen.
         if (args.Contains("--edges"))
         {
@@ -1604,6 +1615,147 @@ public partial class App : Application
         ExitHarness(code);
     }
 
+    static BitmapImage DemoCover()
+    {
+        var art = new Image { Source = Demo.Portrait(), Width = 96, Height = 96 };
+        art.Measure(new Size(96, 96)); art.Arrange(new Rect(0, 0, 96, 96));
+        var png = new PngBitmapEncoder { Frames = { BitmapFrame.Create(Shot.Rasterize(art, 96, 96, 1)) } };
+        var data = new MemoryStream();
+        png.Save(data); data.Position = 0;
+        var cover = new BitmapImage();
+        cover.BeginInit(); cover.CacheOption = BitmapCacheOption.OnLoad; cover.StreamSource = data; cover.EndInit();
+        cover.Freeze();
+        return cover;
+    }
+
+    static string RunDownloadSheet(string dir, double scale)
+    {
+        Directory.CreateDirectory(dir);
+        SystemMotion.Reduced = false;
+        var back = new LinearGradientBrush(Color.FromRgb(0x6A, 0x74, 0x86), Color.FromRgb(0x33, 0x38, 0x44), 60);
+        back.Freeze();
+        var win = new IslandWindow { RenderOnly = true, StressTransitions = true, WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
+        win.Show();
+        var cover = DemoCover();
+        Settings.Current.Animations = false;          // a faixa ao vivo aparece pronta, sem esperar quadros
+        BitmapSource Take(Action<DownloadDot> pose)
+        {
+            const double wide = 380, high = 64;
+            bool floating = Settings.Current.Style == IslandStyle.Floating;
+            win.ShotPill();              // a troca de formato assenta no segundo desenho
+            var (body, fill, rim) = win.ShotPill();
+            var image = Shot.Rasterize((FrameworkElement)win.Content, win.Width, win.Height, scale);
+            var (size, rest) = IslandWindow.MiniFit(Settings.Current.CollapsedHeight, floating);
+            var room = DownloadDot.Room(size, rest);
+            var dot = new DownloadDot();
+            dot.Fit(size, rest, false); dot.Dress(fill, rim); pose(dot);
+            dot.Measure(room); dot.Arrange(new Rect(room)); dot.UpdateLayout();
+            double left = (wide - body.Width - size) / 2, wall = left + body.Width - (floating ? 0 : HitRegion.Ear(body.Height)), top = floating ? 10 : 0;
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                dc.DrawRectangle(back, null, new Rect(0, 0, wide, high));
+                dc.PushClip(new RectangleGeometry(new Rect(0, 0, wide, high)));
+                dc.DrawImage(Shot.Rasterize(dot, room.Width, room.Height, scale), new Rect(wall - size / 2, top + (body.Height - room.Height) / 2 - (floating ? 0 : 1), room.Width, room.Height));
+                dc.DrawImage(image, new Rect(left - body.X, top - body.Y, win.Width, win.Height));
+            }
+            var crop = new RenderTargetBitmap((int)Math.Ceiling(wide * scale), (int)Math.Ceiling(high * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            crop.Render(dv);
+            crop.Freeze();
+            return crop;
+        }
+        static string At(string name, double t) => string.Create(CultureInfo.InvariantCulture, $"{name} {t:0.00} s");
+        var kinds = new List<(BitmapSource, string)>();
+        foreach (var style in new[] { IslandStyle.Floating, IslandStyle.Classic })
+        {
+            Settings.Current.Style = style; Settings.Apply();
+            string name = style == IslandStyle.Floating ? "flutuante" : "clássico";
+            foreach (string with in new[] { "sozinha", "com música", "com timer", "música e timer" })
+            {
+                Svc.Media.Fixture(with.Contains("música") ? "Faixa de exemplo" : "", with.Contains("música") ? cover : null);
+                if (with.Contains("timer")) Svc.Focus.TimerBegin(12); else Svc.Focus.Timer.Clear();
+                kinds.Add((Take(d => d.Shot(.42, false)), $"{name} {with}"));
+                kinds.Add((Take(d => d.Shot(null, false)), $"{name} {with}, sem tamanho"));
+                kinds.Add((Take(d => d.Shot(.99, true)), $"{name} {with}, pronto"));
+            }
+        }
+        Shot.ContactSheet(kinds, Path.Combine(dir, "download-estados.png"), 760, 3, Colors.White);
+        Settings.Current.Style = IslandStyle.Floating; Settings.Apply();
+        Svc.Focus.Timer.Clear(); Svc.Media.Fixture("Faixa de exemplo", cover);
+        var frames = new List<(BitmapSource, string)>();
+        foreach (double t in new[] { .04, .1, .16, .22, .26, .29, .32, .36, .42, .5, .6, .75 }) frames.Add((Take(d => d.Shot(.05, false, t)), At("saindo", t)));
+        foreach (double p in new[] { .01, .09, .5, .87, .99 }) frames.Add((Take(d => d.Shot(p, false)), $"{p:P0}"));
+        foreach (double t in new[] { .05, .15, .3 }) frames.Add((Take(d => d.Shot(1, true, doneFor: t)), At("pronto", t)));
+        foreach (double t in new[] { .06, .12, .17, .21, .25, .29 }) frames.Add((Take(d => d.Shot(1, true, t, true)), At("voltando", t)));
+        Shot.ContactSheet(frames, Path.Combine(dir, "download-quadros.png"), 760, 3, Colors.White);
+        win.Close();
+        return dir;
+    }
+
+    /// <summary>Um arquivo que cresce numa pasta temporária, com a ilha de verdade na tela. Não mexe no mouse nem no foco.</summary>
+    async void RunDownloadLive(string dir)
+    {
+        int code = 1;
+        string folder = Path.Combine(Path.GetTempPath(), "tzorbity-download-" + Environment.ProcessId);
+        try
+        {
+            Directory.CreateDirectory(dir); Directory.CreateDirectory(folder);
+            Settings.Current.WatchDownloads = Settings.Current.ShowDownloadProgress = true;
+            Settings.Current.DownloadsPath = folder;
+            Settings.Apply();
+            Svc.Files.Start();
+            const int full = 4_000_000;
+            Svc.Downloads.SizeOf = _ => full;
+            var win = new IslandWindow();
+            win.Show();
+            await Task.Delay(2200);
+            int sinks = MotionHost.SinksCount;
+            bool ok = true;
+            void Check(bool good, string what) { ok &= good; Console.WriteLine((good ? "ok  " : "FALHOU") + " " + what); }
+            Check(win.LiveDot == null, "sem download não há mini ilha");
+            IntPtr handle = new WindowInteropHelper(win).Handle;
+            string temp = Path.Combine(folder, "video.mp4.crdownload");
+            var piece = new byte[full / 20];
+            using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete))
+            {
+                for (int i = 0; i < 16; i++)
+                {
+                    file.Write(piece); file.Flush();
+                    if (i == 3) { MotionStats.Reset(); }
+                    if (i is 6 or 14) { int k = i; await Task.Run(() => Shot.CaptureArea(handle, dir, $"vivo-{k:00}", 60)); }
+                    if (i == 9)
+                    {
+                        Check(win.LiveDot is { Said.Length: > 0 }, $"mini ilha com a porcentagem: {win.LiveDot?.Said}");
+                        win.ShotOpen(true); await Task.Delay(500);
+                        Check(win.LiveDot == null, "some com a ilha aberta");
+                        win.ShotOpen(false); await Task.Delay(1200);
+                        Check(win.LiveDot != null, "volta ao recolher");
+                    }
+                    await Task.Delay(300);
+                }
+            }
+            double shown = win.LiveDot?.Level ?? 0;
+            Check(shown is > .7 and < .85, string.Create(CultureInfo.InvariantCulture, $"o anel acompanha o arquivo ({shown:0.00} de 0.80)"));
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{MotionStats.Frames} quadros · p95 {MotionStats.Percentile(.95):0.0} ms"));
+            File.Move(temp, temp[..^11]);
+            var end = Stopwatch.StartNew();
+            while (end.ElapsedMilliseconds < 2500 && win.LiveDot is not { Level: > .999 }) await Task.Delay(30);
+            await Task.Delay(300);
+            await Task.Run(() => Shot.CaptureArea(handle, dir, "vivo-pronto", 60));
+            Check(win.LiveDot is { Level: > .999, Leaving: false }, "termina com o anel cheio, antes do aviso");
+            await Task.Delay(1400);
+            await Task.Run(() => Shot.CaptureArea(handle, dir, "vivo-aviso", 60));
+            await Task.Delay(9000);
+            Check(win.LiveDot == null, "some depois de pronto");
+            Check(MotionHost.SinksCount <= sinks, $"voltou ao repouso ({sinks} → {MotionHost.SinksCount}: {MotionHost.Active})");
+            win.Close();
+            code = ok ? 0 : 1;
+        }
+        catch (Exception ex) { Log.Write(ex); Console.WriteLine(ex); }
+        try { Directory.Delete(folder, true); } catch (IOException) { }
+        ExitHarness(code);
+    }
+
     static string RunBannerSheet(string dir, double scale)
     {
         Directory.CreateDirectory(dir);
@@ -1646,6 +1798,9 @@ public partial class App : Application
         for (int i = 0; i < Demo.NoticeCount; i++)
         { win.ShotBanner(Demo.Notice(i), 1.7, .8); kinds.Add((Take(), Demo.Notice(i).Source)); }
         Shot.ContactSheet(kinds, Path.Combine(dir, "balao-origens.png"), 560, 2, Colors.White);
+        kinds.Clear(); tall = 130;
+        foreach (var one in Demo.AppNotices()) { win.ShotBanner(one, 1.7, .8); kinds.Add((Take(), one.Icon?.Result == null ? one.Source + ": sem ícone" : one.Source)); }
+        Shot.ContactSheet(kinds, Path.Combine(dir, "balao-apps.png"), 560, 2, Colors.White);
         // A resposta de uma mensagem, em cada ponto.
         tall = 262;
         var replies = new List<(BitmapSource, string)>();

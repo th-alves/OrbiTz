@@ -103,6 +103,9 @@ para" pela via dos leitores de tela: escreve o nome, lê os nomes que ela devolv
 - O que vem de pesquisa na web nunca vira ação, então uma página não consegue mandar mensagem.
 - A foto de quem escreveu (`Services/ToastPhoto.cs`): o endereço vem do banco local de avisos do Windows, aberto só para leitura e só no aviso que
   acabou de chegar. Só baixa por https de `*.whatsapp.net`, sem cookies nem redirecionamento, até 1 MB; fica na memória. Com o conteúdo oculto, não é buscada.
+- **Tamanho do download** (`DownloadSize`): a pasta não diz o total, então o app lê, só para leitura, a anotação de downloads em andamento do navegador
+  (`downloads.json` no Firefox e parentes; `shared_proto_db/*.log` no Chrome e parentes). Usa só o número do arquivo que já viu na pasta de Downloads: nada é
+  guardado nem enviado, e o histórico não é aberto.
 - Não lê conversas. A conversa com o Orb fica só na memória. Ficam no PC, em `contacts.json`, os nomes que deram certo e os números
   que o usuário cadastrou; entram no backup e saem em "Excluir dados". A IA, se ligada, recebe a frase do pedido, nunca a lista.
 

@@ -10,18 +10,22 @@ internal static class ShellIcons
 {
     const int Pixels = 64;      // 28 DIP a 200% ainda cabe sem ampliar
     static readonly Dictionary<string, ImageSource?> Cache = new(StringComparer.OrdinalIgnoreCase);
-    static readonly Queue<(string Key, Func<string?> Target, Action<ImageSource> Ready, Dispatcher Ui)> Wanted = new();
+    static readonly Queue<(string Key, Func<ImageSource?> Load, Action<ImageSource?> Ready, Dispatcher Ui)> Wanted = new();
     static bool _running;
 
     /// <summary>Entrega o ícone no thread de quem pediu: na hora se já é conhecido, depois se precisa ser lido. Sem ícone, não chama.</summary>
-    public static void Get(string key, Func<string?> target, Action<ImageSource> ready)
+    public static void Get(string key, Func<string?> target, Action<ImageSource> ready) =>
+        Read(key, () => target() is { } path ? Load(path) : null, image => { if (image != null) ready(image); });
+
+    /// <summary>O mesmo, com outro jeito de ler. Aqui a resposta sempre vem: null = não há ícone.</summary>
+    public static void Read(string key, Func<ImageSource?> load, Action<ImageSource?> ready)
     {
         ImageSource? known;
         lock (Wanted)
         {
             if (!Cache.TryGetValue(key, out known))
             {
-                Wanted.Enqueue((key, target, ready, Dispatcher.CurrentDispatcher));
+                Wanted.Enqueue((key, load, ready, Dispatcher.CurrentDispatcher));
                 if (_running) return;
                 _running = true;
                 var thread = new Thread(Drain) { IsBackground = true, Name = "TzOrbity.Icons" };
@@ -29,7 +33,6 @@ internal static class ShellIcons
                 thread.Start();
                 return;
             }
-            if (known == null) return;
         }
         ready(known);
     }
@@ -38,7 +41,7 @@ internal static class ShellIcons
     {
         while (true)
         {
-            (string Key, Func<string?> Target, Action<ImageSource> Ready, Dispatcher Ui) next;
+            (string Key, Func<ImageSource?> Load, Action<ImageSource?> Ready, Dispatcher Ui) next;
             ImageSource? image;
             lock (Wanted)
             {
@@ -47,7 +50,7 @@ internal static class ShellIcons
             }
             if (image == null)
             {
-                try { if (next.Target() is { } target) image = Load(target); }
+                try { image = next.Load(); }
                 catch (Exception e) when (e is COMException or IOException or ArgumentException or UnauthorizedAccessException) { }
                 catch (Exception e) { Log.Write(e); }
                 lock (Wanted)
@@ -56,7 +59,7 @@ internal static class ShellIcons
                     Cache[next.Key] = image;
                 }
             }
-            if (image is { } found) next.Ui.BeginInvoke(() => next.Ready(found), DispatcherPriority.Background);
+            next.Ui.BeginInvoke(() => next.Ready(image), DispatcherPriority.Background);
         }
     }
 
