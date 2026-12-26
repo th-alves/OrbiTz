@@ -143,6 +143,7 @@ TzOrbity.exe --shot shots --glass-live                                  # tela r
 TzOrbity.exe --shot shots --camera                                      # webcam: confere a troca de cada resolução, sem iniciar o vídeo
 TzOrbity.exe --shot shots --sections                                    # tela real: Espelho crescendo com quadro sintético (sem ligar a câmera) e ritmo da rolagem
 TzOrbity.exe --shot shots --orb-page                                    # tela real: a roda na barra anda um ícone por clique; o Orb se mexe, atende uma sugestão de mentira e adormece (sem mouse, teclado nem microfone)
+TzOrbity.exe --shot shots --escape                                      # tela real, MEXE no mouse e aperta Esc por uns 20 s: a volta ao Início de cada seção e de quem é a tecla
 TzOrbity.exe --shot shots --home-edit                                   # tela real: atalho de edição do Início, Esc e a marca que abre os ajustes
 TzOrbity.exe --shot shots --hop [--open]                                # tela real: chiclete na troca Clássico/Flutuante
 TzOrbity.exe --shot shots --matrix --state expanded     # 4 DPIs x Clássico/Flutuante = 8 PNGs + relatório

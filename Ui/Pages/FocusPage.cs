@@ -307,7 +307,7 @@ public sealed class FocusPage : PollingPage
         }
     }
 
-    void ClosePicker(bool restore = false)
+    internal void ClosePicker(bool restore = false)
     {
         if (_trigger == null) return;
         if (restore && _picker.IsKeyboardFocusWithin) _trigger.Focus();

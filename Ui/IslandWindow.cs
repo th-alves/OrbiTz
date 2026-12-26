@@ -387,8 +387,9 @@ public sealed partial class IslandWindow : Window, IFrameSink
         _onPower = onPower; _onSession = onSession;
         Microsoft.Win32.SystemEvents.PowerModeChanged += onPower;
         Microsoft.Win32.SystemEvents.SessionSwitch += onSession;
-        // Teclado: Esc fecha, Ctrl+K abre a paleta, Tab/setas trocam de página na barra lateral.
+        // Teclado: Esc volta ao Início, Ctrl+K abre a paleta, Tab/setas trocam de página na barra lateral.
         PreviewKeyDown += (_, e) => OnWindowKey(e);
+        KeyDown += (_, e) => OnEscape(e);
         Action onEco = () => Dispatcher.InvokeAsync(ApplyEco); _onEco = onEco; Eco.Changed += onEco;
         Game.Changed += OnGameChanged;
         Settings.ChangedKind += OnSettingsChanged;
@@ -862,6 +863,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
             else if (w.ToInt32() == 4) TogglePalette();
             else if (w.ToInt32() == 5) Recenter();
             else if (w.ToInt32() == 6) QuickCapture();
+            else if (w.ToInt32() == EscapeKey) GoHome();
         }
         else if (msg == Native.WM_CLIPBOARDUPDATE) Svc.Clipboard.OnSystemUpdate();
         else if (msg == Native.WM_NCHITTEST)
@@ -1719,7 +1721,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     };
     bool _statsOn;
 
-    /// <summary>Esc, Ctrl+K, Tab/setas na barra lateral. Enter/Espaço nos botões seguem o Button nativo.</summary>
+    /// <summary>Ctrl+K, Tab/setas na barra lateral e o Esc da edição. Enter/Espaço nos botões seguem o Button nativo.</summary>
     void OnWindowKey(KeyEventArgs e)
     {
         if (_palette.Visibility == Visibility.Visible)
@@ -1729,15 +1731,13 @@ public sealed partial class IslandWindow : Window, IFrameSink
         }
         if (_st == St.Banner && Replying) { if (e.Key == Key.Escape) { CloseBanner(); e.Handled = true; } return; }
         if (e.Key == Key.K && (Keyboard.Modifiers & ModifierKeys.Control) != 0) { TogglePalette(); e.Handled = true; return; }
-        // Esc: primeiro sai do campo de texto (o editor de notas devolve o atalho da ilha ao perder o foco),
-        // depois sim fecha a ilha. Antes, Esc no meio de uma anotação recolhia a ilha inteira.
         if (_st == St.Expanded && CurrentPage() is FocusPage { IsPickerOpen: true }
             && e.Key is Key.Escape or Key.Tab or Key.Up or Key.Down or Key.Left or Key.Right) return;
         if (e.Key == Key.Escape && _st == St.Expanded && CurrentPage() is HomePage { Editing: true } home) { home.StepBack(); RestAfterHomeEdit(home); e.Handled = true; return; }
         // Editando os widgets, Tab e setas andam entre os botões: trocar de página encerraria a edição.
         if (_st == St.Expanded && CurrentPage() is HomePage { Editing: true }
             && e.Key is Key.Tab or Key.Up or Key.Down or Key.PageUp or Key.PageDown) return;
-        if (e.Key == Key.Escape && _st == St.Expanded && !S.PinIsland && !TypingInText(e.OriginalSource)) { Collapse(); e.Handled = true; return; }
+        if (e.Key == Key.Escape) return;                   // quem está aberto na página usa antes; o que sobra vai para OnEscape
         if (_st != St.Expanded) return;
         // Quem está escrevendo manda: dentro de um campo de texto (notas, tarefas, agenda) as setas, Tab e PageUp
         // movem o cursor e o texto. Antes, este atalho global da barra lateral "engolia" as setas do editor.
@@ -2714,6 +2714,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (prev == St.Banner && s != St.Banner) LeaveReply(s);
         if (s != St.Expanded && _palette.Visibility == Visibility.Visible) ClosePalette();
         SyncPaletteHotkey();
+        SyncEscape();
         SyncMotionPause();                                      // janela oculta não precisa de quadros
         if (s == St.Expanded) _pageId ??= _navBtns.Keys.FirstOrDefault();
         var (w, h, r) = Target(s);
@@ -2853,6 +2854,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         foreach (var page in _pages.Values)
             if (page is PollingPage polling) polling.SyncPolling(CanPollPages);
         _hereT.IsEnabled = CanPollPages && _st == St.Expanded;
+        SyncEscape();                                           // escondida, a ilha não fica com a tecla
     }
 
     void SyncMiniActivity()
@@ -3856,6 +3858,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
     void WatchCursor()
     {
         if (_st != St.Expanded) { _hereT.Stop(); return; }
+        SyncEscape();
         // Reutiliza a vigilância da ilha para seguir o ponteiro também fora da janela.
         if (IsVisible && ShowTopEyes && !_exp.IsMouseOver && Native.GetCursorPos(out var pt))
             FollowPointer(_exp.PointFromScreen(new Point(pt.X, pt.Y)));
@@ -4604,7 +4607,7 @@ public sealed partial class IslandWindow : Window, IFrameSink
         if (_minHook != IntPtr.Zero) { try { Native.UnhookWinEvent(_minHook); } catch { } _minHook = IntPtr.Zero; _minProc = null; }
         if (_hwnd != IntPtr.Zero)
         {
-            for (int id = 1; id <= 6; id++) Native.UnregisterHotKey(_hwnd, id);   // 1/2 atalhos, 3 medidor, 4 paleta, 5 centralizar, 6 captura
+            for (int id = 1; id <= EscapeKey; id++) Native.UnregisterHotKey(_hwnd, id);   // 1/2 atalhos, 3 medidor, 4 paleta, 5 centralizar, 6 captura
             try { Native.RemoveClipboardFormatListener(_hwnd); } catch { }
             if (!RenderOnly) Hotkeys.Clear();
         }

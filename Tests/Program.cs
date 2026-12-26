@@ -6989,6 +6989,9 @@ static partial class Program
     static void HomeEditTests()
     {
         Console.WriteLine("edição do Início");
+        Check("o Esc é da ilha só com ela aberta, fora do Início e com o ponteiro nela", IslandWindow.WantsEscape(true, true, true, false, false)
+            && !IslandWindow.WantsEscape(false, true, true, false, false) && !IslandWindow.WantsEscape(true, false, true, false, false) && !IslandWindow.WantsEscape(true, true, false, false, false));
+        Check("escrevendo, arrastando ou com menu aberto, a ilha não toma o Esc", !IslandWindow.WantsEscape(true, true, true, true, false) && !IslandWindow.WantsEscape(true, true, true, false, true));
         if (Application.Current == null) _ = new Application();
         string previousDir = Settings.DataDir;
         bool previousEphemeral = Settings.Ephemeral;

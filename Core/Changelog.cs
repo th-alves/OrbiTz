@@ -25,6 +25,24 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
+        new("4.15.0", new(2026, 12, 26), "Esc, e você está no Início", new[]
+        {
+            "Com o mouse na ilha, a tecla Esc volta ao Início de qualquer seção.",
+            "Sistema de cara nova: conexões, aparelhos e controles cabem juntos, sem rolar.",
+            "Mixer de cara nova: volume geral num dial, e um clique no ícone silencia o app."
+        }, new[]
+        {
+            "Trocar a saída de som no Mixer mostra a escolha na hora do clique."
+        })
+        {
+            Lead = "Um jeito rápido de voltar, e duas seções redesenhadas.",
+            Highlights = new Highlight[]
+            {
+                new("home", "accent", "Esc volta ao Início", "Deixe o mouse na ilha e aperte Esc, de qualquer seção.", "ilha:inicio", "Abrir a ilha"),
+                new("volume", "sky", "Mixer num dial", "Gire o anel para o volume geral. Clique num ícone para silenciar."),
+                new("monitor", "violet", "Sistema sem rolar", "Brilho, contraste, conexões e baterias na mesma tela.")
+            }
+        },
         new("4.14.2", new(2026, 12, 25), "Tiago ou Thiago? Ele pergunta", new[]
         {
             "Com mais de um contato possível, o Orb mostra os nomes e espera você escolher."

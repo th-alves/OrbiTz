@@ -1186,7 +1186,7 @@ Relato de um usuário em 25/12/2026: "enviar mensagem", "enviar mensagem no what
 - ✅ **Sobreposição:** chamado no meio de uma resposta do WhatsApp, o Orb aparecia por cima da caixa. Ela agora sai, o rascunho fica guardado e o teclado volta.
 - ⚠️ **Não verificado:** o acerto com voz de verdade. O reconhecedor do Windows só aceita microfone; use `--voice leitura`, que agora inclui as frases do relato.
 
-## Etapa 135 — Sistema e Mixer redesenhados (ainda sem versão)
+## Etapa 135 — Sistema e Mixer redesenhados (4.15.0)
 
 Pedido de 25/12/2026: as duas seções estavam "muito quadradas e com uma rolagem feia". A 660×240 a seção Sistema não cabia e rolava.
 
@@ -1227,3 +1227,13 @@ Relato de 25/12/2026: uma mensagem pedida por voz para o Thiago foi para outro c
 - ⚠️ **Sem explicação:** em 2 de 4 rodadas avulsas, antes e depois da correção, um teste contou 4 toques em vez de 3. Não voltou em mais de 30 repetições.
 - ⚠️ **Custo:** cada grafia a mais leva cerca de 1 s.
 - ✅ **Verificado:** testes de 18 pares de nomes e um ensaio no WhatsApp de verdade, sem enviar: "tiago" achou duas pessoas e perguntou.
+
+## Etapa 138 — Esc volta ao Início (4.15.0)
+
+Pedido de usuários em 26/12/2026: faltava uma saída rápida de volta ao Início.
+
+- ✅ **Quem abre com o mouse (`Ui/IslandWindow.Escape.cs`):** a ilha não tem o teclado, e o Esc ia para o programa de baixo. Com o ponteiro sobre ela, fora do Início, a ilha registra a tecla no Windows; ao sair o ponteiro, solta em até 0,2 s.
+- ✅ **Quem já tem o teclado na ilha:** campo de tarefa, listas e menus abertos usam o Esc primeiro; o que sobra volta ao Início. O texto em andamento fica guardado.
+- ✅ **No Início:** o Esc só recolhe se o teclado estiver na ilha, como antes. Com o Início desligado, nada muda.
+- ✅ **Não disputa a tecla:** arrastando, com menu ou com a paleta abertos, a ilha não a pede.
+- ✅ **Verificado:** `--escape`, com mouse e teclado do Windows, em 7 seções. Não verificado: Espelho, Tarefas com arrasto e outro programa que já tenha registrado o Esc.

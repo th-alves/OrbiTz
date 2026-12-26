@@ -671,6 +671,7 @@ public partial class App : Application
         if (args.Contains("--hop")) { RunHop(shot.Dir, args.Contains("--open")); return; }
 
         // --home-edit: atalho de edição do Início e a engrenagem do topo, com o teclado da janela.
+        if (args.Contains("--escape")) { RunEscape(); return; }
         if (args.Contains("--home-edit")) { RunHomeEdit(shot.Dir); return; }
         // --camera: o que a webcam deixa trocar, sem iniciar o vídeo (nenhum quadro é lido).
         if (args.Contains("--camera")) { RunCamera(); return; }
@@ -2342,8 +2343,12 @@ public partial class App : Application
                 win.CheckSoakState(null);
             }
 
+            // Na saída de erro e na hora: um teste parado precisa dizer em que etapa parou.
+            static void Stage(string at) => Console.Error.WriteLine($"{DateTime.Now:HH:mm:ss} {at}");
+
             async Task StressAsync()
             {
+                Stage("estresse: inversões");
                 win.ApplyShotState("collapsed");
                 await SettleAsync();
                 win.CheckSoakState(null);
@@ -2361,6 +2366,7 @@ public partial class App : Application
                     }
                 }
 
+                Stage("estresse: avisos");
                 // 2) Avisos simultâneos com a ilha recolhida: banner, fila de 200 e Não perturbar retendo e entregando.
                 // O bloco é hermético: força banners ligados e DND desligado mesmo sem `--defaults`, para um perfil
                 // com Não perturbar manual ou banners desligados não reprovar o estresse sem defeito real.
@@ -2400,6 +2406,7 @@ public partial class App : Application
                 await SettleAsync();
                 win.CheckSoakState(null);
 
+                Stage("estresse: abas");
                 // 3) Trocas rápidas entre todas as abas, sem esperar a transição, em três voltas.
                 var ids = Modules.Order().Where(Settings.Current.IsOn).ToList();
                 win.ApplyShotState("expanded");
@@ -2415,6 +2422,7 @@ public partial class App : Application
                 await SettleAsync();
                 win.CheckSoakState(current);
 
+                Stage("estresse: aparência");
                 // 4) Mudanças consecutivas de aparência: estilo, tema, animação, intensidade e cor.
                 var s = Settings.Current;
                 var old = (s.Style, s.Look, s.IslandAnim, s.MotionIntensity, s.AccentId);
@@ -2453,6 +2461,7 @@ public partial class App : Application
                 await SettleAsync();
                 win.CheckSoakState(current);
 
+                Stage("estresse: suspensão");
                 // 5) Suspensão/retomada simulada, com troca de aba e ocultar/mostrar entre cada ciclo.
                 for (int i = 0; i < 10; i++)
                 {
@@ -2471,11 +2480,13 @@ public partial class App : Application
                 win.ApplyShotState("collapsed");
                 await SettleAsync();
                 win.CheckSoakState(null);
+                Stage("estresse: fim");
                 lines.Add($"  estresse 11.2 concluído · banner {bannerSeconds:0.#}s · {ids.Count} abas · caixa {Hub.Inbox.Count} itens");
             }
 
             async Task PassAsync()
             {
+                Stage("volta por todas as páginas");
                 foreach (var style in new[] { IslandStyle.Floating, IslandStyle.Classic })
                 {
                     Settings.Current.Style = style;
@@ -2505,6 +2516,7 @@ public partial class App : Application
 
             async Task<Soak.Sample> SampleAsync()
             {
+                Stage("medição");
                 await Task.Delay(80);
                 GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect();
                 Perf.Sample();

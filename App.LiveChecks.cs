@@ -1049,6 +1049,81 @@ public partial class App
     }
 
     /// <summary>
+    /// Modo de teste (<c>--shot pasta --escape</c>): o Esc na ilha de verdade, com o mouse e o teclado do Windows. Com o ponteiro
+    /// nela, volta ao Início de qualquer seção sem tomar o teclado; com o ponteiro fora, a tecla é do programa da frente.
+    /// </summary>
+    async void RunEscape()
+    {
+        int code = 1;
+        var mouse = System.Windows.Forms.Cursor.Position;
+        try
+        {
+            var desk = System.Windows.Forms.Screen.PrimaryScreen!.Bounds;
+            var away = new System.Drawing.Point(desk.Left + desk.Width / 2, desk.Bottom - 120);
+            System.Windows.Forms.Cursor.Position = away;
+            var s = Settings.Current;
+            s.PinIsland = false; s.CollapseDelayMs = 300;
+            int got = 0;
+            var other = new Window { Width = 420, Height = 240, Left = 40, Top = SystemParameters.PrimaryScreenHeight - 320, Title = "TzOrbity: outra janela", ShowInTaskbar = false };
+            other.KeyDown += (_, e) => { if (e.Key == Key.Escape) got++; };
+            other.Show();
+            var win = new IslandWindow { EscapeInTest = true };
+            win.Show();
+            await Task.Delay(1500);
+            bool ok = true;
+            void Say(bool good, string what) { ok &= good; Console.WriteLine($"{(good ? "ok    " : "FALHOU")} {what}"); }
+            async Task Type(string keys, int wait = 350) { await Task.Run(() => System.Windows.Forms.SendKeys.SendWait(keys)); await Task.Delay(wait); }
+            void Over() { var p = win.PointToScreen(new Point(win.ActualWidth / 2, 60)); System.Windows.Forms.Cursor.Position = new((int)p.X, (int)p.Y); }
+
+            other.Activate();
+            // Sem o Espelho: abrir a página ligaria a câmera.
+            foreach (string id in Modules.Order().Where(id => id is not ("home" or "mirror") && s.IsOn(id)).ToList())
+            {
+                win.OpenPage(id); Over();
+                await Task.Delay(550);
+                if (win.CurrentPageId != id) continue;       // Arquivos mora em Área de transferência
+                bool held = win.EscapeHeld;
+                await Type("{ESC}");
+                Say(held && win.CurrentPageId == "home" && !win.CycleCollapsed && other.IsActive, $"{id}: Esc volta ao Início e o teclado continua no outro programa");
+            }
+            Say(got == 0, "nenhum desses Esc chegou ao programa de baixo");
+            await Task.Delay(1200);
+            Say(!win.CycleCollapsed && !win.EscapeHeld, "no Início a ilha segue aberta e solta a tecla");
+            await Type("{ESC}");
+            Say(got == 1 && !win.CycleCollapsed, "no Início, com o teclado em outro programa, o Esc é dele");
+
+            s.PinIsland = true;
+            win.OpenPage("system"); Over();
+            await Task.Delay(500);
+            System.Windows.Forms.Cursor.Position = away;
+            await Task.Delay(500);
+            await Type("{ESC}");
+            Say(got == 2 && win.CurrentPageId == "system" && !win.EscapeHeld, "ilha fixada e ponteiro fora: a tecla é do outro programa");
+            Over(); await Task.Delay(500);
+            await Type("{ESC}");
+            Say(got == 2 && win.CurrentPageId == "home", "ilha fixada e ponteiro nela: volta ao Início");
+            s.PinIsland = false;
+
+            win.QuickCapture(); Over();
+            await Task.Delay(700);
+            await Type("nota do ensaio");
+            Say(win.IsActive && !win.EscapeHeld, "escrevendo, a tecla chega pela própria ilha");
+            await Type("{ESC}", 900);
+            Say(win.CurrentPageId == "home" && Svc.Notes.Items.Any(n => n.Text.Contains("nota do ensaio")), "da nota, Esc volta ao Início e o texto fica guardado");
+            win.NewTask(); Over();
+            await Task.Delay(700);
+            await Type("{ESC}");
+            Say(win.CurrentPageId == "productivity", "com o campo de tarefa aberto, o primeiro Esc só o fecha");
+            await Type("{ESC}");
+            Say(win.CurrentPageId == "home", "e o segundo volta ao Início");
+            win.Close(); other.Close();
+            code = ok ? 0 : 1;
+        }
+        catch (Exception e) { Console.WriteLine("FALHOU " + e); }
+        finally { System.Windows.Forms.Cursor.Position = mouse; Shutdown(code); }
+    }
+
+    /// <summary>
     /// --home-edit: o que o Ctrl+Alt+E faz, na tela e com o teclado de verdade da janela: abre no Início em
     /// edição, Esc volta um passo por vez, clicar em outra janela encerra, e a engrenagem do topo abre as Configurações.
     /// </summary>

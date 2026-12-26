@@ -128,6 +128,7 @@ sealed partial class SettingsPage
 
         var fixedKeys = Section("Fixos");
         Fixed(fixedKeys, "Trazer a ilha de volta", "Ao topo do monitor principal.", Hotkeys.Rescue);
+        Fixed(fixedKeys, "Voltar ao Início", "Com o mouse na ilha.", "Esc");
         Fixed(fixedKeys, "Paleta de comandos", "Com a ilha aberta.", "Ctrl+K");
         Fixed(fixedKeys, "Buscar ajuste", "Nesta janela.", "Ctrl+F");
         Fixed(fixedKeys, "Tela cheia", "Nesta janela.", "F11");
