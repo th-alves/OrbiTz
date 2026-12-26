@@ -1200,3 +1200,13 @@ Relato de 25/12/2026: na 4.14.0 o Orb entende a voz, mas o texto fica escrito no
 - ✅ **"+ Nova nota" e "+ Adicionar tarefa" (Início):** só abriam a página. Agora criam a nota ou abrem o campo da tarefa. O + da página Tarefas não pedia o teclado, e o que se digitava ia para o programa que estava na frente (`TasksView.StartTask`).
 - ✅ **Avisos segurados sem dizer nada (`Hub.Callers`, `HoldReason`):** "Não perturbar com o microfone em uso" vem ligado e contava programas que nunca soltam o microfone. Os conhecidos saem da conta, e os ajustes e o relatório dizem o motivo. É a hipótese para "os avisos não chegam" de um usuário, ainda não confirmada no PC dele.
 - ⛔ **Avisos só na ilha pelo registro (`ShowBanner` = 0 por aplicativo):** medido em 25/12/2026, não funciona. O balão apareceu em 25 de 25 leituras, contra 0 do aviso nascido quieto. A central recebeu os dois.
+
+## Etapa 137 — A pessoa certa (4.14.2)
+
+Relato de 25/12/2026: uma mensagem pedida por voz para o Thiago foi para outro contato, "tiago". O envio passou a funcionar na 4.14.1 e deixou a falha à mostra; ela existia desde a primeira versão do Orb.
+
+- ✅ **Causa (`WhatsAppSearch.Run`):** a busca parava no primeiro contato de nome igual ao dito, sem procurar outras grafias. Por voz a grafia é sempre a mesma, então Tiago e Thiago eram um só.
+- ✅ **Som (`OrbGrammar.Sound`, `WhatsApp.Spellings`, `WhatsAppSearch.Decide`):** todas as grafias são buscadas antes de decidir. Mais de uma pessoa possível, contando "Daniel" e "Daniel Souza": o Orb mostra os nomes e espera a escolha.
+- ✅ **Número guardado:** com nomes de grafias diferentes na tela, não decide mais sozinho.
+- ⚠️ **Custo:** cada grafia a mais leva cerca de 1 s.
+- ✅ **Verificado:** testes de 18 pares de nomes e um ensaio no WhatsApp de verdade, sem enviar: "tiago" achou duas pessoas e perguntou.

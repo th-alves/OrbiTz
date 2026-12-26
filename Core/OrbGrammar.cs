@@ -480,6 +480,23 @@ public sealed class OrbGrammar
         return sb.ToString().TrimEnd();
     }
 
+    /// <summary>
+    /// O nome como soa: Tiago e Thiago, Luís e Luiz, Mateus e Matheus dão o mesmo. Só para comparar; juntar nomes a mais aqui faz o
+    /// Orb perguntar, nunca errar de pessoa.
+    /// </summary>
+    internal static string Sound(string name)
+    {
+        string s = Plain(name);
+        foreach (var (from, to) in Sounds) s = System.Text.RegularExpressions.Regex.Replace(s, from, to);
+        return s;
+    }
+
+    static readonly (string From, string To)[] Sounds =
+    {
+        ("chr", "cr"), ("ph", "f"), ("(?<![cln])h", ""), ("ck", "k"), ("ct(?=[aeiou])", "t"), ("qu(?=[ei])", "k"), (@"c(?=[aourl]|\b)", "k"),
+        ("y", "i"), ("w", "v"), ("g(?=[ei])", "j"), ("z", "s"), (@"m\b", "n"), (@"([a-z])\1+", "$1")
+    };
+
     /// <summary>Nome dado pelo usuário em forma falável; null se não sobra nada que se diga.</summary>
     internal static string? Speakable(string name)
     {

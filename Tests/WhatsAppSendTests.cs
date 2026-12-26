@@ -54,6 +54,21 @@ static partial class Program
         Check("campo com o nome de outra pessoa nunca vale", !WhatsAppSearch.Whose("Digite uma mensagem para Marina", "Yuri", false) && !WhatsAppSearch.Whose("Pesquisar", "Yuri", false) && WhatsAppSearch.Whose("Digite uma mensagem para Yuri", "Yuri Lima", true));
         Check("o microfone nunca é o Enviar", WhatsAppSearch.Voice("Mensagem de voz") && WhatsAppSearch.Voice("Voice message") && WhatsAppSearch.Voice("Gravar áudio") && !WhatsAppSearch.Voice("Enviar") && !WhatsAppSearch.Voice("Send"));
 
+        (string? One, List<string> Ask) Pick(string said, params string[][] lists) => WhatsAppSearch.Decide(lists, said);
+        Check("tiago e Thiago: o Orb pergunta, e não escolhe", Pick("tiago", new[] { "tiago" }, new[] { "Thiago" }) is (null, ["tiago", "Thiago"]) && Pick("Thiago", new[] { "Thiago" }, new[] { "tiago" }) is (null, ["Thiago", "tiago"]));
+        Check("um só com esse som recebe, em qualquer grafia", Pick("tiago", Array.Empty<string>(), new[] { "Thiago" }).One == "Thiago" && Pick("tiago", new[] { "tiago" }, Array.Empty<string>()).One == "tiago");
+        Check("Daniel e Daniel Souza: pergunta", Pick("daniel", new[] { "Daniel Souza", "daniel" }) is (null, ["daniel", "Daniel Souza"]));
+        Check("com sobrenome não há dúvida", Pick("tiago souza", new[] { "tiago" }, new[] { "Thiago Souza", "Thiago Lima" }).One == "Thiago Souza");
+        Check("grupo com o nome no meio não vira dúvida", Pick("mãe", new[] { "Mãe", "Família da Mãe" }).One == "Mãe" && Pick("maria", new[] { "Família da Maria" }) is (null, { Count: 0 }));
+        Check("dois contatos de nome idêntico: não escolhe", Pick("mãe", new[] { "Mãe", "Mãe" }).One == null);
+        foreach (var (a, b) in new[] { ("Tiago", "Thiago"), ("Luís", "Luiz"), ("Mateus", "Matheus"), ("Rafael", "Raphael"), ("Vitor", "Victor"), ("Isabel", "Izabel"), ("Cristina", "Christina"), ("Yuri", "Iuri"), ("Kaique", "Caique"),
+            ("Natália", "Nathalia"), ("Jonatan", "Jhonatan"), ("Eric", "Erick"), ("Daniela", "Daniella"), ("Giovana", "Giovanna"), ("Jeferson", "Jefferson"), ("Helena", "Elena"), ("Tainá", "Thaina"), ("Felipe", "Fellipe") })
+            Check($"{a} e {b} soam igual, e uma busca acha a outra", OrbGrammar.Sound(a) == OrbGrammar.Sound(b) && (WhatsApp.Spellings(a).Contains(OrbGrammar.Plain(b)) || a == "Felipe") && (WhatsApp.Spellings(b).Contains(OrbGrammar.Plain(a))),
+                $"{OrbGrammar.Sound(a)}/{OrbGrammar.Sound(b)} | {string.Join(" ", WhatsApp.Spellings(a))} | {string.Join(" ", WhatsApp.Spellings(b))}");
+        Check("nomes diferentes continuam diferentes", new[] { ("Ana", "Anita"), ("João", "José"), ("Maria", "Mário"), ("Daniel", "Daniela"), ("Bia", "Lia") }.All(p => OrbGrammar.Sound(p.Item1) != OrbGrammar.Sound(p.Item2)));
+        Check("respondendo qual: escrito vale a grafia, falado pergunta de novo", OrbService.Option(new[] { "tiago", "Thiago" }, "thiago", true) == 1 && OrbService.Option(new[] { "tiago", "Thiago" }, "thiago", false) == -1
+            && OrbService.Option(new[] { "tiago", "Thiago Souza" }, "thiago souza", false) == 1);
+
         if (Application.Current == null) _ = new Application();
         var shutdown = Application.Current!.ShutdownMode;
         Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;

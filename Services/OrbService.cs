@@ -321,7 +321,7 @@ public sealed class OrbService
         }
         bool known = (_grammar ??= Build()).Resolve(text) is { } hit && (hit.Command.Verb is OrbVerb.Cancel or OrbVerb.Dismiss || p.Text.Length > 0 || p.Who.Length == 0);
         if (known || WhatsApp.Read(text, false) != null) return false;       // desistiu ou pediu outra coisa
-        if (p.Options.Count > 0 && WhatsAppSearch.Choose(p.Options, text) is >= 0 and var i) await MessageAsync(new(OrbVerb.Message, Arg: p.Who, Text: p.Text, Formal: p.Formal), typed, p.Options[i], p.FromAi, p.Ask && !typed);
+        if (p.Options.Count > 0 && Option(p.Options, text, typed) is >= 0 and var i) await MessageAsync(new(OrbVerb.Message, Arg: p.Who, Text: p.Text, Formal: p.Formal), typed, p.Options[i], p.FromAi, p.Ask && !typed);
         else if (p.Who.Length == 0 || p.Options.Count > 0) await MessageAsync(new(OrbVerb.Message, Arg: text, Text: p.Text, Formal: p.Formal), typed, null, p.FromAi, p.Ask && !typed);
         else
         {
@@ -330,6 +330,10 @@ public sealed class OrbService
         }
         return true;
     }
+
+    /// <summary>Qual dos nomes na tela foi respondido. Escrito, vale a grafia; falado, só se um único soa assim.</summary>
+    internal static int Option(IReadOnlyList<string> rows, string text, bool typed) =>
+        typed ? WhatsAppSearch.Choose(rows, text) : WhatsAppSearch.Decide(new[] { rows }, WhatsApp.Clean(text)).One is { } one ? rows.ToList().IndexOf(one) : -1;
 
     static bool Agrees(string text) => OrbGrammar.Plain(text) is "sim" or "envia" or "envie" or "enviar" or "pode enviar" or "pode mandar" or "manda" or "mande" or "mandar"
         or "pode" or "confirma" or "confirmo" or "confirmar" or "ok" or "isso";

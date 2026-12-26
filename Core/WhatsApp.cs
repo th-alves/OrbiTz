@@ -94,7 +94,7 @@ public static class WhatsApp
         var all = new List<(string Text, bool Sure)> { (name, true), (plain, true) };
         string bare = Regex.Replace(plain, @"^[oa]\s+", "");
         all.Add((bare, true));
-        foreach (var (from, to) in Spellings)
+        foreach (var (from, to) in Neighbours)
             if (Regex.Replace(bare, from, to) is var other && other != bare) all.Add((other, true));
         int words = bare.Split(' ').Length;
         if (words > 1) all.Add((bare.Split(' ')[0], false));
@@ -102,7 +102,32 @@ public static class WhatsApp
         return kept.Where(q => q.Sure).Take(5).Concat(kept.Where(q => !q.Sure)).ToList();
     }
 
-    static readonly (string From, string To)[] Spellings =
+    /// <summary>
+    /// As outras grafias do mesmo som, para saber se há mais alguém que responde pelo nome. A busca do WhatsApp compara letras:
+    /// "tiago" não acha "Thiago".
+    /// </summary>
+    internal static List<string> Spellings(string who)
+    {
+        string name = Clean(who).ToLower(CultureInfo.CurrentCulture), plain = Unaccented(name);
+        var all = new List<string> { name };
+        foreach (string start in new[] { plain, Regex.Replace(plain, @"^[oa]\s+", "") }.Distinct())
+        {
+            if (start != plain) all.Add(start);
+            foreach (var (from, to) in Neighbours.Concat(Similar))
+                if (Regex.Replace(start, from, to) is var other && other != start && OrbGrammar.Sound(other) == OrbGrammar.Sound(start)) all.Add(other);
+        }
+        return all.Where(q => q.Length > 0).Distinct().Take(9).ToList();
+    }
+
+    static readonly (string From, string To)[] Similar =
+    {
+        ("ph", "f"), (@"(?<=\bra)f(?=a)", "ph"), (@"(?<=\b[mn]a)t(?=eu|al)", "th"), (@"(?<=vi)ct(?=or)", "t"), (@"(?<=vi)t(?=or)", "ct"), (@"\bg(?=[ei])", "j"), (@"\bj(?=[ei])", "g"),
+        (@"\bh", ""), (@"\b(?=el+en|eitor)", "h"), (@"\bj(?:oh|ho)n", "jon"), (@"\bjon", "jhon"), (@"\bjon", "john"), (@"\bcr(?=is)", "chr"), (@"\bchr", "cr"),
+        (@"(?<=[aeiou])s(?=[aeiou])", "z"), (@"(?<=[aeiou])z(?=[aeiou])", "s"), (@"ck\b", "c"), (@"c\b", "ck"), (@"([a-z])\1", "$1"), (@"f(?=erson)", "ff"), (@"(?<=[ae])n(?=[oa]\b)", "nn"),
+        (@"\by", "i"), (@"\bi(?=[aeou])", "y"), (@"\byu", "iu"), (@"m\b", "n"), (@"(?<=ia)n\b", "m")
+    };
+
+    static readonly (string From, string To)[] Neighbours =
     {
         (@"\bt(?=[aeiou])", "th"), (@"th", "t"), (@"s\b", "z"), (@"z\b", "s"), (@"([lnt])\1", "$1"), (@"(?<=[aeiou])l(?=[aey]\b)", "ll"), (@"y", "i"), (@"i(?=\b|[aeo]\b)", "y"),
         (@"\bc(?=[aou])", "k"), (@"\bk", "c"), (@"\bw", "v"), (@"\bv", "w")
@@ -160,6 +185,12 @@ public static class WhatsApp
     /// <summary>O número de quem só tem um contato possível guardado, ou o próprio nome quando ele é um número (quem não está na agenda).</summary>
     static string? NumberOf(string who) => Find(Svc.Contacts.Items, who) is [var saved] ? Phone(saved.Phone) : Phone(who);
 
+    /// <summary>
+    /// Todos os resultados se escrevem como o nome dito? Com um Tiago e um Thiago, o número guardado de um deles não diz qual a
+    /// pessoa quis.
+    /// </summary>
+    static bool Spelled(IReadOnlyList<string> rows, string who) => rows.All(r => (OrbGrammar.Plain(r) + " ").StartsWith(OrbGrammar.Plain(Clean(who)) + " ", StringComparison.Ordinal));
+
     /// <summary>Traz o aplicativo para a frente.</summary>
     internal static void Show() => Launch("whatsapp://");
 
@@ -168,17 +199,18 @@ public static class WhatsApp
     /// nada é enviado; com o número guardado, sobra abrir a conversa com o texto pronto.
     /// </summary>
     /// <param name="exact">O resultado que a pessoa escolheu entre vários.</param>
-    public static async Task<(WhatsAppFound Found, string Title, string Text)> SendAsync(string who, string text, string? exact, CancellationToken token)
+    /// <param name="known">O nome veio do próprio WhatsApp, letra por letra.</param>
+    public static async Task<(WhatsAppFound Found, string Title, string Text)> SendAsync(string who, string text, string? exact, CancellationToken token, bool known = false)
     {
         var none = new WhatsAppFound(WhatsAppPick.Unseen, Array.Empty<string>());
         if (!Installed()) return (none, "O WhatsApp não está neste PC", "Instale o aplicativo pela Microsoft Store.");
         if (Link(null, text) is not { } link) return (none, "Mensagem longa demais", "Escreva um texto mais curto.");
         try
         {
-            var found = await Search(who, exact, text, () => Launch(link), token);
+            var found = await Search(who, exact ?? (known ? WhatsAppSearch.Known : null), text, () => Launch(link), token);
             string name = Short(found.Name.Length > 0 ? found.Name : who, 40);
             if (found.Pick == WhatsAppPick.Sent && exact == null) Svc.Contacts.Remember(who);
-            if (found.Pick is WhatsAppPick.None or WhatsAppPick.Several && exact == null && NumberOf(who) is { } phone && Link(phone, text) is { } chat)
+            if (exact == null && (found.Pick == WhatsAppPick.None || found.Pick == WhatsAppPick.Several && Spelled(found.Rows, who)) && NumberOf(who) is { } phone && Link(phone, text) is { } chat)
             {
                 // O número é de quem a pessoa disse: não há dúvida de quem recebe.
                 if (await ToNumber(text, () => Launch(chat), token))

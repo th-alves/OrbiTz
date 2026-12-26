@@ -25,6 +25,22 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
+        new("4.14.2", new(2026, 12, 25), "Tiago ou Thiago? Ele pergunta", new[]
+        {
+            "Com mais de um contato possível, o Orb mostra os nomes e espera você escolher."
+        }, new[]
+        {
+            "Nomes que soam igual, como Tiago e Thiago, podiam ir para a pessoa errada."
+        })
+        {
+            Lead = "O Orb só envia sozinho quando uma única pessoa responde pelo nome.",
+            Highlights = new Highlight[]
+            {
+                new("send", "accent", "WhatsApp pelo Orb", "Diga \"enviar mensagem\", o nome, e escreva o texto na ilha."),
+                new("lock", "sky", "Backup com senha", "Leve seus dados para outro PC sem medo de perder o arquivo.", "privacidade/Exportar", "Fazer um backup"),
+                new("check", "violet", "Notas cifradas no disco", "Quem copiar a pasta ou levar o disco não lê suas notas.")
+            }
+        },
         new("4.14.1", new(2026, 12, 25), "A mensagem vai até o fim", new[]
         {
             "Os ajustes de Notificações dizem por que um aviso não está aparecendo na ilha."

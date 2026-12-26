@@ -146,7 +146,7 @@ Com uma IA ligada (`OrbAi`, `OrbBrain`):
 quem ele disse e com o texto dele. Abre o link do próprio WhatsApp (`whatsapp://send`) com o texto e usa a tela "Enviar mensagem
 para" pela via dos leitores de tela: escreve o nome, lê os nomes que ela devolve, marca a linha e aperta o botão. Na conversa que se abre, confere o campo de texto e aperta o Enviar. Garantias:
 - "O que escrever para Maria?" vale por 2 minutos, e uma fala sem o chamado não a responde: esquecida, a próxima frase iria para a Maria.
-- Só envia se houver uma única pessoa possível; senão a ilha mostra os nomes e pergunta. Um grupo "Família da Maria" não é a Maria.
+- Só envia se houver uma única pessoa possível; senão a ilha mostra os nomes e pergunta. O nome é comparado pelo som, em todas as grafias (Tiago e Thiago, Luís e Luiz), e "Daniel" com um "Daniel Souza" na agenda também pergunta. Só a resposta a um aviso do WhatsApp usa o nome letra por letra. Um grupo "Família da Maria" não é a Maria.
 - Antes de apertar, confere que a janela é do aplicativo da Meta, que só essa linha está marcada e que surgiu um único botão novo.
 - Pedido por voz espera 5 s, com o nome e o texto à vista, e pode ser cancelado. Só diz "enviada" quando o campo da conversa certa, que tinha exatamente o texto pedido, esvazia depois do Enviar.
 - Se o campo mostra o nome de outra pessoa, não aperta nada. Há versões do WhatsApp que não põem o nome ali: nesse caso só vale o texto que surgiu depois de marcada uma única pessoa. O botão do microfone nunca é apertado.

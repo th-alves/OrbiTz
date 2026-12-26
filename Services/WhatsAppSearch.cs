@@ -40,6 +40,8 @@ static class WhatsAppSearch
     static readonly TimeSpan OpenLimit = TimeSpan.FromSeconds(20), FindLimit = TimeSpan.FromSeconds(4), ChatLimit = TimeSpan.FromSeconds(25);
     /// <summary>Tempos do último passo, em ms. O runner encurta.</summary>
     internal static int SendLimit = 14000, Again = 3000, Settle = 600, Uncover = 5000;
+    /// <summary>No lugar do resultado escolhido: o nome veio do próprio WhatsApp (um aviso dele), letra por letra. Não há som a confundir.</summary>
+    internal const string Known = "\u0001";
     static readonly SemaphoreSlim Turn = new(1, 1);
 
     /// <param name="find">O que escrever na busca.</param>
@@ -113,13 +115,42 @@ static class WhatsAppSearch
         List<string> names = new(), doubt = new();
         int pick = -1;
         string typed = "";
-        foreach (var (query, sure) in WhatsApp.Queries(find))
+        bool known = exact == Known;
+        if (known) exact = null;
+        else if (exact == null)
+        {
+            // Todas as grafias do mesmo som, e só depois a decisão: parar no primeiro nome igual mandou para o "tiago" o que era do "Thiago".
+            var lists = new List<(string Query, List<string> Rows)>();
+            foreach (string query in WhatsApp.Spellings(find))
+            {
+                if (!Try(() => { ((ValuePattern)box.GetCurrentPattern(ValuePattern.Pattern)).SetValue(query); return true; })) return GiveUp(Lost("a busca não aceitou o nome"));
+                if (await Listed(dialog, token) is not { } rows) return GiveUp(Lost("a lista não parou de mudar"));
+                lists.Add((typed = query, names = rows));
+            }
+            var (one, ask) = Decide(lists.Select(l => (IReadOnlyList<string>)l.Rows).ToList(), WhatsApp.Clean(find));
+            if (one == null && ask.Count > 0) return GiveUp(new(WhatsAppPick.Several, ask));
+            if (one != null)
+            {
+                if (!names.Contains(one))
+                {
+                    typed = lists.First(l => l.Rows.Contains(one)).Query;
+                    if (!Try(() => { ((ValuePattern)box.GetCurrentPattern(ValuePattern.Pattern)).SetValue(typed); return true; })) return GiveUp(Lost("a busca não aceitou o nome"));
+                    if (await Listed(dialog, token) is not { } rows) return GiveUp(Lost("a lista não parou de mudar"));
+                    names = rows;
+                }
+                pick = names.Count(n => n == one) == 1 ? names.IndexOf(one) : -1;
+                if (pick < 0) return GiveUp(Lost("a lista mudou entre as buscas"));
+            }
+            else doubt = lists.FirstOrDefault(l => l.Rows.Count > 0).Rows ?? new();
+        }
+        // Todas as grafias já foram vistas: sobra o primeiro nome, só para perguntar.
+        if (pick < 0) foreach (var (query, sure) in WhatsApp.Queries(find).Where(q => known || exact != null || !q.Sure))
         {
             typed = query;
             if (!Try(() => { ((ValuePattern)box.GetCurrentPattern(ValuePattern.Pattern)).SetValue(query); return true; })) return GiveUp(Lost("a busca não aceitou o nome"));
             if (await Listed(dialog, token) is not { } rows) return GiveUp(Lost("a lista não parou de mudar"));
             names = rows;
-            pick = exact != null ? names.Count(n => n == exact) == 1 ? names.IndexOf(exact) : -1 : sure ? Choose(names, query) : -1;
+            pick = exact != null ? names.Count(n => n == exact) == 1 ? names.IndexOf(exact) : -1 : sure && known ? Choose(names, query) : -1;
             if (pick >= 0) break;
             // Só quem começa pelo que foi dito interrompe a procura: um grupo com o nome no meio não é a pessoa.
             var close = Close(names, query);
@@ -341,6 +372,24 @@ static class WhatsAppSearch
         int Only(Func<string, bool> fits) => names.Count(fits) == 1 ? names.FindIndex(n => fits(n)) : -1;
         if (names.Contains(want)) return Only(n => n == want);
         return names.Count == 1 || want.Contains(' ') ? Only(n => n.StartsWith(want + " ", StringComparison.Ordinal)) : -1;
+    }
+
+    /// <summary>
+    /// De quem é a mensagem, entre os resultados de todas as grafias. Por voz, Tiago e Thiago são o mesmo nome, e "Daniel" pode ser
+    /// o Daniel Souza: só há uma escolha certa quando uma única pessoa responde pelo que foi dito. Senão, os nomes a perguntar, os
+    /// de escrita igual primeiro.
+    /// </summary>
+    internal static (string? One, List<string> Ask) Decide(IReadOnlyList<IReadOnlyList<string>> lists, string said)
+    {
+        string want = OrbGrammar.Sound(said), plain = OrbGrammar.Plain(said);
+        if (want.Length == 0) return (null, new());
+        var all = lists.SelectMany(l => l).Distinct().ToList();
+        var fits = all.Where(r => (OrbGrammar.Sound(r) + " ").StartsWith(want + " ", StringComparison.Ordinal))
+            .OrderBy(r => OrbGrammar.Plain(r) == plain ? 0 : OrbGrammar.Sound(r) == want ? 1 : 2).ThenBy(r => r.Length).ToList();
+        bool twins = fits.Count == 1 && lists.Any(l => l.Count(r => r == fits[0]) > 1);
+        // Um nome só que apenas começa pelo que foi dito vale se não apareceu mais ninguém, ou com nome e sobrenome.
+        bool sure = fits.Count == 1 && !twins && (OrbGrammar.Sound(fits[0]) == want || want.Contains(' ') || all.Count == 1);
+        return sure ? (fits[0], new()) : (null, fits);
     }
 
     static T? Try<T>(Func<T?> read)

@@ -109,7 +109,7 @@ public sealed partial class IslandWindow
                 await Task.Delay(LiveBanner ? 1500 : 1);
                 (found, title, text) = (new(WhatsAppPick.Sent, new[] { it.Reply }, it.Reply), "", "");
             }
-            else (found, title, text) = await WhatsApp.SendAsync(it.Reply, said, exact, CancellationToken.None);
+            else (found, title, text) = await WhatsApp.SendAsync(it.Reply, said, exact, CancellationToken.None, known: true);
         }
         catch (Exception e) { Log.Write(e); (found, title, text) = (new(WhatsAppPick.Unseen, Array.Empty<string>()), "Não consegui enviar", "Nada foi enviado."); }
         if (_closed) return;
