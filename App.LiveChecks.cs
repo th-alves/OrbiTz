@@ -842,7 +842,7 @@ public partial class App
                 return seen;
             });
             var found = await WhatsAppSearch.RunAsync(name, null, text, () => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(WhatsApp.Link(null, text)!) { UseShellExecute = true })?.Dispose(), CancellationToken.None, press: send);
-            Console.WriteLine($"{found.Pick}{(send ? "" : " (sem apertar)")}, {found.Rows.Count} resultado(s), em {time.ElapsedMilliseconds} ms");
+            Console.WriteLine($"{found.Pick}{(send ? "" : " (sem apertar)")}, {found.Rows.Count} resultado(s), em {time.ElapsedMilliseconds} ms; é a própria pessoa: {(found.Name.Contains("(você)") || found.Name.Contains("(you)") ? "sim" : "não")}");
             await Task.Delay(300);
             stop.Cancel();
             foreach (var (window, at) in await fronts)
