@@ -39,7 +39,7 @@ static class WhatsAppSearch
     const int Insist = 5000;        // página pronta há este tempo (ms) e nada da tela: o link se perdeu na abertura
     static readonly TimeSpan OpenLimit = TimeSpan.FromSeconds(20), FindLimit = TimeSpan.FromSeconds(4), ChatLimit = TimeSpan.FromSeconds(25);
     /// <summary>Tempos do último passo, em ms. O runner encurta.</summary>
-    internal static int SendLimit = 14000, Again = 3000, Settle = 600, Uncover = 5000;
+    internal static int SendLimit = 14000, Again = 3000, Settle = 600, Uncover = 5000, AwakeReads = 10;
     /// <summary>No lugar do resultado escolhido: o nome veio do próprio WhatsApp (um aviso dele), letra por letra. Não há som a confundir.</summary>
     internal const string Known = "\u0001";
     static readonly SemaphoreSlim Turn = new(1, 1);
@@ -217,7 +217,7 @@ static class WhatsAppSearch
         static int Lines(string s) => s.Split('\n', '\r').Count(l => l.Trim().Length > 0);
         AutomationElement? field = null;
         long began = Environment.TickCount64, end = began + (long)open.TotalMilliseconds, since = 0, last = 0;
-        int pressed = 0;
+        int pressed = 0, awake = 0;
         string label = "";
         bool shown = false, button = false, full = false;
         Joined = false;
@@ -250,19 +250,38 @@ static class WhatsAppSearch
                 return Handed.Sent;
             }
             if (state == null || state == "vazio") { field = null; continue; }
-            if (!full || pressed >= 3 || pressed > 0 && now - last < Again) continue;
+            // Só conta a espera com a página respondendo: travada, ela ainda pode enviar o toque anterior, e outro duplicaria a mensagem.
+            long read = Environment.TickCount64;
+            awake = read - now < 1000 ? awake + 1 : 0;
+            if (!full || pressed >= 3 || pressed > 0 && (read - last < Again || awake < AwakeReads)) continue;
             var (go, known) = Try(() => SendButton(field));
             if (go == null) continue;
             button = true;
             // Sem reconhecer o botão pelo nome, espera ele assentar: até ali pode ser o microfone.
             if (!known && now - since < Settle) continue;
-            if (Try(() => { ((InvokePattern)go.GetCurrentPattern(InvokePattern.Pattern)).Invoke(); return true; })) { pressed++; last = now; }
+            // Achar o botão pode demorar: o campo ainda tem o texto?
+            if (pressed > 0 && !Try(() => Holds(field, text))) continue;
+            if (Press(go)) pressed++;
+            last = Environment.TickCount64; awake = 0;
         }
         // Onde parou, sem nomes nem texto.
         Log.Write("whatsapp: " + (since == 0 ? Try(() => Missing(page(), text)) ?? "a conversa não foi lida" : !button ? "o Enviar da conversa não apareceu"
             : pressed == 0 ? "o Enviar da conversa não respondeu" : $"o campo da conversa não esvaziou, {pressed} toques"));
         if (Trace is { } trace) Try(() => { trace(page() is { } root ? Fields(root).Select(Text).LastOrDefault() : null, text); return true; });
         return full ? Handed.Waiting : Handed.Lost;
+    }
+
+    /// <summary>
+    /// Aperta. Um erro do Windows não prova que o toque se perdeu (a página pode ter demorado a responder), então ele conta;
+    /// só não conta quando o botão não estava lá ou estava desligado.
+    /// </summary>
+    static bool Press(AutomationElement button)
+    {
+        InvokePattern pattern;
+        try { pattern = (InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern); }
+        catch { return false; }
+        try { pattern.Invoke(); return true; }
+        catch (Exception e) { return e is not (ElementNotAvailableException or ElementNotEnabledException); }
     }
 
     static string Missing(AutomationElement? page, string text)

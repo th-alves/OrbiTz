@@ -30,7 +30,8 @@ public static class Changelog
             "Com mais de um contato possível, o Orb mostra os nomes e espera você escolher."
         }, new[]
         {
-            "Nomes que soam igual, como Tiago e Thiago, podiam ir para a pessoa errada."
+            "Nomes que soam igual, como Tiago e Thiago, podiam ir para a pessoa errada.",
+            "Com o WhatsApp travado, a mesma mensagem podia sair duas vezes."
         })
         {
             Lead = "O Orb só envia sozinho quando uma única pessoa responde pelo nome.",

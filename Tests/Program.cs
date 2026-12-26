@@ -53,6 +53,11 @@ static partial class Program
                 HomeEditTests();
                 return Report();
             }
+            if (args is ["--whatsapp"])
+            {
+                WhatsAppSendTests();
+                return Report();
+            }
             if (args is ["--glass"])
             {
                 GlassBlurTests();

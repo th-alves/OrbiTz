@@ -72,8 +72,8 @@ static partial class Program
         if (Application.Current == null) _ = new Application();
         var shutdown = Application.Current!.ShutdownMode;
         Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        var limits = (WhatsAppSearch.SendLimit, WhatsAppSearch.Again, WhatsAppSearch.Settle, WhatsAppSearch.Uncover);
-        (WhatsAppSearch.SendLimit, WhatsAppSearch.Again, WhatsAppSearch.Settle, WhatsAppSearch.Uncover) = (2500, 400, 300, 900);
+        var limits = (WhatsAppSearch.SendLimit, WhatsAppSearch.Again, WhatsAppSearch.Settle, WhatsAppSearch.Uncover, WhatsAppSearch.AwakeReads);
+        (WhatsAppSearch.SendLimit, WhatsAppSearch.Again, WhatsAppSearch.Settle, WhatsAppSearch.Uncover, WhatsAppSearch.AwakeReads) = (2500, 400, 300, 900, 3);
         try
         {
             // act recebe o campo, o botão e quantas vezes ele foi apertado; ready roda quando a conversa abre.
@@ -132,6 +132,9 @@ static partial class Program
             Check("um toque perdido é repetido", r is (WhatsAppSearch.Handed.Sent, 2, _), r.ToString());
             r = Run(Mine, "Yuri", "Enviar", (box, _, _) => After(250, box.Clear));
             Check("campo que demora a esvaziar não recebe outro toque", r is (WhatsAppSearch.Handed.Sent, 1, _), r.ToString());
+            // A página congela logo depois do toque, por mais tempo que a espera entre toques, e só então esvazia o campo.
+            r = Run(Mine, "Yuri", "Enviar", (box, _, _) => { Thread.Sleep(900); After(200, box.Clear); });
+            Check("WhatsApp travado depois do toque não recebe outro", r is (WhatsAppSearch.Handed.Sent, 1, _), r.ToString());
             r = Run(Mine, "Yuri", "Enviar", (_, _, _) => { });
             Check("sem resposta, mostra a conversa e diz que falta enviar", r is (WhatsAppSearch.Handed.Waiting, 3, 1), r.ToString());
             r = Run(Mine, "Yuri", "Senden", (box, _, _) => box.Clear());
@@ -145,7 +148,7 @@ static partial class Program
         }
         finally
         {
-            (WhatsAppSearch.SendLimit, WhatsAppSearch.Again, WhatsAppSearch.Settle, WhatsAppSearch.Uncover) = limits;
+            (WhatsAppSearch.SendLimit, WhatsAppSearch.Again, WhatsAppSearch.Settle, WhatsAppSearch.Uncover, WhatsAppSearch.AwakeReads) = limits;
             Application.Current.ShutdownMode = shutdown;
         }
 

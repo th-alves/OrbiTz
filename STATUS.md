@@ -1208,5 +1208,7 @@ Relato de 25/12/2026: uma mensagem pedida por voz para o Thiago foi para outro c
 - ✅ **Causa (`WhatsAppSearch.Run`):** a busca parava no primeiro contato de nome igual ao dito, sem procurar outras grafias. Por voz a grafia é sempre a mesma, então Tiago e Thiago eram um só.
 - ✅ **Som (`OrbGrammar.Sound`, `WhatsApp.Spellings`, `WhatsAppSearch.Decide`):** todas as grafias são buscadas antes de decidir. Mais de uma pessoa possível, contando "Daniel" e "Daniel Souza": o Orb mostra os nomes e espera a escolha.
 - ✅ **Número guardado:** com nomes de grafias diferentes na tela, não decide mais sozinho.
+- ✅ **Toque duplo (`DeliverAsync`):** com o WhatsApp travado, a espera de 3 s entre toques vencia sem ele ter respondido, e o Enviar era apertado de novo. Agora só conta o tempo com a página respondendo, e o campo é relido antes de repetir. Reproduzido com uma página que congela; `--whatsapp` roda só estes testes.
+- ⚠️ **Sem explicação:** em 2 de 4 rodadas avulsas, antes e depois da correção, um teste contou 4 toques em vez de 3. Não voltou em mais de 30 repetições.
 - ⚠️ **Custo:** cada grafia a mais leva cerca de 1 s.
 - ✅ **Verificado:** testes de 18 pares de nomes e um ensaio no WhatsApp de verdade, sem enviar: "tiago" achou duas pessoas e perguntou.
