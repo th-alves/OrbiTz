@@ -998,6 +998,21 @@ public sealed partial class IslandWindow : Window, IFrameSink
         }, DispatcherPriority.Loaded);
     }
 
+    /// <summary>Tarefa nova com o cursor no campo (botão do Início).</summary>
+    internal void NewTask()
+    {
+        OpenProductivity("tasks");
+        if (!_pages.TryGetValue("productivity", out var page) || page is not ProductivityPage prod)
+        {
+            Hub.Notify("Tarefas", "Produtividade está desligada", "Ligue o módulo em Configurações → Módulos.");
+            return;
+        }
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (!_closed && CurrentPage() == prod) prod.NewTask();
+        }, DispatcherPriority.Loaded);
+    }
+
     /// <summary>A conversa com o Orb, com o cursor na caixa. <paramref name="start"/> já fica escrito.</summary>
     public void OpenOrb(string start = "")
     {

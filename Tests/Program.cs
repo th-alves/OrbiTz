@@ -1242,6 +1242,7 @@ static partial class Program
         SecurityCoreTests();
         SecurityOrbTests();
         WhatsAppSendTests();
+        HeldNoticeTests();
         SecurityNetTests();
         SecurityDataTests();
         SecurityBackupTests();

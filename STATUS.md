@@ -1197,3 +1197,6 @@ Relato de 25/12/2026: na 4.14.0 o Orb entende a voz, mas o texto fica escrito no
 - ✅ **Coberto por outras janelas:** sem resposta em 5 s, o WhatsApp aparece, sem tomar o teclado, e volta para trás depois de enviar.
 - ✅ **Registro:** diz em que ponto parou, sem nomes nem texto.
 - ✅ **Verificado:** 12 conversas de mentira lidas pela mesma via (`Tests/WhatsAppSendTests.cs`).
+- ✅ **"+ Nova nota" e "+ Adicionar tarefa" (Início):** só abriam a página. Agora criam a nota ou abrem o campo da tarefa. O + da página Tarefas não pedia o teclado, e o que se digitava ia para o programa que estava na frente (`TasksView.StartTask`).
+- ✅ **Avisos segurados sem dizer nada (`Hub.Callers`, `HoldReason`):** "Não perturbar com o microfone em uso" vem ligado e contava programas que nunca soltam o microfone. Os conhecidos saem da conta, e os ajustes e o relatório dizem o motivo. É a hipótese para "os avisos não chegam" de um usuário, ainda não confirmada no PC dele.
+- ⛔ **Avisos só na ilha pelo registro (`ShowBanner` = 0 por aplicativo):** medido em 25/12/2026, não funciona. O balão apareceu em 25 de 25 leituras, contra 0 do aviso nascido quieto. A central recebeu os dois.

@@ -1100,7 +1100,27 @@ public static class Hub
 
     /// <summary>true quando alguma das regras do <see cref="DndRule"/> está valendo agora.</summary>
     public static bool DndActive => DndRule(Settings.Current.ManualDnd, Settings.Current.FocusDnd,
-        Svc.Focus.Pomo.Running && Svc.Focus.Pomo.Phase == FocusPhase.Focus, Settings.Current.MicDnd, Svc.Audio.MicInUse);
+        Svc.Focus.Pomo.Running && Svc.Focus.Pomo.Phase == FocusPhase.Focus, Settings.Current.MicDnd, Callers(Svc.Audio.MicApps).Count > 0);
+
+    /// <summary>
+    /// Programas que ficam com o microfone aberto o tempo todo: tratam o som, gravam a tela ou são a fala do próprio Windows. Não
+    /// são uma chamada, e contá-los segurava todos os avisos para sempre.
+    /// </summary>
+    static readonly string[] AlwaysOn = { "speechruntime", "tzorbity", "nvidia broadcast", "nvidia rtx voice", "nvidia overlay", "nvidia share", "nvcontainer", "nvsphelper", "steelseries", "voicemod", "krisp",
+        "voicemeeter", "wavelink", "elgato", "icue", "lghub", "razer", "rtkaud", "rtkuwp", "nahimic", "a-volute", "sonicstudio", "obs32", "obs64", "medal", "audiodg" };
+    /// <summary>Quem usa o microfone e pode ser uma chamada.</summary>
+    internal static List<string> Callers(IEnumerable<string> apps) => apps.Where(a => !AlwaysOn.Any(o => a.StartsWith(o, StringComparison.OrdinalIgnoreCase))).ToList();
+
+    /// <summary>Por que os avisos não aparecem na ilha agora; vazio = aparecem.</summary>
+    internal static string HoldReason()
+    {
+        var s = Settings.Current;
+        if (!s.BannerEnabled) return "\"Mostrar avisos na ilha\" está desligado";
+        if (s.ManualDnd) return "o Não perturbar está ligado";
+        if (s.MicDnd && Callers(Svc.Audio.MicApps) is { Count: > 0 } calls) return "o microfone está em uso por " + string.Join(", ", calls.Take(3));
+        if (DndActive) return "o foco está em andamento";
+        return Game.HoldBanners ? "o modo jogo está segurando os avisos" : "";
+    }
     /// <summary>Regra pura de retenção de banners: Não perturbar ou modo jogo com "segurar avisos".</summary>
     public static bool HoldRule(bool dnd, bool gameHold) => dnd || gameHold;
     /// <summary>true quando os banners estão sendo retidos agora (entregues em resumo ao acabar).</summary>

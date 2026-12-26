@@ -688,6 +688,8 @@ public sealed class HomePage : PollingPage
     }
 
     internal static void Open(string page) => IslandWindow.Instance?.OpenPage(page);
+    /// <summary>Abre as tarefas já com o campo da nova pronto para escrever.</summary>
+    internal static void NewTask() => IslandWindow.Instance?.NewTask();
     internal static void OpenTasks() => IslandWindow.Instance?.OpenProductivity("tasks");
 
     protected override void StartPolling()

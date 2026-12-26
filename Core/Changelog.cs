@@ -25,8 +25,13 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
-        new("4.14.1", new(2026, 12, 25), "A mensagem vai até o fim", Array.Empty<string>(), new[]
+        new("4.14.1", new(2026, 12, 25), "A mensagem vai até o fim", new[]
         {
+            "Os ajustes de Notificações dizem por que um aviso não está aparecendo na ilha."
+        }, new[]
+        {
+            "\"Nova nota\" e \"Adicionar tarefa\", no Início, já abrem prontas para escrever.",
+            "Programas que deixam o microfone sempre aberto não seguram mais os avisos.",
             "O Orb escrevia no WhatsApp e às vezes não apertava Enviar. Agora ele insiste e confere.",
             "Com o número salvo, a mensagem é enviada, e não só escrita.",
             "Se o WhatsApp não responder, a conversa fica à vista e a ilha avisa que falta enviar."

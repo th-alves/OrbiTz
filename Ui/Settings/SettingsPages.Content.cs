@@ -289,11 +289,11 @@ sealed partial class SettingsPage
         var windows = Section("Windows");
         var listen = Switch(windows, "Receber avisos do Windows", "", () => S.ListenWindowsNotifications, v => S.ListenWindowsNotifications = v,
             SettingsChange.Service, "central de notificações");
-        void Status() => listen.SetHelp("Estado: " + Svc.WinNotifs.Status);
+        void Status() => listen.SetHelp("Estado: " + Svc.WinNotifs.Status + (S.ListenWindowsNotifications && Hub.HoldReason() is { Length: > 0 } why ? $". Agora não aparecem: {why}." : ""));
         void Later() => listen.Dispatcher.BeginInvoke(() => Status());
         _syncs.Add(Status);
-        _show.Add(() => { Svc.WinNotifs.StatusChanged += Later; Status(); });
-        _hide.Add(() => Svc.WinNotifs.StatusChanged -= Later);
+        _show.Add(() => { Svc.WinNotifs.StatusChanged += Later; Svc.Audio.MicChanged += Later; Hub.HeldChanged += Later; Status(); });
+        _hide.Add(() => { Svc.WinNotifs.StatusChanged -= Later; Svc.Audio.MicChanged -= Later; Hub.HeldChanged -= Later; });
         Row(windows, "Avisos do Windows", "Se um aplicativo não avisa aqui, veja se o Windows deixa ele avisar.",
             SettingsUi.MakeButton("Abrir no Windows", () => { if (!Settings.Ephemeral) Process.Start(new ProcessStartInfo("ms-settings:notifications") { UseShellExecute = true })?.Dispose(); }), "permissão central");
 

@@ -20,9 +20,12 @@ internal sealed class WindowsNoticeSource
     public Func<CancellationToken, Task<IReadOnlyList<WindowsNotice>>> Read { get; init; } = async token =>
         (await UserNotificationListener.Current.GetNotificationsAsync(NotificationKinds.Toast).AsTask(token)).Select(n => new WindowsNotice(n.Id, () =>
         {
-            var app = n.AppInfo;
+            // Há aplicativos de que o Windows não sabe dizer o nome: o aviso vale mesmo assim.
+            string id = "", name = "Windows";
+            try { id = n.AppInfo?.AppUserModelId ?? ""; } catch (Exception e) { Log.Write($"Inbox: aplicativo sem id ({e.HResult:X8})"); }
+            try { name = n.AppInfo?.DisplayInfo?.DisplayName is { Length: > 0 } said ? said : name; } catch (Exception e) { Log.Write($"Inbox: aplicativo sem nome ({e.HResult:X8})"); }
             var texts = n.Notification?.Visual?.GetBinding(KnownNotificationBindings.ToastGeneric)?.GetTextElements();
-            return (app?.AppUserModelId ?? "", app?.DisplayInfo?.DisplayName ?? "Windows", texts?.Select(t => t.Text).ToList() ?? new List<string>());
+            return (id, name, texts?.Select(t => t.Text).ToList() ?? new List<string>());
         }, () => LogoOf(n))).ToList();
 
     /// <summary>O logotipo do pacote. Chamado fora da interface: a espera não trava nada.</summary>
@@ -232,7 +235,8 @@ public sealed class WindowsNotificationService
                 PublishOnce(_seen, n.Id, () => Hub.Notify(app, title, body, reply: reply, photo: photo, icon: icon));
                 if (generation != _generation) return;
             }
-            catch (Exception e) { Log.Write($"Inbox: item inválido ({e.HResult:X8})"); }
+            // Marcado como visto: sem isso, o mesmo aviso falharia de novo a cada volta.
+            catch (Exception e) { _seen.Add(n.Id); Log.Write($"Inbox: item inválido ({e.HResult:X8})"); }
         }
         if (generation != _generation) return;
         _seen.IntersectWith(ids);

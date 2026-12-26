@@ -100,7 +100,8 @@ public static class Diagnostics
         sb.AppendLine($"TzOrbity {Version()} · Windows {Environment.OSVersion.Version} · .NET {Environment.Version}");
         sb.AppendLine($"sessão há {Uptime:h\\:mm\\:ss} · erros {Errors}");
         sb.AppendLine($"estilo {s.Style}/{s.Look} · animação {s.IslandAnim}/{s.MotionIntensity} · sombra {s.WindowShadow}");
-        sb.AppendLine($"tamanhos {s.ExpandedWidth:0}x{s.ExpandedHeight:0} / {s.CollapsedWidth:0}x{s.CollapsedHeight:0} · módulos {Modules.All.Count(m => s.IsOn(m.Id))}/{Modules.All.Length}");
+        sb.AppendLine($"tamanhos {s.ExpandedWidth:0}x{s.ExpandedHeight:0} / {s.CollapsedWidth:0}x{s.CollapsedHeight:0} · módulos {Modules.All.Count(m => s.IsOn(m.Id))}/{Modules.All.Length}"
+            + (Modules.All.Where(m => !s.IsOn(m.Id)).Select(m => m.Id).ToList() is { Count: > 0 } off ? $" (desligados: {string.Join(", ", off)})" : ""));
         if (IslandWindow.Instance is { } ilha)
         {
             sb.AppendLine(ilha.Describe());
@@ -110,6 +111,7 @@ public static class Diagnostics
         sb.AppendLine(Perf.Line());
         sb.AppendLine($"tracks ativas {MotionEngine.ActiveCount}" + (Eco.Active ? $" · economia ligada ({Eco.Reason})" : ""));
         sb.AppendLine("modo jogo: " + Game.Line());
+        sb.AppendLine($"avisos: do Windows {Svc.WinNotifs.Status}; na ilha {(Hub.HoldReason() is { Length: > 0 } why ? "segurados, " + why : "aparecem")}; retidos {Hub.HeldCount}; recebidos {Hub.Inbox.Count}");
         if (Health.All.Count > 0)
         {
             sb.AppendLine();

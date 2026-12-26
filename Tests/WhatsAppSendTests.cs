@@ -8,6 +8,43 @@ namespace TzOrbity.Tests;
 
 static partial class Program
 {
+    static void HeldNoticeTests()
+    {
+        Console.WriteLine("avisos: o que os segura");
+        Check("quem trata o som ou grava a tela não é uma chamada", Hub.Callers(new[] { "NVIDIA Broadcast", "SteelSeriesSonar", "obs64", "SpeechRuntime", "VoicemodDesktop" }).Count == 0);
+        Check("uma chamada continua segurando os avisos", Hub.Callers(new[] { "Discord", "obs64", "ms-teams" }) is ["Discord", "ms-teams"]);
+        var s = Settings.Current;
+        var (banner, manual) = (s.BannerEnabled, s.ManualDnd);
+        try
+        {
+            (s.BannerEnabled, s.ManualDnd) = (true, true);
+            Check("a ilha diz por que não mostra o aviso", Hub.HoldReason().Contains("Não perturbar"), Hub.HoldReason());
+            s.BannerEnabled = false;
+            Check("avisos desligados também são ditos", Hub.HoldReason().Contains("Mostrar avisos na ilha"));
+            Check("o relatório diz como estão os avisos", Diagnostics.Report().Contains("avisos: do Windows"));
+        }
+        finally { (s.BannerEnabled, s.ManualDnd) = (banner, manual); }
+
+        Console.WriteLine("produtividade: nova tarefa e nova nota");
+        var shutdown = Application.Current!.ShutdownMode;
+        Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        var page = new ProductivityPage();
+        var w = new Window { Content = page.View, Width = 660, Height = 300, WindowStyle = WindowStyle.None, WindowStartupLocation = WindowStartupLocation.Manual, Left = -30000, Top = -30000, ShowInTaskbar = false, ShowActivated = false };
+        try
+        {
+            w.Show();
+            page.Shown();
+            static void Pump() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            page.NewTask();
+            Pump();
+            Check("nova tarefa deixa o cursor no campo", System.Windows.Input.FocusManager.GetFocusedElement(w) is TextBox { IsVisible: true }, System.Windows.Input.FocusManager.GetFocusedElement(w)?.GetType().Name ?? "nada");
+            page.Capture();
+            Pump();
+            Check("nova nota deixa o cursor no editor", System.Windows.Input.FocusManager.GetFocusedElement(w) is RichTextBox { IsVisible: true }, System.Windows.Input.FocusManager.GetFocusedElement(w)?.GetType().Name ?? "nada");
+        }
+        finally { page.Hidden(); w.Close(); Application.Current.ShutdownMode = shutdown; }
+    }
+
     /// <summary>O último passo do envio numa conversa de mentira: uma janela com o campo e o botão, lida pela mesma via do WhatsApp.</summary>
     static void WhatsAppSendTests()
     {

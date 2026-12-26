@@ -278,9 +278,9 @@ internal sealed class CalendarTile : HomeTile
         var add = K.T("+ Adicionar tarefa", 11, K.Accent, true);
         add.Cursor = Cursors.Hand; add.Margin = new Thickness(0, 8, 0, 0);
         add.HorizontalAlignment = HorizontalAlignment.Center;
-        add.MouseLeftButtonUp += (_, _) => HomePage.OpenTasks();
+        add.MouseLeftButtonUp += (_, _) => HomePage.NewTask();
         FK.Focusable(add, "Adicionar tarefa");
-        add.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { e.Handled = true; HomePage.OpenTasks(); } };
+        add.KeyDown += (_, e) => { if (e.Key is Key.Enter or Key.Space) { e.Handled = true; HomePage.NewTask(); } };
         bottom.Children.Add(add);
         _add = add;
         _join = AyaKit.Pill("Entrar", Join, K.Accent, AyaKit.Soft(K.Accent), 26, 11, 14);
@@ -830,7 +830,7 @@ internal sealed class TasksTile : HomeTile
     {
         _text.HorizontalAlignment = HorizontalAlignment.Center; _text.TextAlignment = TextAlignment.Center;
         _text.TextWrapping = TextWrapping.NoWrap; _text.TextTrimming = TextTrimming.CharacterEllipsis;
-        var add = AyaKit.Pill("+ Adicionar tarefa", HomePage.OpenTasks, K.Accent, AyaKit.Soft(K.Accent), 28, 11, 12);
+        var add = AyaKit.Pill("+ Adicionar tarefa", HomePage.NewTask, K.Accent, AyaKit.Soft(K.Accent), 28, 11, 12);
         add.HorizontalAlignment = HorizontalAlignment.Center;
         var tasks = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         tasks.Children.Add(Heading("Tarefas"));
@@ -1307,7 +1307,7 @@ internal sealed class NotesTile : HomeTile
         _text.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
         _text.LineHeight = 16;
         _text.MaxHeight = 48;
-        var add = AyaKit.Pill("+ Nova nota", () => IslandWindow.Instance?.OpenProductivity("notes"), K.Accent, AyaKit.Soft(K.Accent), 28, 11, 12);
+        var add = AyaKit.Pill("+ Nova nota", () => IslandWindow.Instance?.QuickCapture(), K.Accent, AyaKit.Soft(K.Accent), 28, 11, 12);
         add.HorizontalAlignment = HorizontalAlignment.Center;
         var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         panel.Children.Add(Heading("Notas"));

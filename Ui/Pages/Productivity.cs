@@ -57,6 +57,12 @@ public sealed class ProductivityPage : PageBase
         (_sub as NotesView)?.NewNote();
     }
 
+    public void NewTask()
+    {
+        if (_sub is not TasksView) Select("tasks", false);
+        (_sub as TasksView)?.StartTask();
+    }
+
     /// <summary>Seleciona uma aba ("notes", "tasks", "agenda", "shortcuts"). Usado pelo harness (--page productivity=tasks).</summary>
     public void SelectTab(string id)
     {
@@ -302,7 +308,7 @@ sealed class TasksView : PageBase
         ringTxt.Children.Add(_count);
         ringTxt.Children.Add(lbl.M(0, 2, 0, 0));
         ringHost.Children.Add(ringTxt);
-        var addBtn = AyaKit.Circle("plus", "Nova tarefa", () => { ToggleForm(true); _input.Focus(); }, 30, AyaKit.Soft(K.Accent, 0x40), K.Accent, 14);
+        var addBtn = AyaKit.Circle("plus", "Nova tarefa", StartTask, 30, AyaKit.Soft(K.Accent, 0x40), K.Accent, 14);
         var editBtn = AyaKit.Circle("pen", "Editar tarefa", () => EditSelected(), 30, K.CardStrong, K.Fg, 14);
         var btns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 12, 0, 0) };
         btns.Children.Add(addBtn);
@@ -386,6 +392,17 @@ sealed class TasksView : PageBase
         Svc.Tasks.Changed -= Refresh;
     }
 
+    /// <summary>
+    /// Abre o formulário com o cursor no campo. A ilha não toma o teclado ao ser clicada: sem pedir, o que se digita ia para o
+    /// programa que estava na frente.
+    /// </summary>
+    internal void StartTask()
+    {
+        ToggleForm(true);
+        IslandWindow.Instance?.EnableKeyboard();
+        _input.Dispatcher.BeginInvoke(() => { if (_shown && _input.IsVisible) { _input.Focus(); Keyboard.Focus(_input); } }, DispatcherPriority.Input);
+    }
+
     internal void ToggleForm(bool open)
     {
         _form.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
@@ -395,7 +412,7 @@ sealed class TasksView : PageBase
     void EditSelected()
     {
         var t = _selected != null && Svc.Tasks.Items.Contains(_selected) ? _selected : Svc.Tasks.Sorted().FirstOrDefault(x => !x.Done);
-        if (t == null) { ToggleForm(true); _input.Focus(); return; }
+        if (t == null) { StartTask(); return; }
         foreach (var c in _list.Children)
             if (c is Grid g && g.Tag == t) { _selected = t; Edit(g, t); return; }
     }
