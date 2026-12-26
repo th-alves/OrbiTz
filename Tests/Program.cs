@@ -138,6 +138,13 @@ static partial class Program
                 AppLogoTests();
                 return Report();
             }
+            if (args is ["--levels", ..])      // --levels <pasta>: também fotografa cada combinação
+            {
+                MixerTests();
+                LevelControlTests();
+                SystemPageFits(args.ElementAtOrDefault(1));
+                return Report();
+            }
             if (args is ["--motion"])
             {
                 Console.WriteLine("Teste parcial de movimento, posicionamento e letras");
@@ -1229,6 +1236,8 @@ static partial class Program
         StyleHopTests();
         FaultTests();
         MixerTests();
+        LevelControlTests();
+        SystemPageFits();
         EnduranceTests();
         ClaudeSessionTests();
         BannerTests();
@@ -6651,6 +6660,142 @@ static partial class Program
                 && !CometIntro.Allowed(allowed, played: true) && !CometIntro.Allowed(allowed, visible: false));
         }
         finally { SystemMotion.Reduced = oldReduced; }
+    }
+
+    static void LevelControlTests()
+    {
+        Console.WriteLine("cápsulas e dial de nível (Sistema e Mixer)");
+        if (Application.Current == null) _ = new Application();
+        Check("a cápsula em zero ainda mostra o círculo do ícone", LevelPill.Reach(0, 200, 40) == 40 && LevelPill.Reach(1, 200, 40) == 200);
+        Check("o cursor pega o centro da ponta redonda",
+            new[] { 0, .25, .5, 1 }.All(v => Math.Abs(LevelPill.ValueAt(LevelPill.Reach(v, 200, 40) - 20, 200, 40) - v) < 1e-9));
+        Check("fora da cápsula o valor para nas pontas", LevelPill.ValueAt(-50, 200, 40) == 0 && LevelPill.ValueAt(500, 200, 40) == 1);
+        Check("cápsula sem espaço não divide por zero", LevelPill.ValueAt(10, 40, 40) == 0);
+
+        Vector Ring(double turn) { double a = (135 + turn) * Math.PI / 180; return new(Math.Cos(a), Math.Sin(a)); }
+        Check("o dial começa embaixo à esquerda e sobe no sentido horário",
+            Math.Abs(LevelDial.TurnAt(Ring(0))) < 1e-6 && Math.Abs(LevelDial.TurnAt(new Vector(0, -1)) - 135) < 1e-6 && Math.Abs(LevelDial.TurnAt(Ring(270)) - 270) < 1e-6);
+        Check("na abertura vale a ponta mais próxima", LevelDial.TurnAt(Ring(300)) > 270 && LevelDial.TurnAt(Ring(340)) < 0);
+        double turn = 0, top = 0;
+        bool leaps = false;
+        for (int i = 0; i <= 400; i += 5)
+        {
+            double next = LevelDial.Follow(turn, LevelDial.TurnAt(Ring(i % 360)));
+            leaps |= Math.Abs(next - turn) > 6;
+            turn = next; top = Math.Max(top, turn);
+        }
+        Check("arrastar além da ponta não salta de 100% para 0%", !leaps && top > 390, $"{turn:0.#}");
+
+        var pill = new LevelPill(new Border(), "Volume");
+        double? got = null;
+        pill.Changed += v => got = v;
+        pill.Value = .3;
+        var range = (System.Windows.Automation.Provider.IRangeValueProvider)System.Windows.Automation.Peers.UIElementAutomationPeer
+            .CreatePeerForElement(pill).GetPattern(System.Windows.Automation.Peers.PatternInterface.RangeValue);
+        Check("valor de fora não conta como ação do usuário", got == null && range.Value == .3);
+        range.SetValue(.8);
+        Check("o leitor de tela muda o nível", got == .8 && pill.Value == .8);
+
+        Check("caixa na saída de fone continua caixa; fone da mesma marca continua fone",
+            MixerService.IconOf(3, "Edifier (3- High Definition Audio Device)") == "speaker" && MixerService.IconOf(3, "Headset (Edifier W820NB)") == "headphones"
+            && MixerService.IconOf(5, "Speakers (HyperX Cloud)") == "headphones");
+        Check("as colunas do mixer se aproximam antes de a fileira andar",
+            MixerPage.SlotFor(370, 2) == 94 && MixerPage.SlotFor(370, 6) == 61 && MixerPage.SlotFor(370, 12) == 54);
+        string Short(string name, params string[] others) => MixerPage.ShortName(name, others.Prepend(name));
+        Check("nome curto da saída: tipo genérico mostra o modelo",
+            Short("Headset (BBH621)") == "BBH621" && MixerService.IconOf(1, "Headset (BBH621)") == "headphones"
+            && Short("Alto-falantes (Realtek Audio)") == "Realtek Audio" && Short("Fones de ouvido (2- WH-1000XM4)") == "WH-1000XM4");
+        Check("nome curto da saída: marca fica, número do driver sai",
+            Short("Edifier (3- High Definition Audio Device)", "Headset (BBH621)") == "Edifier"
+            && Short("Speakers (3- High Definition Audio Device)") == "Speakers" && Short("Alto-falantes (USB Audio Device)") == "Alto-falantes");
+        Check("nomes curtos iguais viram os completos",
+            Short("Edifier (3- High Definition Audio Device)", "Edifier (USB Audio Device)") == "Edifier (High Definition Audio Device)"
+            && Short("Headset (BBH621)", "Headphones (BBH621)") == "Headset (BBH621)");
+        Check("ícone pelo tipo e pelo nome da saída",
+            MixerService.IconOf(3) == "headphones" && MixerService.IconOf(5) == "headphones" && MixerService.IconOf(9) == "monitor" && MixerService.IconOf(1) == "speaker"
+            && MixerService.IconOf(1, "Galaxy Buds2") == "headphones" && MixerService.IconOf(1, "AOC (HDMI)") == "monitor"
+            && MixerService.IconOf(1, "Alto-falantes (Realtek Audio)") == "speaker");
+
+        var outs = new[] { new MixerDevice("b", "Headset (BBH621)", false), new MixerDevice("a", "Edifier", true) };
+        var mixer = new MixerService();
+        mixer.Fixture(Array.Empty<MixerApp>(), MixerService.Order(outs));
+        var old = mixer.Devices;
+        int readAt = mixer.Version;
+        mixer.MarkDefault("b");
+        Check("trocar a saída não muda a ordem dos botões",
+            mixer.Devices.Select(d => d.Id).SequenceEqual(old.Select(d => d.Id))
+            && MixerService.Order(mixer.Devices).Select(d => d.Id).SequenceEqual(old.Select(d => d.Id))
+            && mixer.Devices.Single(d => d.IsDefault).Id == "b" && mixer.DeviceName == "Headset (BBH621)");
+        Check("leitura começada antes da troca não a desfaz",
+            ReferenceEquals(MixerService.Accept(mixer.Devices, old, readAt, mixer.Version), mixer.Devices)
+            && ReferenceEquals(MixerService.Accept(mixer.Devices, old, mixer.Version, mixer.Version), old));
+    }
+
+    /// <summary>A seção Sistema cabe na menor altura da ilha, com qualquer número de monitores e de aparelhos.</summary>
+    static void SystemPageFits(string? shots = null)
+    {
+        Console.WriteLine("Sistema cabe na ilha sem rolar");
+        if (Application.Current == null) _ = new Application();
+        var screens = Svc.Brightness.Devices.ToList();
+        var linked = Svc.Bluetooth.Devices.ToList();
+        const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        try
+        {
+            // Cada letra é uma tela: B só tem brilho, C também tem contraste.
+            foreach (var (monitors, gadgets) in new[] { ("", 0), ("B", 0), ("C", 1), ("BC", 0), ("BC", 3), ("CC", 3), ("BCC", 2), ("CBCB", 8) })
+            {
+                Svc.Brightness.Devices.Clear(); Svc.Bluetooth.Devices.Clear();
+                for (int i = 0; i < monitors.Length; i++)
+                    Svc.Brightness.Devices.Add(new DisplayDevice { Name = i == 0 ? "Tela interna" : "27G2WG" + i, Key = "m" + i, Max = 100, Cur = 70, HasContrast = monitors[i] == 'C', CMax = 100, CCur = 60 });
+                for (int i = 0; i < gadgets; i++) Svc.Bluetooth.Devices.Add(new BtDevice("d" + i, "Aparelho número " + i, 50, BtKind.Mouse));
+                var page = new SystemPage();
+                page.Relayout(force: true);
+                foreach (var build in new[] { "BuildDisplays", "BuildDevices" }) typeof(SystemPage).GetMethod(build, Hidden)!.Invoke(page, null);
+                void Fit()
+                {
+                    for (int pass = 0; pass < 3; pass++)
+                    {
+                        page.View.Measure(new Size(618, 208)); page.View.Arrange(new Rect(0, 0, 618, 208)); page.View.UpdateLayout();
+                    }
+                }
+                Fit();
+                string name = $"{(monitors.Length == 0 ? "sem telas" : monitors)}, {gadgets} aparelho(s)";
+                Check(name, page.Scroller!.ViewportHeight > 100 && page.Scroller.ScrollableHeight < .5,
+                    $"sobram {page.Scroller.ScrollableHeight:0.#} de {page.Scroller.ViewportHeight:0.#}");
+                if (shots != null) Photo(name);
+                var picker = (Border)typeof(SystemPage).GetField("_screens", Hidden)!.GetValue(page)!;
+                bool wanted = monitors.Sum(c => c == 'C' ? 2 : 1) > 4;
+                Check("  o seletor só aparece quando as telas não cabem juntas", (picker.Parent != null) == wanted);
+                if (!wanted) continue;
+                var spots = new HashSet<double>();
+                for (int i = 0; i < monitors.Length; i++)
+                {
+                    typeof(SystemPage).GetMethod("ShowScreen", Hidden)!.Invoke(page, new object?[] { "m" + i });
+                    Fit();
+                    spots.Add(Math.Round(picker.TranslatePoint(new Point(), page.View).Y, 1));
+                    if (shots != null) Photo($"{name}, tela {i + 1}");
+                }
+                Check("  trocar de tela não tira o seletor do lugar", spots.Count == 1, string.Join(" e ", spots));
+
+                void Photo(string file)
+                {
+                    var back = new DrawingVisual();
+                    using (var dc = back.RenderOpen()) dc.DrawRectangle(K.Bg, null, new Rect(0, 0, 618, 208));
+                    var png = new System.Windows.Media.Imaging.RenderTargetBitmap(618, 208, 96, 96, PixelFormats.Pbgra32);
+                    png.Render(back); png.Render(page.View);
+                    var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                    encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(png));
+                    Directory.CreateDirectory(shots!);
+                    using var stream = File.Create(Path.Combine(shots!, file + ".png"));
+                    encoder.Save(stream);
+                }
+            }
+        }
+        finally
+        {
+            Svc.Brightness.Devices.Clear(); Svc.Brightness.Devices.AddRange(screens);
+            Svc.Bluetooth.Devices.Clear(); Svc.Bluetooth.Devices.AddRange(linked);
+        }
     }
 
     static void MixerTests()

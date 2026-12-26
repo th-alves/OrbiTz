@@ -33,7 +33,8 @@ static class Demo
         {
             App("a", "Spotify", .72f, true), App("b", "Google Chrome", .5f, true),
             App("c", "Discord", .9f, false, true), App("#system", "Sons do sistema", .35f, false, system: true)
-        }, new[] { new MixerDevice("1", "Alto-falantes (Realtek Audio)", true), new MixerDevice("2", "Fones (Galaxy Buds2)", false) });
+        }, new[] { new MixerDevice("1", "Alto-falantes (Realtek Audio)", true), new MixerDevice("2", "Fones (Galaxy Buds2)", false, "headphones"),
+            new MixerDevice("3", "AOC 27G2 (NVIDIA High Definition Audio)", false, "monitor") });
 
         Svc.Contacts.Replace(new[] { new Contact { Name = "Marina Costa", Phone = "" }, new Contact { Name = "Trabalho", Phone = "" } });
         Settings.Current.AmbienceLevels["rain"] = .7;

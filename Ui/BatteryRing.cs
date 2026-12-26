@@ -205,6 +205,9 @@ public sealed class BatteryRing : FrameworkElement, IFrameSink
     }
 }
 
+/// <summary>Como o aparelho aparece: nome embaixo do anel (grande ou pequeno), ao lado dele, ou só o anel com a %.</summary>
+public enum DeviceLook { Full, Small, Row, Mini }
+
 /// <summary>Bloco de um aparelho: anel com o ícone, nome e % (cor do nível) contando junto com a varredura.</summary>
 public sealed class DeviceTile : Border
 {
@@ -217,7 +220,7 @@ public sealed class DeviceTile : Border
     readonly Grid _grid = new();
     readonly StackPanel _txt = new() { VerticalAlignment = VerticalAlignment.Center };
     int? _shown;
-    bool? _compact;
+    DeviceLook? _look;
     BtKind _kind = (BtKind)(-1);
 
     public static string IconFor(BtKind k) => k switch
@@ -245,14 +248,14 @@ public sealed class DeviceTile : Border
     public DeviceTile(BtDevice d)
     {
         Id = d.Id;
-        Width = 88; Padding = new Thickness(4, 6, 4, 6); CornerRadius = new CornerRadius(14);
+        Width = 88; Padding = new Thickness(4, 6, 4, 6); CornerRadius = new CornerRadius(22);
         Background = Brushes.Transparent;
         _ring = new BatteryRing(_iconHost) { Width = 58, Height = 58 };
         _name.TextTrimming = TextTrimming.CharacterEllipsis;
         _txt.Children.Add(_name); _txt.Children.Add(_pct);
         _grid.Children.Add(_ring); _grid.Children.Add(_txt);
         Child = _grid;
-        SetCompact(false);
+        SetLook(DeviceLook.Row);
 
         // clique abre a tela de Bluetooth do Windows (onde ele mostra a % de cada aparelho)
         Cursor = Cursors.Hand;
@@ -279,17 +282,14 @@ public sealed class DeviceTile : Border
         Update(d, true, 0);
     }
 
-    /// <summary>
-    /// Normal: anel 58 px com nome e % embaixo (precisa de ~108 px de altura).
-    /// Compacto: anel 46 px com nome e % ao lado, para quando o card Dispositivos fica baixo
-    /// (ex.: monitor externo com brilho e contraste deixa o card Controles mais alto).
-    /// </summary>
-    public void SetCompact(bool compact)
+    /// <summary>Full precisa de ~108 px de altura; os outros cabem em 68.</summary>
+    public void SetLook(DeviceLook look)
     {
-        if (_compact == compact) return;
-        _compact = compact;
+        if (_look == look) return;
+        _look = look;
+        _name.Visibility = look == DeviceLook.Mini ? Visibility.Collapsed : Visibility.Visible;
         _grid.ColumnDefinitions.Clear(); _grid.RowDefinitions.Clear();
-        if (compact)
+        if (look == DeviceLook.Row)
         {
             Width = double.NaN; Padding = new Thickness(4, 4, 10, 4);
             _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -302,23 +302,30 @@ public sealed class DeviceTile : Border
         }
         else
         {
-            Width = 88; Padding = new Thickness(4, 6, 4, 6);
+            bool mini = look == DeviceLook.Mini, small = look == DeviceLook.Small;
+            Width = mini ? 54 : 88; Padding = mini ? new Thickness(2) : small ? new Thickness(4, 0, 4, 0) : new Thickness(4, 6, 4, 6);
             _grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             _grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            _ring.Width = _ring.Height = 58; _ring.Thickness = 3.6; _ring.HorizontalAlignment = HorizontalAlignment.Center;
+            _ring.Width = _ring.Height = mini ? 42 : small ? 35 : 58; _ring.Thickness = mini || small ? 2.8 : 3.6; _ring.HorizontalAlignment = HorizontalAlignment.Center;
             Grid.SetRow(_txt, 1); Grid.SetColumn(_txt, 0);
-            _txt.Margin = new Thickness(0, 6, 0, 0); _txt.HorizontalAlignment = HorizontalAlignment.Center;
+            _txt.Margin = new Thickness(0, mini ? 0 : small ? 1 : 6, 0, 0); _txt.HorizontalAlignment = HorizontalAlignment.Center;
             _name.HorizontalAlignment = _pct.HorizontalAlignment = HorizontalAlignment.Center;
             _name.MaxWidth = 80; _pct.Margin = new Thickness(0, 1, 0, 0);
         }
+        SizeIcon();
         _ring.InvalidateVisual();
+    }
+
+    void SizeIcon()
+    {
+        if (_iconHost.Child is FrameworkElement icon) icon.Width = icon.Height = _look == DeviceLook.Small ? 15 : 20;
     }
 
     public void Update(BtDevice d, bool entering, double delay)
     {
         _name.Text = d.Name;
         ToolTip = $"{d.Name}\n{KindName(d.Kind)}" + (d.Battery is int b ? $" · bateria {b}%" : " · bateria não informada") + "\nClique para abrir o Bluetooth do Windows";
-        if (d.Kind != _kind) { _kind = d.Kind; _iconHost.Child = Ico.Make(IconFor(d.Kind), 20, K.Fg, 1.7); }
+        if (d.Kind != _kind) { _kind = d.Kind; _iconHost.Child = Ico.Make(IconFor(d.Kind), 20, K.Fg, 1.7); SizeIcon(); }
         if (!entering && d.Battery == _shown) return;
 
         _ring.Set(d.Battery, entering, delay);

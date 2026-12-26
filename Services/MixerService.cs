@@ -18,7 +18,8 @@ public sealed class MixerApp
     internal readonly List<AudioSessionControl> Sessions = new();
 }
 
-public sealed record MixerDevice(string Id, string Name, bool IsDefault);
+/// <param name="Icon">Desenho do tipo de aparelho: caixa, fone ou monitor.</param>
+public sealed record MixerDevice(string Id, string Name, bool IsDefault, string Icon = "speaker");
 
 /// <summary>
 /// Mixer de volume (Core Audio via NAudio): volume e mudo de cada app que usa o som, volume geral e troca do
@@ -29,6 +30,7 @@ public sealed class MixerService
     MMDeviceEnumerator? _en;
     MMDevice? _dev;
     string _devId = "";
+    int _version;   // sobe a cada troca de saída: leitura começada antes dela já nasce velha
     bool _logged;
     bool _stopped;
     readonly Dictionary<int, (string Key, string Name, string? Path)?> _procs = new();
@@ -171,6 +173,7 @@ public sealed class MixerService
         if (_fixture != null) { Known = true; done(); return; }
         var ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
         bool first = !Known;
+        int version = _version;   // lida aqui: a outra thread não toca nos campos que mudam
         // Thread própria em STA: é o que o shell pede para entregar ícones.
         var aside = new Thread(() =>
         {
@@ -194,7 +197,7 @@ public sealed class MixerService
             ui.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() =>
             {
                 if (_stopped) return;
-                if (list != null) Devices = list;
+                Devices = Accept(Devices, list, version, _version);
                 Known = true;
                 done();
             }));
@@ -215,6 +218,26 @@ public sealed class MixerService
         }
     }
 
+    /// <summary>
+    /// Desenho do aparelho. O nome vem antes do formato que o driver declara (EndpointFormFactor: 3 fone,
+    /// 5 headset, 9 saída de vídeo) porque fones Bluetooth costumam se declarar caixas de som (1).
+    /// </summary>
+    internal static string IconOf(uint form, string name = "")
+    {
+        bool Has(string pattern) => System.Text.RegularExpressions.Regex.IsMatch(name, pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (Has(@"headset|headphone|earphone|\bfones?\b|auscultador|buds|airpods")) return "headphones";
+        // Caixa ligada na saída de fone do PC: o driver declara fone (3), e só o nome diz o que ela é.
+        if (Has(@"\bcaixas?\b|soundbar|edifier")) return "speaker";
+        if (form is 3 or 5) return "headphones";
+        return form == 9 || Has("HDMI|DisplayPort") ? "monitor" : "speaker";
+    }
+
+    static uint FormFactor(MMDevice d)
+    {
+        try { return d.Properties[PropertyKeys.PKEY_AudioEndpoint_FormFactor].Value is uint form ? form : 0; }
+        catch { return 0; }      // driver sem essa informação: vale o desenho comum
+    }
+
     static IReadOnlyList<MixerDevice> ListDevices(MMDeviceEnumerator en, string current)
     {
         var list = new List<MixerDevice>();
@@ -222,12 +245,30 @@ public sealed class MixerService
         {
             foreach (var d in en.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
             {
-                try { list.Add(new MixerDevice(d.ID, d.FriendlyName, d.ID == current)); } catch { }
+                try { string name = d.FriendlyName; list.Add(new MixerDevice(d.ID, name, d.ID == current, IconOf(FormFactor(d), name))); } catch { }
                 finally { d.Dispose(); }
             }
         }
         catch (Exception e) { Log.Write(e); }
-        return list.OrderByDescending(d => d.IsDefault).ThenBy(d => d.Name).ToList();
+        return Order(list);
+    }
+
+    /// <summary>A ordem não depende de qual é a padrão: os botões não podem trocar de lugar sob o cursor.</summary>
+    internal static IReadOnlyList<MixerDevice> Order(IEnumerable<MixerDevice> list) =>
+        list.OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(d => d.Id, StringComparer.Ordinal).ToList();
+
+    /// <summary>A lista lida fora da interface só vale se não houve troca de saída enquanto ela era lida.</summary>
+    internal static IReadOnlyList<MixerDevice> Accept(IReadOnlyList<MixerDevice> current, IReadOnlyList<MixerDevice>? read, int readAt, int now) =>
+        read != null && readAt == now ? read : current;
+
+    internal int Version => _version;
+
+    /// <summary>Marca a saída escolhida no que está em memória, sem perguntar nada ao Windows.</summary>
+    internal void MarkDefault(string id)
+    {
+        _version++;
+        Devices = Devices.Select(d => d with { IsDefault = d.Id == id }).ToList();
+        DeviceName = Devices.FirstOrDefault(d => d.IsDefault)?.Name ?? DeviceName;
     }
 
     // ---------------- Volume geral (dispositivo padrão)
@@ -277,6 +318,7 @@ public sealed class MixerService
     // ---------------- Dispositivo padrão (IPolicyConfig: a mesma interface que o Windows e o EarTrumpet usam)
     public bool SetDefaultDevice(string id)
     {
+        _version++;
         try
         {
             var pc = (IPolicyConfig)new CPolicyConfigClient();

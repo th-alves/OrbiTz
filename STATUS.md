@@ -1186,6 +1186,21 @@ Relato de um usuário em 25/12/2026: "enviar mensagem", "enviar mensagem no what
 - ✅ **Sobreposição:** chamado no meio de uma resposta do WhatsApp, o Orb aparecia por cima da caixa. Ela agora sai, o rascunho fica guardado e o teclado volta.
 - ⚠️ **Não verificado:** o acerto com voz de verdade. O reconhecedor do Windows só aceita microfone; use `--voice leitura`, que agora inclui as frases do relato.
 
+## Etapa 135 — Sistema e Mixer redesenhados (ainda sem versão)
+
+Pedido de 25/12/2026: as duas seções estavam "muito quadradas e com uma rolagem feia". A 660×240 a seção Sistema não cabia e rolava.
+
+- ✅ **Sistema sem cartões e sem rolar:** conexões em pílulas, aparelhos em anéis e controles em cápsulas com nome e valor dentro (`LevelPill`).
+- ✅ **Sem volume em Sistema:** ele já está no Mixer; ali ficam só brilho e contraste das telas que aceitam.
+- ✅ **Vários monitores:** até quatro cápsulas aparecem juntas, com o nome da tela; acima disso, um seletor fixo mostra uma tela por vez. Sem aparelhos conectados, as conexões ocupam a coluna inteira.
+- ✅ **Mixer:** faders em cápsula de ponta redonda com a % dentro; clicar no ícone do app silencia; o app parado fica mais apagado que o que está tocando.
+- ✅ **Volume geral num dial (`LevelDial`):** só o anel se arrasta, e cruzar a abertura não salta de 100% para 0%.
+- ✅ **Saídas em botões redondos** com o desenho do tipo que o driver declara (fone, caixa, monitor); o nome aparece sob o dial.
+- ✅ **Um controle só (`Ui/LevelControls.cs`):** arraste, roda, teclado e leitor de tela valem para a cápsula e o dial. Substitui o `VFader`.
+- ✅ **Testes novos (`--levels`):** contas da cápsula e do dial, e a altura mínima de Sistema com 0 a 4 monitores e 0 a 8 aparelhos.
+- ⚠️ **Não verificado:** arrastar com o mouse e trocar de saída com a ilha aberta de verdade; na largura mínima (460) os nomes das conexões saem cortados.
+- ✅ **Troca de saída (Mixer):** ordem fixa dos botões, seleção na hora do clique, leitura antiga descartada, nome com o modelo ("BBH621") e ícone de fone também quando o Bluetooth se declara caixa.
+
 ## Etapa 136 — O Enviar do WhatsApp (4.14.1)
 
 Relato de 25/12/2026: na 4.14.0 o Orb entende a voz, mas o texto fica escrito no WhatsApp sem ser enviado. No PC do dono do app o mesmo caminho funciona; o registro do outro PC não foi visto, então a causa exata lá não está confirmada. Corrigido tudo o que levava a esse resultado:

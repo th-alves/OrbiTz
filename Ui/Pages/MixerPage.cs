@@ -2,58 +2,50 @@ using System.Windows.Automation;
 
 namespace TzOrbity;
 
-/// <summary>Medidor fininho de nível (pico do áudio) com queda suave, desenhado à mão.</summary>
-sealed class PeakBar : FrameworkElement
-{
-    double _v;
-    public PeakBar() { Height = 3; IsHitTestVisible = false; }
-    /// <summary>Sobe na hora, desce devagar (como um VU).</summary>
-    public void Push(double peak)
-    {
-        double t = Math.Clamp(peak, 0, 1), nv = t > _v ? t : Math.Max(t, _v - 0.06);
-        if (Math.Abs(nv - _v) < 0.004) return;
-        _v = nv; InvalidateVisual();
-    }
-    protected override void OnRender(DrawingContext dc)
-    {
-        double w = ActualWidth, h = ActualHeight;
-        dc.DrawRoundedRectangle(K.Stroke, null, new Rect(0, 0, w, h), h / 2, h / 2);
-        if (_v > 0.005) dc.DrawRoundedRectangle(K.AccentGradient, null, new Rect(0, 0, Math.Max(h, _v * w), h), h / 2, h / 2);
-    }
-}
-
-/// <summary>Uma coluna do mixer: fader com o ícone real do app, porcentagem, nome e botão de mudo.</summary>
+/// <summary>Uma coluna do mixer: a cápsula do volume, com o ícone real do app na base (clicar silencia), e o nome embaixo.</summary>
 sealed class MixerColumn : Grid
 {
-    /// <summary>Passo da fileira: largura da coluna mais as margens.</summary>
-    public const double Slot = 68;
-    static readonly Brush MutedBack = AyaKit.Soft(K.Red);
+    /// <summary>Passo da fileira (cápsula mais respiro): encolhe até o mínimo antes de a fileira precisar andar.</summary>
+    public const double Widest = 94, Tightest = 54;
+    static readonly Brush Seat = K.Hex("#E60C0D0F");
 
-    readonly VFader _fader;
-    readonly TextBlock _pct = K.Num("", 12, K.Fg), _name = K.T("", 11.5, K.Fg);
+    readonly LevelPill _fader;
+    readonly TextBlock _name = K.T("", 11, K.Fg);
     readonly Button _mute;
-    string _muteState = "";
+    readonly FrameworkElement _face;
+    readonly Border _off;
     public MixerApp App { get; private set; }
 
     public MixerColumn(MixerApp app)
     {
         App = app;
-        Width = Slot - 4; Margin = new Thickness(2, 0, 2, 0);
         RowDefinitions.Add(new RowDefinition { Height = K.GL("*") });
-        for (int i = 0; i < 3; i++) RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        _fader = new VFader(IconOf(app)) { HorizontalAlignment = HorizontalAlignment.Center };
+        _face = IconOf(app);
+        var mark = Ico.Make("volume-off", 10, K.White, 2.2);
+        mark.HorizontalAlignment = HorizontalAlignment.Center; mark.VerticalAlignment = VerticalAlignment.Center;
+        _off = new Border
+        {
+            Width = 17, Height = 17, CornerRadius = new CornerRadius(8.5), Background = K.Red, Child = mark, Visibility = Visibility.Collapsed,
+            HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, IsHitTestVisible = false
+        };
+        var stack = new Grid { Width = 34, Height = 34 };
+        stack.Children.Add(_face);
+        stack.Children.Add(_off);
+        _mute = new Button
+        {
+            Style = K.Ghost, Width = 36, Height = 36, Padding = new Thickness(0), Tag = new CornerRadius(18),
+            Background = Seat, Content = stack, Cursor = Cursors.Hand
+        };
+        FK.Focusable(_mute, null);
+        Interaction.Press(_mute);
+        _mute.Click += (_, _) => { Svc.Mixer.SetMuted(App, !App.Muted); Sync(); };
+
+        _fader = new LevelPill(_mute, upright: true) { HorizontalAlignment = HorizontalAlignment.Center };
         Children.Add(_fader);
-
-        _pct.HorizontalAlignment = HorizontalAlignment.Center;
-        Children.Add(_pct.At(row: 1).M(0, 4, 0, 0));
-        _name.HorizontalAlignment = HorizontalAlignment.Stretch;
         _name.TextAlignment = TextAlignment.Center;
-        Children.Add(_name.At(row: 2));
-
-        _mute = AyaKit.Circle("volume", "Silenciar", () => { Svc.Mixer.SetMuted(App, !App.Muted); Sync(); }, 26, iconSize: 13);
-        _mute.HorizontalAlignment = HorizontalAlignment.Center;
-        Children.Add(_mute.At(row: 3).M(0, 4, 0, 0));
+        Children.Add(_name.At(row: 1).M(1, 5, 1, 0));
 
         _fader.Changed += v =>
         {
@@ -66,17 +58,17 @@ sealed class MixerColumn : Grid
         Sync();
     }
 
-    static UIElement IconOf(MixerApp app)
+    static FrameworkElement IconOf(MixerApp app)
     {
+        FrameworkElement face;
         if (app.Icon != null)
         {
-            var img = new Image { Source = app.Icon, Width = 26, Height = 26, Stretch = Stretch.Uniform };
-            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
-            return img;
+            face = new Image { Source = app.Icon, Width = 24, Height = 24, Stretch = Stretch.Uniform };
+            RenderOptions.SetBitmapScalingMode(face, BitmapScalingMode.HighQuality);
         }
-        var ic = Ico.Make(app.IsSystem ? "bell" : "volume", 15, K.Fg, 1.8);
-        ic.HorizontalAlignment = HorizontalAlignment.Center; ic.VerticalAlignment = VerticalAlignment.Center;
-        return new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(15), Background = K.Card, Child = ic };
+        else face = Ico.Make(app.IsSystem ? "bell" : "volume", 16, K.Fg, 1.8);
+        face.HorizontalAlignment = HorizontalAlignment.Center; face.VerticalAlignment = VerticalAlignment.Center;
+        return face;
     }
 
     /// <summary>Troca o objeto do app (nova leitura das sessões) mantendo a coluna (sem piscar).</summary>
@@ -84,32 +76,31 @@ sealed class MixerColumn : Grid
 
     public void Sync()
     {
-        _name.Text = App.Name;
+        _name.Text = App.IsSystem ? "Sistema" : App.Name;
         _name.ToolTip = App.Name;
-        _name.Foreground = App.Active ? K.Fg : K.Dim;
+        _name.Foreground = App.Active && !App.Muted ? K.Fg : K.Label;
         _fader.Value = App.Volume;
         _fader.Muted = App.Muted;
+        _fader.Quiet = !App.Active;
         AutomationProperties.SetName(_fader, "Volume de " + App.Name);
-        _pct.Text = App.Muted ? "mudo" : $"{Math.Round(App.Volume * 100)}%";
-
-        string state = App.Muted ? "volume-off" : App.Volume < 0.5 ? "volume-low" : "volume";
-        if (state == _muteState) return;
-        _muteState = state;
-        _mute.Content = Ico.Make(state, 13, App.Muted ? K.Red : K.Fg, 1.8);
-        _mute.Background = App.Muted ? MutedBack : K.CardStrong;
-        _mute.ToolTip = App.Muted ? "Ativar som" : "Silenciar";
-        AutomationProperties.SetName(_mute, (App.Muted ? "Ativar som de " : "Silenciar ") + App.Name);
+        _face.Opacity = App.Muted ? .45 : 1;
+        _off.Visibility = App.Muted ? Visibility.Visible : Visibility.Collapsed;
+        string act = (App.Muted ? "Ativar som de " : "Silenciar ") + App.Name;
+        if (_mute.ToolTip as string == act) return;
+        _mute.ToolTip = act;
+        AutomationProperties.SetName(_mute, act);
     }
 
     public void Meter() => _fader.PushLevel(App.Muted ? 0 : Svc.Mixer.Peak(App));
 }
 
 /// <summary>
-/// Mixer de volume: um fader por app que está usando o som (com o ícone real do programa), volume geral e
-/// escolha da saída de áudio (fones, caixas, monitor). Atualiza só enquanto a página está aberta.
+/// Mixer de volume: um fader por app que está usando o som (com o ícone real do programa), volume geral num
+/// dial e as saídas de áudio (fones, caixas, monitor) em botões redondos. Atualiza só enquanto a página está aberta.
 /// </summary>
 public sealed class MixerPage : PollingPage
 {
+    const double SideWidth = 208, DialMax = 168;
     static MixerService M => Svc.Mixer;
 
     readonly AyaHeader _header;
@@ -119,15 +110,15 @@ public sealed class MixerPage : PollingPage
     readonly Button _prev, _next;
     readonly Spring _scroll = new Spring(0).Tune(0.4, 1);
     readonly MotionLoop _scrollLoop;
-    readonly StackPanel _devices = new();
+    readonly StackPanel _devices = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly Dictionary<string, MixerColumn> _cols = new();
-    readonly TextBlock _count = K.T("", 11.5, K.Label), _devName = K.T("", 11.5, K.Label);
-    readonly PillSlider _master = new PillSlider { Fill = K.AccentGradient, Height = 18, TrackHeight = 10 }.Named("Volume geral");
-    readonly TextBlock _masterNum = K.Num("", 40, K.Fg);
-    readonly PeakBar _masterPeak = new() { Height = 4, Margin = new Thickness(0, 4, 0, 0) };
+    readonly TextBlock _count = K.T("", 11.5, K.Label), _devName = K.T("", 11.5, K.Dim);
+    readonly LevelDial _master = new LevelDial().Named("Volume geral");
     readonly Button _masterMute;
+    readonly ScrollViewer _outs;
     readonly UIElement _noApps, _noDevice;
-    string? _devSig;
+    double _slot = MixerColumn.Widest;
+    readonly Dictionary<string, Button> _outBtns = new();
     // 20 Hz lia o medidor COM de cada app 20 vezes por segundo; a 10 Hz a barra ainda parece contínua
     readonly DispatcherTimer _meter = new() { Interval = TimeSpan.FromMilliseconds(100) };
     readonly DispatcherTimer _scan = new() { Interval = TimeSpan.FromMilliseconds(1500) };
@@ -178,39 +169,36 @@ public sealed class MixerPage : PollingPage
         {
             if (_sc.ScrollableWidth <= 0.5) return;
             e.Handled = true;
-            ScrollBy(-Math.Sign(e.Delta) * MixerColumn.Slot);
+            ScrollBy(-Math.Sign(e.Delta) * _slot);
         };
         body.Children.Add(_area);
 
         body.Children.Add(AyaKit.Divider().At(col: 1).M(12, 4, 12, 4));
 
-        // ---------- Geral: volume do sistema + saída
-        _side = K.Rows("auto", "auto", "auto", "auto", "auto", "*");
-        _side.Width = 216;
-        _side.Children.Add(FK.Header(Ico.Make("volume", 13, K.Faint, 1.8), "Geral"));
-        var mrow = K.Cols("*", "auto");
-        mrow.Children.Add(_masterNum);
-        _masterMute = AyaKit.Circle("volume", "Silenciar tudo", () => { M.MasterMuted = !M.MasterMuted; SyncMaster(); }, 32, iconSize: 16);
-        mrow.Children.Add(_masterMute.At(col: 1).Vc());
-        _side.Children.Add(mrow.At(row: 1));
-        _side.Children.Add(_devName.At(row: 2));
-        var level = new StackPanel();
-        level.Children.Add(_master);
-        level.Children.Add(_masterPeak);
-        _side.Children.Add(level.At(row: 3).M(0, 6, 0, 0));
-        var outHead = FK.Header(Ico.Make("headphones", 13, K.Faint, 1.8), "Saída");
-        _side.Children.Add(outHead.At(row: 4).M(0, 10, 0, 4));
-        _side.Children.Add(K.Scroll(_devices).At(row: 5));
-        _side.SizeChanged += (_, e) =>
-        {
-            if (!e.HeightChanged) return;
-            bool small = e.NewSize.Height < 214;
-            _masterNum.FontSize = small ? 28 : 40;
-            level.Margin = new Thickness(0, small ? 2 : 6, 0, 0);
-            outHead.Margin = new Thickness(0, small ? 4 : 10, 0, small ? 2 : 4);
-        };
+        // ---------- Geral: o dial do volume, a saída atual e as outras saídas ao lado
+        _side = K.Cols("*", "auto");
+        // O nome fica colado no dial: numa ilha alta a sobra vai para cima e para baixo do conjunto.
+        _side.RowDefinitions.Add(new RowDefinition { Height = K.GL("0.001*") });
+        _side.RowDefinitions.Add(new RowDefinition { Height = K.GL("1*"), MaxHeight = DialMax });
+        _side.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        _side.RowDefinitions.Add(new RowDefinition { Height = K.GL("0.001*") });
+        _side.Width = SideWidth;
+        _masterMute = AyaKit.Circle("volume", "Silenciar tudo", () => { M.MasterMuted = !M.MasterMuted; SyncMaster(); }, 30, iconSize: 15);
+        _masterMute.HorizontalAlignment = HorizontalAlignment.Center;
+        _masterMute.VerticalAlignment = VerticalAlignment.Bottom;
+        var dial = new Grid();
+        dial.Children.Add(_master);
+        dial.Children.Add(_masterMute);
+        // O botão mora na abertura do arco, também quando o dial é menor que o espaço dele.
+        dial.SizeChanged += (_, e) => _masterMute.Margin = new Thickness(0, 0, 0, Math.Max(0, (e.NewSize.Height - e.NewSize.Width) / 2));
+        _side.Children.Add(dial.At(row: 1));
+        _devName.TextAlignment = TextAlignment.Center;
+        _side.Children.Add(_devName.At(row: 2).M(0, 6, 0, 0));
+        _outs = K.Scroll(_devices);
+        _outs.VerticalAlignment = VerticalAlignment.Center;
+        _side.Children.Add(_outs.At(1, 1, rowSpan: 2).M(12, 0, 0, 0));
         body.Children.Add(_side.At(col: 2));
-        body.SizeChanged += (_, e) => { if (e.WidthChanged) _side.Width = e.NewSize.Width < 520 ? 180 : 216; };
+        body.SizeChanged += (_, e) => { if (e.WidthChanged) _side.Width = e.NewSize.Width < 520 ? 176 : SideWidth; };
         Root.Children.Add(body.At(row: 1));
 
         _master.Changed += v => { M.MasterVolume = (float)v; if (M.MasterMuted && v > 0) M.MasterMuted = false; SyncMaster(); };
@@ -260,7 +248,7 @@ public sealed class MixerPage : PollingPage
     void Meter()
     {
         foreach (var c in _cols.Values) c.Meter();
-        _masterPeak.Push(M.MasterMuted ? 0 : M.MasterPeak);
+        _master.PushLevel(M.MasterMuted ? 0 : M.MasterPeak);
     }
 
     /// <summary>Atualiza a fileira mantendo as colunas que já existem (o fader que você está arrastando não some).</summary>
@@ -284,10 +272,18 @@ public sealed class MixerPage : PollingPage
         FitArrows();
     }
 
+    /// <summary>As colunas se aproximam para caberem todas; só abaixo do mínimo a fileira passa a andar.</summary>
+    internal static double SlotFor(double room, int count) =>
+        Math.Clamp(Math.Floor(room / Math.Max(1, count)), MixerColumn.Tightest, MixerColumn.Widest);
+
     void FitArrows()
     {
         double w = _area.ActualWidth;
-        bool over = w > 0 && _strip.Children.Count * MixerColumn.Slot + 6 > w + 0.5;
+        int n = _strip.Children.Count;
+        if (w <= 0 || n == 0) { _prev.Visibility = _next.Visibility = Visibility.Collapsed; return; }
+        _slot = SlotFor(w - 6, n);
+        bool over = n * _slot + 6 > w + 0.5;
+        foreach (var c in _cols.Values) c.Width = _slot;
         _prev.Visibility = _next.Visibility = over ? Visibility.Visible : Visibility.Collapsed;
         SyncArrows();
     }
@@ -299,7 +295,7 @@ public sealed class MixerPage : PollingPage
     }
 
     /// <summary>As setas andam uma "tela" de colunas inteiras.</summary>
-    void ScrollApps(int dir) => ScrollBy(dir * Math.Max(1, Math.Floor(_sc.ViewportWidth / MixerColumn.Slot)) * MixerColumn.Slot);
+    void ScrollApps(int dir) => ScrollBy(dir * Math.Max(1, Math.Floor(_sc.ViewportWidth / _slot)) * _slot);
 
     void ScrollBy(double delta)
     {
@@ -320,52 +316,120 @@ public sealed class MixerPage : PollingPage
         bool has = M.HasDevice, mute = M.MasterMuted;
         float v = M.MasterVolume;
         _master.Value = v;
+        _master.Muted = mute;
         _master.IsEnabled = _masterMute.IsEnabled = has;
-        _master.Opacity = !has || mute ? 0.35 : 1;
-        _masterNum.Text = !has ? "—" : mute ? "Mudo" : $"{Math.Round(v * 100)}%";
-        _devName.Text = has ? M.DeviceName : "Nenhuma saída de áudio";
-        _devName.ToolTip = _devName.Text;
-        _masterMute.Content = Ico.Make(mute ? "volume-off" : v < 0.5 ? "volume-low" : "volume", 16, mute ? K.Red : K.Fg, 1.8);
+        SyncName();
+        _masterMute.Content = Ico.Make(mute ? "volume-off" : v < 0.5 ? "volume-low" : "volume", 15, mute ? K.Red : K.Fg, 1.8);
         _masterMute.ToolTip = mute ? "Ativar som" : "Silenciar tudo";
         AutomationProperties.SetName(_masterMute, mute ? "Ativar som" : "Silenciar tudo");
     }
 
+    static readonly string[] GenericOutputs =
+    {
+        "Headset", "Headphones", "Headset Earphone", "Speakers", "Speaker", "Alto-falantes", "Alto-falante", "Fones de ouvido",
+        "Fone de ouvido", "Auscultadores", "Digital Audio", "Áudio Digital", "Digital Output", "Saída digital"
+    };
+    static readonly string[] GenericDrivers = { "High Definition Audio Device", "USB Audio Device", "Dispositivo de High Definition Audio" };
+
+    /// <summary>Sem o número que o driver põe na frente: "(3- High..." vira "(High...".</summary>
+    static string CleanName(string name) => System.Text.RegularExpressions.Regex.Replace(name, @"(^|\()\s*\d+-\s*", "$1");
+
+    /// <summary>
+    /// No Windows o nome é "tipo (modelo)": se o tipo é genérico ("Headset (BBH621)"), o que identifica está dentro
+    /// dos parênteses; se não é ("Edifier (... Audio Device)"), está fora.
+    /// </summary>
+    static string CoreName(string name)
+    {
+        string s = CleanName(name);
+        int i = s.IndexOf(" (", StringComparison.Ordinal);
+        if (i <= 0 || !s.EndsWith(')')) return s;
+        string outer = s[..i].Trim(), inner = s[(i + 2)..^1].Trim();
+        return inner.Length > 0 && GenericOutputs.Contains(outer, StringComparer.OrdinalIgnoreCase)
+            && !GenericDrivers.Contains(inner, StringComparer.OrdinalIgnoreCase) ? inner : outer;
+    }
+
+    /// <summary>O nome curto, a menos que outra saída fique com o mesmo: aí vale o completo.</summary>
+    internal static string ShortName(string name, IEnumerable<string> all)
+    {
+        string core = CoreName(name);
+        return all.Count(n => string.Equals(CoreName(n), core, StringComparison.OrdinalIgnoreCase)) > 1 ? CleanName(name) : core;
+    }
+
+    /// <summary>O nome sob o dial é o da saída atual; com o mouse ou o teclado num botão, é o dele.</summary>
+    void SyncName()
+    {
+        string? id = _outBtns.FirstOrDefault(p => p.Value.IsMouseOver).Key ?? _outBtns.FirstOrDefault(p => p.Value.IsKeyboardFocused).Key;
+        ShowDevice(M.Devices.FirstOrDefault(d => d.Id == id)?.Name);
+    }
+
+    void ShowDevice(string? other)
+    {
+        string name = other ?? M.DeviceName;
+        _devName.Text = other == null && !M.HasDevice ? "Nenhuma saída de áudio" : ShortName(name, M.Devices.Select(d => d.Name));
+        _devName.ToolTip = name.Length > 0 ? name : null;
+        _devName.Foreground = other == null ? K.Dim : K.Fg;
+    }
+
+    /// <summary>Mantém os botões que já existem: recriá-los piscava e perdia o mouse e o foco.</summary>
     void BuildDevices()
     {
-        // Reconstruir sem mudança tiraria o foco do teclado da linha a cada varredura.
-        string sig = string.Join("|", M.Devices.Select(d => $"{d.Id};{d.IsDefault};{d.Name}"));
-        if (sig == _devSig) return;
-        _devSig = sig;
-        bool hadFocus = _devices.IsKeyboardFocusWithin;
-        _devices.Children.Clear();
-        if (M.Devices.Count == 0) { _devices.Children.Add(K.T("Nenhuma saída encontrada", 11.5, K.Label)); return; }
-        foreach (var d in M.Devices)
+        // Com uma saída só não há o que escolher: o dial fica com o espaço.
+        IReadOnlyList<MixerDevice> list = M.Devices.Count > 1 ? M.Devices : Array.Empty<MixerDevice>();
+        _outs.Visibility = list.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        bool lostFocus = false;
+        foreach (var id in _outBtns.Keys.Where(k => list.All(d => d.Id != k)).ToList())
         {
-            var dev = d;
-            var g = K.Cols("*", "18");
-            var name = K.T(d.Name, 11.5, d.IsDefault ? K.Fg : K.Dim, d.IsDefault);
-            g.Children.Add(name.Vc());
-            if (d.IsDefault) g.Children.Add(Ico.Make("check", 13, K.Green, 2.2).At(col: 1).Vc());
-            var b = new Button
-            {
-                Style = K.Ghost, Content = g, Height = 28, Padding = new Thickness(10, 0, 8, 0), Tag = new CornerRadius(12),
-                Margin = new Thickness(0, 0, 0, 4),
-                // O acento fica no check e na borda do item ativo, nunca no fundo inteiro da linha.
-                Background = d.IsDefault ? K.Raised : K.Clear, BorderBrush = d.IsDefault ? K.AccentGlow : K.Stroke,
-                BorderThickness = new Thickness(1), Cursor = d.IsDefault ? Cursors.Arrow : Cursors.Hand, ToolTip = d.Name
-            };
-            // O template do botão centraliza o conteúdo: a grade precisa da largura da linha para o check ir à direita.
-            b.SizeChanged += (_, e) => g.Width = Math.Max(0, e.NewSize.Width - 20);
-            FK.Accessible(b, d.Name);
-            AutomationProperties.SetItemStatus(b, d.IsDefault ? "selecionado" : "");
-            b.Click += (_, _) =>
-            {
-                if (dev.IsDefault || !M.SetDefaultDevice(dev.Id)) return;
-                M.Refresh(devices: true); Rebuild(); BuildDevices(); SyncMaster();
-            };
-            if (!d.IsDefault) Interaction.Press(b, 0.97);
-            _devices.Children.Add(b);
-            if (hadFocus && d.IsDefault) b.Focus();
+            lostFocus |= _outBtns[id].IsKeyboardFocused;
+            _devices.Children.Remove(_outBtns[id]);
+            _outBtns.Remove(id);
         }
+        for (int i = 0; i < list.Count; i++)
+        {
+            var d = list[i];
+            if (!_outBtns.TryGetValue(d.Id, out var b))
+            {
+                string id = d.Id;
+                b = AyaKit.Circle(d.Icon, d.Name, () => Choose(id), 32, Idle, K.Dim, 16);
+                b.MouseEnter += (_, _) => SyncName();
+                b.MouseLeave += (_, _) => SyncName();
+                b.GotKeyboardFocus += (_, _) => SyncName();
+                b.LostKeyboardFocus += (_, _) => SyncName();
+                _outBtns[id] = b;
+            }
+            int at = _devices.Children.IndexOf(b);
+            if (at != i) { if (at >= 0) _devices.Children.RemoveAt(at); _devices.Children.Insert(Math.Min(i, _devices.Children.Count), b); }
+            b.Margin = new Thickness(0, i == 0 ? 0 : 6, 0, 0);
+            string state = $"{d.Icon};{d.IsDefault};{d.Name}";
+            if (b.Uid == state) continue;
+            b.Uid = state;
+            b.Background = d.IsDefault ? K.Accent : Idle;
+            b.Content = Ico.Make(d.Icon, 16, d.IsDefault ? K.Ink : K.Dim, 1.8);
+            b.Cursor = d.IsDefault ? Cursors.Arrow : Cursors.Hand;
+            b.ToolTip = d.Name;
+            AutomationProperties.SetName(b, d.Name);
+            AutomationProperties.SetItemStatus(b, d.IsDefault ? "selecionado" : "");
+        }
+        if (lostFocus) _outBtns.FirstOrDefault(p => list.Any(d => d.IsDefault && d.Id == p.Key)).Value?.Focus();
+        SyncName();
     }
+
+    /// <summary>
+    /// A seleção muda já no clique; a troca no Windows (que pode demorar) vem depois de a tela ser desenhada,
+    /// e se falhar a seleção volta.
+    /// </summary>
+    void Choose(string id)
+    {
+        string was = M.Devices.FirstOrDefault(d => d.IsDefault)?.Id ?? "";
+        if (id == was) return;
+        M.MarkDefault(id);
+        BuildDevices(); SyncMaster();
+        Root.Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            if (!M.SetDefaultDevice(id)) M.MarkDefault(was);
+            M.Refresh(devices: false);
+            if (Polling) { Rebuild(); BuildDevices(); SyncMaster(); }
+        }));
+    }
+
+    static readonly Brush Idle = K.Hex("#14FFFFFF");
 }
