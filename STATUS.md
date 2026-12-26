@@ -1237,3 +1237,12 @@ Pedido de usuários em 26/12/2026: faltava uma saída rápida de volta ao Iníci
 - ✅ **No Início:** o Esc só recolhe se o teclado estiver na ilha, como antes. Com o Início desligado, nada muda.
 - ✅ **Não disputa a tecla:** arrastando, com menu ou com a paleta abertos, a ilha não a pede.
 - ✅ **Verificado:** `--escape`, com mouse e teclado do Windows, em 7 seções. Não verificado: Espelho, Tarefas com arrasto e outro programa que já tenha registrado o Esc.
+
+## Etapa 139 — Player ainda sem faixa (4.15.1)
+
+Relato de 26/12/2026: ao abrir o Mystify, a ilha avisou de "COMException: O dispositivo não está pronto". O mesmo erro já estava no relatório de outro usuário.
+
+- ✅ **Causa (`MediaService.RefreshAsync`):** o programa se anuncia como player antes de dizer o que toca, e o Windows responde 0x80070015. A ilha contava como defeito, avisava e reiniciava a mídia.
+- ✅ **Correção (`NotReady`, `AwaitTrack`):** é uma espera. Pergunta de novo em 1, 2, 4, 8 e 16 s, e depois só quando o player avisar. Os outros erros continuam registrados.
+- ✅ **Título do player anterior:** não fica mais na tela enquanto o novo não tem faixa.
+- ✅ **Verificado:** `--media-live`, com um player de mentira no Windows: 1 erro sem a correção, nenhum com ela. Não verificado: o próprio Mystify com a versão nova.

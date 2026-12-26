@@ -56,6 +56,9 @@ public sealed class MediaService
     /// <summary>É um vídeo, também quando a capa ainda não chegou mas o site já é conhecido.</summary>
     public bool Watching => IsVideo || Platform != VideoPlatform.None;
 
+    /// <summary>Só no ensaio: de quais programas ouvir, para o que toca no PC não entrar na conta.</summary>
+    internal Func<string, bool>? Only { get; init; }
+
     static Dispatcher Ui => Application.Current.Dispatcher;
 
     /// <summary>Só o --bench --no-media desliga o serviço (simula repouso sem SMTC). O módulo Mídia controla
@@ -91,6 +94,42 @@ public sealed class MediaService
         if (_stopped) return;
         Log.Write(error);
         Health.Fail("media", error.Message);
+    }
+
+    /// <summary>
+    /// O programa já se anunciou como player, mas ainda não disse o que toca (Mystify e outros, ao abrir): o Windows responde
+    /// "o dispositivo não está pronto". O serviço está bem; só falta esperar.
+    /// </summary>
+    internal static bool NotReady(Exception e) => e.HResult == unchecked((int)0x80070015);
+
+    /// <summary>Quanto esperar para perguntar de novo; null = parar, porque o player avisa quando tiver a faixa.</summary>
+    internal static TimeSpan? AskAgain(int tries) => tries < 5 ? TimeSpan.FromSeconds(1 << tries) : null;
+
+    int _waits;             // perguntas seguidas sem faixa pronta, neste player
+    string _waitApp = "";
+
+    /// <summary>Player sem faixa: mostra só o programa, sem herdar o título do anterior, e pergunta de novo daqui a pouco.</summary>
+    void AwaitTrack(GlobalSystemMediaTransportControlsSession s, int gen)
+    {
+        string app = s.SourceAppUserModelId ?? "";
+        if (_waitApp != app) { _waitApp = app; _waits = 0; }
+        if (AppId != app)
+        {
+            Title = Artist = Album = ""; Cover = null; Platform = VideoPlatform.None;
+            _coverKey = default; _dom = null;
+            App = Friendly(app); AppId = app;
+            RefreshAccent();
+        }
+        _refreshFailed = false;
+        try { ReadPlayback(s); _playbackFailed = false; MarkOk(); }
+        catch (Exception e) { _playbackFailed = true; ReportFailure(e); _sig = null; }
+        if (AskAgain(_waits) is { } wait) { _waits++; _ = AgainAsync(wait, gen); }
+    }
+
+    async Task AgainAsync(TimeSpan wait, int gen)
+    {
+        try { await Task.Delay(wait, _lifetime.Token); } catch (OperationCanceledException) { return; }
+        if (!_stopped && gen == _gen) await RefreshAsync();
     }
 
     int InvalidateRefresh()
@@ -197,7 +236,7 @@ public sealed class MediaService
             foreach (var o in _attached) { o.MediaPropertiesChanged -= OnProps; o.PlaybackInfoChanged -= OnPlayback; }
             _attached.Clear();
             if (_mgr != null)
-                foreach (var n in _mgr.GetSessions()) { n.MediaPropertiesChanged += OnProps; n.PlaybackInfoChanged += OnPlayback; _attached.Add(n); }
+                foreach (var n in _mgr.GetSessions().Where(n => Only?.Invoke(n.SourceAppUserModelId ?? "") ?? true)) { n.MediaPropertiesChanged += OnProps; n.PlaybackInfoChanged += OnPlayback; _attached.Add(n); }
             _playing.Clear();
             foreach (var n in _attached) _playing[n] = ReadPlaying(n);
             _dirtyProps = _dirtyPlayback = false;
@@ -226,7 +265,7 @@ public sealed class MediaService
     GlobalSystemMediaTransportControlsSession? Pick()
     {
         GlobalSystemMediaTransportControlsSession? cur = null;
-        try { cur = _mgr?.GetCurrentSession(); }
+        try { cur = Only == null ? _mgr?.GetCurrentSession() : null; }
         catch (Exception e) { _managerFailed = true; ReportFailure(e); }
         try
         {
@@ -394,8 +433,10 @@ public sealed class MediaService
             RefreshAccent();
             ReadPlayback(s);
             _refreshFailed = _playbackFailed = false;
+            _waits = 0;
             MarkOk();
         }
+        catch (Exception e) when (NotReady(e)) { if (_stopped || gen != _gen) return; AwaitTrack(s, gen); }
         catch (Exception e) { if (_stopped || gen != _gen) return; _refreshFailed = true; ReportFailure(e); _sig = null; }   // o Changed abaixo repinta o estado atual
         finally
         {

@@ -25,6 +25,23 @@ public static class Changelog
 {
     public static readonly Release[] All =
     {
+        new("4.15.1", new(2026, 12, 26), "Player novo, sem susto", new[]
+        {
+            "Um player recém-aberto aparece na ilha assim que tiver uma música."
+        }, new[]
+        {
+            "Alguns players, como o Mystify, faziam a ilha avisar de um erro que não existia.",
+            "O nome da música de um player não fica mais na tela quando outro abre."
+        })
+        {
+            Lead = "A ilha espera a música ficar pronta, em vez de avisar de um erro.",
+            Highlights = new Highlight[]
+            {
+                new("home", "accent", "Esc volta ao Início", "Deixe o mouse na ilha e aperte Esc, de qualquer seção.", "ilha:inicio", "Abrir a ilha"),
+                new("volume", "sky", "Mixer num dial", "Gire o anel para o volume geral. Clique num ícone para silenciar."),
+                new("monitor", "violet", "Sistema sem rolar", "Brilho, contraste, conexões e baterias na mesma tela.")
+            }
+        },
         new("4.15.0", new(2026, 12, 26), "Esc, e você está no Início", new[]
         {
             "Com o mouse na ilha, a tecla Esc volta ao Início de qualquer seção.",

@@ -53,6 +53,11 @@ static partial class Program
                 HomeEditTests();
                 return Report();
             }
+            if (args is ["--media-live"])
+            {
+                MediaLiveTests();
+                return Report();
+            }
             if (args is ["--whatsapp"])
             {
                 WhatsAppSendTests();
@@ -2927,6 +2932,9 @@ static partial class Program
         Check("reprodução sem novos eventos não caracteriza falha de mídia", !MediaService.NeedsRestart(true, false, null, now.AddHours(3), timeout));
         Check("refresh dentro do prazo não caracteriza falha de mídia", !MediaService.NeedsRestart(true, false, now, now.AddSeconds(29), timeout));
         Check("refresh pendente além do prazo caracteriza falha de mídia", MediaService.NeedsRestart(true, false, now, now.AddSeconds(31), timeout));
+        Check("player ainda sem faixa não é falha de mídia; os outros erros são", MediaService.NotReady(new System.Runtime.InteropServices.COMException("", unchecked((int)0x80070015)))
+            && !MediaService.NotReady(new System.Runtime.InteropServices.COMException("", unchecked((int)0x800706BA))) && !MediaService.NotReady(new OperationCanceledException()));
+        Check("a ilha pergunta de novo cada vez mais espaçado, e para", MediaService.AskAgain(0) == TimeSpan.FromSeconds(1) && MediaService.AskAgain(4) == TimeSpan.FromSeconds(16) && MediaService.AskAgain(5) == null);
         Check("SMTC ausente ou erro real exige reinício", MediaService.NeedsRestart(false, false, null, now, timeout)
             && MediaService.NeedsRestart(true, true, null, now, timeout));
         var media = Svc.Media;
